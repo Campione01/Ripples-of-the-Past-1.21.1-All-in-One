@@ -652,7 +652,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 			}
 			for (ItemEntity item : fallen) {
 				recovery.attempt(() -> {
-					if (!item.level().addFreshEntity(item)) {
+					if (!Leftovers.enter(item)) {
 						throw new IllegalStateException("Could not lay " + item.getItem() + " down again");
 					}
 				});

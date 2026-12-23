@@ -7,12 +7,15 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 
+import javax.annotation.Nullable;
 import javax.imageio.ImageIO;
 
 import com.google.gson.JsonObject;
@@ -27,9 +30,13 @@ import rotp.core.core.EventHandler;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
 import rotp.core.gametest.StandHandsTrackingGameTests.RecordingConnection;
+import rotp.core.init.ModBlocks;
 import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.init.ModItems;
 import rotp.core.init.ModSpecialActions;
 import rotp.core.init.power.ModStandAbilities;
+import rotp.core.mechanics.standdisc.StandDiscItem;
+import rotp.core.mrpresident.CocoJumboTurtleEntity;
 import rotp.core.powersystem.MovesetBuilder;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
@@ -55,12 +62,14 @@ import rotp.core.subsystems.entity_externalcontainer.ModdedContainerClickType;
 import rotp.core.subsystems.entity_externalcontainer.PlayerExternalContainers;
 import rotp.core.subsystems.entity_externalcontainer._stand.StandHandsContainerMenu;
 import rotp.core.subsystems.entity_externalcontainer._stand.input.StandItemInput;
+import rotp.core.subsystems.entity_externalcontainer.packet.ClExtendedContainerClickPacket;
 import rotp.core.subsystems.entity_useitem.ClStandClickPacket;
 import rotp.core.subsystems.entity_useitem.HitResultSync;
 import rotp.core.subsystems.entity_useitem.ServerSideLivingClick;
 import rotp.core.subsystems.entity_useitem.StandItemUse;
 import rotp.core.subsystems.entity_useitem.VanillaItemUseAsAction;
 
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
@@ -71,40 +80,68 @@ import net.minecraft.gametest.framework.GameTestListener;
 import net.minecraft.gametest.framework.GameTestRunner;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtUtils;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Container;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.OwnableEntity;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.npc.WanderingTrader;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.AnvilMenu;
+import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.world.inventory.EnchantmentMenu;
 import net.minecraft.world.inventory.InventoryMenu;
+import net.minecraft.world.inventory.MerchantMenu;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.entity.animal.Wolf;
+import net.minecraft.world.entity.animal.horse.Horse;
+import net.minecraft.world.entity.decoration.LeashFenceKnotEntity;
 import net.minecraft.world.entity.projectile.Arrow;
 import net.minecraft.world.entity.projectile.Snowball;
 import net.minecraft.world.entity.projectile.ThrownTrident;
 import net.minecraft.world.item.CrossbowItem;
+import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.TridentItem;
+import net.minecraft.world.item.trading.ItemCost;
+import net.minecraft.world.item.trading.MerchantOffer;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.TrapDoorBlock;
+import net.minecraft.world.level.block.VaultBlock;
+import net.minecraft.world.level.block.entity.vault.VaultState;
+import net.minecraft.world.level.block.state.properties.BedPart;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -466,6 +503,351 @@ public final class StandItemUseGameTests {
 				level.setBlockAndUpdate(pos, before);
 				level.setBlockAndUpdate(pos.above(), above);
 				level.getEntitiesOfClass(ItemEntity.class, scene.stand.getBoundingBox().inflate(4)).forEach(ItemEntity::discard);
+			}
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty")
+	public static void anEnderChestAStandOpensIsItsUsersOwn(GameTestHelper helper) {
+		try (Scene scene = new Scene(helper, "StandEnderChest")) {
+			var level = scene.level();
+			BlockPos pos = BlockPos.containing(scene.stand.getEyePosition()).south();
+			var before = level.getBlockState(pos);
+			var above = level.getBlockState(pos.above());
+			PlayerExternalContainers menus = PlayerExternalContainers.get(scene.user);
+			int handsId = menus.openMenu(StandHandsContainerMenu.createServerSide(scene.stand), null).orElseThrow();
+			try {
+				level.setBlockAndUpdate(pos.above(), Blocks.AIR.defaultBlockState());
+				level.setBlockAndUpdate(pos, Blocks.ENDER_CHEST.defaultBlockState());
+				scene.equipBlocks(3);
+				scene.click(1, new BlockHitResult(Vec3.atCenterOf(pos), Direction.NORTH, pos, false));
+				var chest = scene.user.containerMenu;
+				helper.assertTrue(chest != scene.user.inventoryMenu, "Fixture: the Stand did not open the ender chest");
+				PlayerExternalContainers.click(menus.getContainer(handsId), 0, 0, ModdedContainerClickType.PICKUP, scene.user);
+				PlayerExternalContainers.click(chest, 0, 0, ModdedContainerClickType.PICKUP, scene.user);
+				ItemStack kept = scene.user.getEnderChestInventory().getItem(0);
+				helper.assertTrue(kept.is(Items.COBBLESTONE) && kept.getCount() == 3 && scene.stand.getMainHandItem().isEmpty(),
+						"What the Stand put in must be in its user's ender chest; there " + kept + ", in the Stand's hand "
+								+ scene.stand.getMainHandItem());
+
+				Vec3 at = scene.user.position();
+				scene.user.setPos(at.add(20, 0, 0));
+				boolean openForTheStand = chest.stillValid(scene.user);
+				scene.user.setPos(at);
+				scene.power.getPowerType().forceUnsummon(scene.user, scene.power);
+				helper.assertTrue(openForTheStand && !chest.stillValid(scene.user),
+						"It must stay open while the Stand is there, wherever its user is, and close with the recall; open before "
+								+ openForTheStand);
+			}
+			finally {
+				menus.closeMenu(handsId);
+				scene.user.closeContainer();
+				level.setBlockAndUpdate(pos, before);
+				level.setBlockAndUpdate(pos.above(), above);
+			}
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty")
+	public static void whatOnlyAPlayerPutsOnOrTakesInStaysInTheStandsHand(GameTestHelper helper) {
+		ItemStack cap = ModItems.CLOTHES_BASE_ITEM.get().showcasePiece(helper.getLevel().registryAccess()
+				.registryOrThrow(JojoRegistries.CLOTHES_SETS_REG_KEY).getHolderOrThrow(
+						ResourceKey.create(JojoRegistries.CLOTHES_SETS_REG_KEY, JojoMod.resLoc("jotaro_p3_anime"))));
+		ItemStack disc = StandDiscItem.withStand(new StandInstance(
+				JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc("the_world"))));
+		try (Scene scene = new Scene(helper, "StandWears")) {
+			long generation = 0;
+			// a sheet for the camera
+			scene.stand.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.PAPER));
+			for (ItemStack given : List.of(new ItemStack(Items.IRON_HELMET), cap, disc, ModItems.STAND_ARROW_SHARD.toStack(),
+					ModItems.POLAROID.toStack())) {
+				scene.stand.setItemSlot(EquipmentSlot.MAINHAND, given.copy());
+				scene.click(++generation);
+				helper.assertTrue(ItemStack.matches(scene.stand.getMainHandItem(), given) && scene.stand.getOffhandItem().is(Items.PAPER),
+						"The Stand used up " + given + "; in its hands " + scene.stand.getMainHandItem() + " and " + scene.stand.getOffhandItem());
+			}
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty")
+	public static void aResultGivenToAStandIsPaidForEachTime(GameTestHelper helper) {
+		try (Scene scene = new Scene(helper, "StandResult")) {
+			PlayerExternalContainers menus = PlayerExternalContainers.get(scene.user);
+			int handsId = menus.openMenu(StandHandsContainerMenu.createServerSide(scene.stand), null).orElseThrow();
+			try {
+				scene.user.giveExperienceLevels(5);
+				AnvilMenu anvil = new AnvilMenu(1, scene.user.getInventory());
+				anvil.getSlot(AnvilMenu.INPUT_SLOT).set(new ItemStack(Items.IRON_SWORD));
+				anvil.setItemName("Emerald Splash");
+				ctrlClick(scene, anvil, AnvilMenu.RESULT_SLOT, 2);
+				helper.assertTrue(scene.stand.getMainHandItem().is(Items.IRON_SWORD) && scene.stand.getOffhandItem().isEmpty()
+						&& anvil.getSlot(AnvilMenu.INPUT_SLOT).getItem().isEmpty() && scene.user.experienceLevel == 4,
+						"One sword renamed once costs one level of five; the Stand holds " + scene.stand.getMainHandItem() + " and "
+								+ scene.stand.getOffhandItem() + ", the user has " + scene.user.experienceLevel);
+
+				WanderingTrader trader = EntityType.WANDERING_TRADER.create(scene.level());
+				trader.moveTo(scene.user.position());
+				trader.setTradingPlayer(scene.user);
+				trader.getOffers().clear();
+				trader.getOffers().add(new MerchantOffer(new ItemCost(Items.EMERALD, 2), new ItemStack(Items.ARROW, 4), 9, 0, 0.0F));
+				MerchantMenu trade = new MerchantMenu(2, scene.user.getInventory(), trader);
+				trade.getSlot(0).set(new ItemStack(Items.EMERALD, 5));
+				scene.stand.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.STICK));
+				ctrlClick(scene, trade, 2, 1);
+				helper.assertTrue(trade.getSlot(0).getItem().getCount() == 5 && scene.stand.isHolding(Items.IRON_SWORD)
+						&& scene.stand.isHolding(Items.STICK), "Full hands take nothing, so nothing is paid; left to pay with "
+								+ trade.getSlot(0).getItem());
+				scene.stand.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+				ctrlClick(scene, trade, 2, 3);
+				helper.assertTrue(scene.stand.getMainHandItem().is(Items.ARROW) && scene.stand.getMainHandItem().getCount() == 8
+						&& trade.getSlot(0).getItem().getCount() == 1,
+						"Five emeralds buy four arrows for two of them twice, not a third time; the Stand holds "
+								+ scene.stand.getMainHandItem() + ", left to pay with " + trade.getSlot(0).getItem());
+			}
+			finally {
+				menus.closeMenu(handsId);
+			}
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty")
+	public static void theFirstSlotAnswersCtrlClickAndTheStandsOwnSlotsDoNot(GameTestHelper helper) {
+		try (Scene scene = new Scene(helper, "StandFirstSlot")) {
+			PlayerExternalContainers menus = PlayerExternalContainers.get(scene.user);
+			// as after many summons: each opens the menu of the Stand's hands anew
+			for (int summon = 0; summon < 130; summon++) {
+				menus.closeMenu(menus.openMenu(StandHandsContainerMenu.createServerSide(scene.stand), null).orElseThrow());
+			}
+			int handsId = menus.openMenu(StandHandsContainerMenu.createServerSide(scene.stand), null).orElseThrow();
+			try {
+				ChestMenu chest = ChestMenu.threeRows(1, scene.user.getInventory(), new SimpleContainer(27));
+				chest.getSlot(0).set(new ItemStack(Items.DIAMOND, 5));
+				ctrlClick(scene, chest, 0, 1);
+				helper.assertTrue(chest.getSlot(0).getItem().isEmpty() && scene.stand.getMainHandItem().getCount() == 5,
+						"The first slot of a chest did not go to the Stand; there " + chest.getSlot(0).getItem() + ", in the Stand's hand "
+								+ scene.stand.getMainHandItem());
+				AbstractContainerMenu hands = menus.getContainer(handsId);
+				clickMenu(scene, hands, 0, Inventory.SLOT_OFFHAND, ModdedContainerClickType.SWAP);
+				helper.assertTrue(scene.stand.getMainHandItem().isEmpty() && scene.stand.getOffhandItem().getCount() == 5,
+						"The key that swaps the hands does nothing in the Stand's; they hold " + scene.stand.getMainHandItem() + " and "
+								+ scene.stand.getOffhandItem());
+				clickMenu(scene, hands, 1, Inventory.SLOT_OFFHAND, ModdedContainerClickType.SWAP);
+				// a changed client may name a slot that does not exist
+				clickMenu(scene, hands, -1, Inventory.SLOT_OFFHAND, ModdedContainerClickType.SWAP);
+				clickMenu(scene, hands, AbstractContainerMenu.SLOT_CLICKED_OUTSIDE, Inventory.SLOT_OFFHAND, ModdedContainerClickType.SWAP);
+				ctrlClick(scene, hands, 0, 2);
+				ctrlClick(scene, hands, 1, 2);
+				helper.assertTrue(scene.stand.getMainHandItem().getCount() == 5 && scene.stand.getOffhandItem().isEmpty(),
+						"From the Stand's hands into the same hands nothing moves; they hold " + scene.stand.getMainHandItem() + " and "
+								+ scene.stand.getOffhandItem());
+
+				EnchantmentMenu enchanting = new EnchantmentMenu(2, scene.user.getInventory());
+				ctrlClick(scene, enchanting, 0, 1);
+				ctrlClick(scene, chest, 0, 1);
+				helper.assertTrue(enchanting.getSlot(0).getItem().getCount() == 1 && chest.getSlot(0).getItem().getCount() == 4
+						&& scene.stand.getMainHandItem().isEmpty(), "One of five fits into an enchanting table, four go back into the chest; there "
+								+ enchanting.getSlot(0).getItem() + " and " + chest.getSlot(0).getItem());
+
+				InventoryMenu crafting = scene.user.inventoryMenu;
+				crafting.getSlot(InventoryMenu.CRAFT_SLOT_START).set(new ItemStack(Items.OAK_LOG, 2));
+				ctrlClick(scene, crafting, InventoryMenu.RESULT_SLOT, 3);
+				helper.assertTrue(scene.stand.getMainHandItem().is(Items.OAK_PLANKS) && scene.stand.getMainHandItem().getCount() == 8
+						&& crafting.getSlot(InventoryMenu.CRAFT_SLOT_START).getItem().isEmpty(),
+						"Two logs make eight planks and are gone; the Stand holds " + scene.stand.getMainHandItem() + ", left to craft with "
+								+ crafting.getSlot(InventoryMenu.CRAFT_SLOT_START).getItem());
+			}
+			finally {
+				menus.closeMenu(handsId);
+			}
+		}
+		helper.succeed();
+	}
+
+	private static void ctrlClick(Scene scene, AbstractContainerMenu menu, int slot, int times) {
+		for (int click = 0; click < times; click++) {
+			clickMenu(scene, menu, slot, 0, ModdedContainerClickType.STAND_QUICK_MOVE);
+		}
+	}
+
+	/** Through the packet's server handler, as the user's client sends it from the screen they have open. */
+	private static void clickMenu(Scene scene, AbstractContainerMenu menu, int slot, int button, ModdedContainerClickType type) {
+		boolean ofTheHands = menu instanceof StandHandsContainerMenu;
+		if (!ofTheHands) {
+			scene.user.containerMenu = menu;
+		}
+		PuppetScene.send(scene.user, new ClExtendedContainerClickPacket(menu.containerId, ofTheHands, menu.getStateId(), slot, button,
+				type, ItemStack.EMPTY, new Int2ObjectOpenHashMap<>()), ClExtendedContainerClickPacket.Handler::new);
+		scene.user.containerMenu = scene.user.inventoryMenu;
+	}
+
+	/** Every batch starts at midnight: a player would lie down here. */
+	@GameTest(template = "empty")
+	public static void aBedOrACoffinAStandPressesStaysFree(GameTestHelper helper) {
+		try (Scene scene = new Scene(helper, "StandBed")) {
+			var level = scene.level();
+			int quietly = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
+			BlockPos foot = BlockPos.containing(scene.stand.getEyePosition()).south();
+			BlockPos head = foot.south();
+			var beforeFoot = level.getBlockState(foot);
+			var beforeHead = level.getBlockState(head);
+			try {
+				long generation = 0;
+				for (Block bed : List.of(Blocks.WHITE_BED, ModBlocks.WOODEN_COFFIN_OAK.get(DyeColor.WHITE).get())) {
+					var half = bed.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.SOUTH);
+					level.setBlock(foot, half.setValue(BlockStateProperties.BED_PART, BedPart.FOOT), quietly);
+					level.setBlock(head, half.setValue(BlockStateProperties.BED_PART, BedPart.HEAD), quietly);
+					scene.equipBlocks(3);
+					scene.click(++generation, new BlockHitResult(Vec3.atCenterOf(foot), Direction.UP, foot, false));
+					helper.assertTrue(scene.stand.getMainHandItem().getCount() == 3, "Fixture: the Stand did not press " + bed);
+					helper.assertTrue(!level.getBlockState(head).getValue(BlockStateProperties.OCCUPIED)
+							&& scene.user.getRespawnPosition() == null,
+							"Nobody lies there, but it is " + level.getBlockState(head) + " and its user comes back at "
+									+ scene.user.getRespawnPosition());
+				}
+			}
+			finally {
+				level.setBlock(head, beforeHead, quietly);
+				level.setBlock(foot, beforeFoot, quietly);
+			}
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty")
+	public static void whatAStandTamesBelongsToItsUser(GameTestHelper helper) {
+		try (Scene scene = new Scene(helper, "StandTames")) {
+			long generation = 0;
+			for (Animal animal : List.of(new Wolf(EntityType.WOLF, scene.level()), new HorseWonByFood(scene.level()))) {
+				animal.setPos(scene.stand.position());
+				EntityHitResult touched = new EntityHitResult(animal);
+				scene.stand.setItemSlot(EquipmentSlot.MAINHAND,
+						new ItemStack(animal instanceof Wolf ? Items.BONE : Items.GOLDEN_CARROT, 64));
+				ServerSideLivingClick.rightClick(scene.stand, null, touched, InteractionHand.MAIN_HAND);
+				helper.assertTrue(ownerOf(animal) == null && scene.stand.getMainHandItem().getCount() == 64,
+						"With no player behind the hands nobody tames " + animal + "; it belongs to " + ownerOf(animal)
+								+ ", left of the food " + scene.stand.getMainHandItem());
+				// one bone in three wins a wolf
+				for (int food = 0; food < 64 && ownerOf(animal) == null; food++) {
+					scene.click(++generation, touched);
+				}
+				helper.assertTrue(scene.user.getUUID().equals(ownerOf(animal)),
+						animal + " belongs to " + ownerOf(animal) + ", not to the Stand's user " + scene.user.getUUID());
+			}
+		}
+		helper.succeed();
+	}
+
+	@Nullable
+	private static UUID ownerOf(Animal animal) {
+		return ((OwnableEntity) animal).getOwnerUUID();
+	}
+
+	/** As the mounts of other mods are tamed; vanilla's horse is won only by a player who sits on it. */
+	private static final class HorseWonByFood extends Horse {
+		HorseWonByFood(Level level) {
+			super(EntityType.HORSE, level);
+		}
+
+		@Override
+		public InteractionResult mobInteract(Player player, InteractionHand hand) {
+			ItemStack food = player.getItemInHand(hand);
+			if (isTamed() || !isFood(food)) {
+				return super.mobInteract(player, hand);
+			}
+			food.consume(1, player);
+			tameWithName(player);
+			return InteractionResult.SUCCESS;
+		}
+	}
+
+	@GameTest(template = "empty")
+	public static void whatAStandTouchesIsNotTiedToItsBorrowedHands(GameTestHelper helper) {
+		try (Scene scene = new Scene(helper, "StandTouches")) {
+			var level = scene.level();
+			CocoJumboTurtleEntity turtle = new CocoJumboTurtleEntity(level);
+			turtle.setPos(scene.stand.position());
+			scene.equipBlocks(3);
+			scene.click(1L, new EntityHitResult(turtle));
+			helper.assertTrue(!turtle.isPassenger(), "The turtle would never be saved while it sits on " + turtle.getVehicle());
+
+			Cow cow = new Cow(EntityType.COW, level);
+			cow.setPos(scene.stand.position());
+			helper.assertTrue(level.addFreshEntity(cow), "Fixture: no cow");
+			scene.stand.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.LEAD, 3));
+			scene.click(2L, new EntityHitResult(cow));
+			helper.assertTrue(cow.getLeashHolder() == scene.stand, "The Stand holds the lead it tied, not " + cow.getLeashHolder());
+			scene.click(3L, new EntityHitResult(cow));
+			helper.assertTrue(!cow.isLeashed(), "A second press lets go of it; it is held by " + cow.getLeashHolder());
+			scene.click(4L, new EntityHitResult(cow));
+
+			BlockPos pos = BlockPos.containing(scene.stand.getEyePosition()).south();
+			var before = level.getBlockState(pos);
+			try {
+				var aimed = new BlockHitResult(Vec3.atCenterOf(pos), Direction.NORTH, pos, false);
+				level.setBlockAndUpdate(pos, Blocks.OAK_FENCE.defaultBlockState());
+				scene.click(5L, aimed);
+				helper.assertTrue(cow.getLeashHolder() instanceof LeashFenceKnotEntity,
+						"The Stand ties what it leads to a fence, but it is held by " + cow.getLeashHolder());
+
+				level.setBlockAndUpdate(pos, Blocks.VAULT.defaultBlockState().setValue(VaultBlock.STATE, VaultState.ACTIVE));
+				scene.stand.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.TRIAL_KEY));
+				scene.click(6L, aimed);
+				ListTag rewarded = level.getBlockEntity(pos).saveWithoutMetadata(level.registryAccess()).getCompound("server_data")
+						.getList("rewarded_players", Tag.TAG_INT_ARRAY);
+				helper.assertTrue(rewarded.size() == 1 && NbtUtils.loadUUID(rewarded.get(0)).equals(scene.user.getUUID()),
+						"A vault gives each player one treasure; it remembers " + rewarded + ", the user is " + scene.user.getUUID());
+			}
+			finally {
+				level.setBlockAndUpdate(pos, before);
+			}
+		}
+		helper.succeed();
+	}
+
+	/** The egg has an item tag of Curios in the data pack simple-tag-fixtures. */
+	@GameTest(template = "empty")
+	public static void whatOtherModsWearStaysInTheStandsHandAndIsUsed(GameTestHelper helper) {
+		try (Scene scene = new Scene(helper, "StandCharm")) {
+			List<ItemStack> worn = new ArrayList<>();
+			boolean[] forbidden = new boolean[1];
+			// as a mod that protects a claim, or a stun, does it
+			Consumer<PlayerInteractEvent.RightClickItem> forbid = event -> {
+				if (forbidden[0] && event.getEntity().getId() == scene.stand.getId()) {
+					event.setCanceled(true);
+				}
+			};
+			// as those mods do it: into a slot of whoever right-clicks, and the click is over
+			Consumer<PlayerInteractEvent.RightClickItem> putOn = event -> {
+				if (event.getEntity().getId() == scene.stand.getId()) {
+					worn.add(event.getItemStack().copyAndClear());
+					event.setCancellationResult(InteractionResult.SUCCESS);
+					event.setCanceled(true);
+				}
+			};
+			NeoForge.EVENT_BUS.addListener(EventPriority.HIGH, forbid);
+			NeoForge.EVENT_BUS.addListener(putOn);
+			try {
+				scene.stand.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.SNOWBALL, 3));
+				scene.click(1L);
+				helper.assertTrue(worn.size() == 1 && scene.stand.getMainHandItem().isEmpty(),
+						"Fixture: the listener did not take what has no such tag; in the Stand's hand " + scene.stand.getMainHandItem());
+				scene.stand.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.EGG, 3));
+				scene.click(2L);
+				helper.assertTrue(worn.size() == 2 && scene.stand.getMainHandItem().is(Items.EGG) && scene.stand.getMainHandItem().getCount() == 2,
+						"Three were put on borrowed hands, so they stay in the Stand's, and one is thrown; put on " + worn
+								+ ", in the Stand's hand " + scene.stand.getMainHandItem());
+				forbidden[0] = true;
+				scene.click(3L);
+				helper.assertTrue(worn.size() == 2 && scene.stand.getMainHandItem().getCount() == 2,
+						"Where a click is forbidden nothing is thrown; put on " + worn + ", in the Stand's hand " + scene.stand.getMainHandItem());
+			}
+			finally {
+				NeoForge.EVENT_BUS.unregister(putOn);
+				NeoForge.EVENT_BUS.unregister(forbid);
 			}
 		}
 		helper.succeed();

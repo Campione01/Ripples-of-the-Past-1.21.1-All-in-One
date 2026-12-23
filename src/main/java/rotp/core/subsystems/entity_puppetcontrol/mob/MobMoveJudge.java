@@ -41,6 +41,9 @@ public final class MobMoveJudge {
 	private static final double CARRIED_SLACK_BLOCKS = 0.05D;
 	/** So many steps of a body that cannot act may come late at once, as many as vanilla allows a player. */
 	private static final int MOST_LATE_STEPS = 5;
+	// what the air leaves a body of its way from one step to the next; ground, ice and water leave it less
+	private static final double SLIDE_KEPT_PER_STEP = 0.91D;
+	private static final double RISE_KEPT_PER_STEP = 0.98D;
 	// how vanilla sees that a player hovers, and for how long it lets them
 	private static final double HOVERS_ABOVE_BLOCKS_PER_TICK = -0.03125D;
 	private static final double GROUND_WITHIN_BLOCKS = 0.55D;
@@ -158,8 +161,8 @@ public final class MobMoveJudge {
 		}
 		else if (!mayAct()) {
 			carriedStepsLeft--;
-			carriedSlideBlocks = Math.min(carriedSlideBlocks, way.horizontalDistance());
-			carriedRiseBlocks = Math.min(carriedRiseBlocks, Math.max(way.y, 0.0D));
+			carriedSlideBlocks = Math.min(carriedSlideBlocks * SLIDE_KEPT_PER_STEP, way.horizontalDistance());
+			carriedRiseBlocks = Math.min(carriedRiseBlocks * RISE_KEPT_PER_STEP, Math.max(way.y, 0.0D));
 		}
 		lastPlace = body.position();
 	}

@@ -64,7 +64,8 @@ final class OwnFormStacks {
 	 * @param boxesStay whether a box or bundle with such an item in it counts as one itself
 	 */
 	static void merge(CompoundTag image, CompoundTag current, HolderLookup.Provider registries, boolean boxesStay) {
-		CompoundTag now = image.getString("id").equals(current.getString("id")) ? current : new CompoundTag();
+		boolean another = current.contains("id") && !image.getString("id").equals(current.getString("id"));
+		CompoundTag now = another ? new CompoundTag() : current;
 		OwnFormStacks stacks = new OwnFormStacks(now, registries, boxesStay);
 		CompoundTag attachments = image.getCompound(ATTACHMENTS);
 		if (!stacks.there.isEmpty()) {

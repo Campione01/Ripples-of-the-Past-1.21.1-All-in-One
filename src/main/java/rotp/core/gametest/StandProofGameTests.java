@@ -51,6 +51,7 @@ import rotp.core.api.fate.ApplyRequest;
 import rotp.core.api.fate.FateLedger;
 import rotp.core.api.fate.Ledger;
 import rotp.core.api.history.RewindRequest;
+import rotp.core.api.history.WorldCopies;
 import rotp.core.core.JojoMod;
 import rotp.core.gametest.HistoryDoubles.Box;
 import rotp.core.gametest.HistoryDoubles.BoxFault;
@@ -329,6 +330,58 @@ public final class StandProofGameTests {
 			helper.assertTrue(scene.itemsAround() == 5, "there is more on the ground: " + scene.itemsAround());
 			helper.succeed();
 		});
+	}
+
+	// A menu that closes lets fall what is on the cursor of somebody dead, and of somebody with a full bag. A part lies there.
+	@GameTest(template = "empty", batch = "stand_proof_cursor", timeoutTicks = 40)
+	public static void aPartOnTheCursorThatFindsNoPlaceLiesWhereItsHolderIs(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.afterTest(bindTestTag(partItem()));
+		scene.floor(2);
+		var dead = scene.player(0.5, 2, 0.5);
+		var full = scene.player(3.5, 2, 3.5);
+		Map<Integer, ItemStack> bag = fullBag();
+		bag.forEach((slot, stack) -> full.getInventory().setItem(slot, stack.copy()));
+		var mark = scene.open("stand_proof_cursor");
+		helper.runAfterDelay(1, () -> {
+			dead.containerMenu.setCarried(part("a dead one's"));
+			full.containerMenu.setCarried(part("beside a full bag"));
+			dead.hurt(dead.damageSources().genericKill(), Float.MAX_VALUE);
+			helper.assertTrue(!dead.isAlive() && scene.itemsAround() == 0, "Fixture: a dead player holds the part on the cursor");
+		});
+		helper.runAfterDelay(2, () -> scene.rewind(mark, RewindRequest.EVERYTHING));
+		helper.runAfterDelay(3, () -> {
+			scene.rewound();
+			var revived = scene.online(dead.getUUID());
+			var current = scene.online(full.getUUID());
+			helper.assertTrue(revived.isAlive() && revived.containerMenu.getCarried().isEmpty()
+					&& current.containerMenu.getCarried().isEmpty(), "the dead one is not back, or a part is on a cursor too");
+			assertHolds(helper, "revived player", revived.getInventory(), Map.of());
+			assertHolds(helper, "player with a full bag", current.getInventory(), bag);
+			assertLies(scene, revived.position(), part("a dead one's"));
+			assertLies(scene, current.position(), part("beside a full bag"));
+			helper.succeed();
+		});
+	}
+
+	// For an add-on with a history of its own: whoever is taken out lets nothing fall, and their part is handed to the add-on.
+	@GameTest(template = "empty", batch = "stand_proof_taken_out", timeoutTicks = 20)
+	public static void whatIsTakenOutHandsItsPartsOver(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.afterTest(bindTestTag(partItem()));
+		scene.floor(2);
+		Vec3 place = scene.at(2, 2, 2).getBottomCenter();
+		MinecartChest cart = new MinecartChest(scene.level, place.x, place.y, place.z);
+		cart.setItem(0, new ItemStack(Items.DIAMOND, 3));
+		cart.setItem(1, part("in the cart"));
+		cart.setItem(2, box(new ItemStack(ORDINARY, 3), part("in a box")));
+		scene.level.addFreshEntity(cart);
+		List<ItemStack> parts = WorldCopies.takeOut(cart);
+		helper.assertTrue(cart.isRemoved() && scene.itemsAround() == 0, "something fell out of the cart: " + scene.itemsAround());
+		helper.assertTrue(WorldCopies.takeOut(cart).isEmpty(), "a cart that is gone hands its parts over a second time");
+		WorldCopies.lay(scene.level, place, parts);
+		assertLies(scene, place, part("in the cart"), part("in a box"));
+		helper.succeed();
 	}
 
 	// Where somebody has built since, the block of the mark is back with all that it held, whatever is in the one that goes.

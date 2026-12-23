@@ -2,6 +2,7 @@ package rotp.core.subsystems.history.apply;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 import javax.annotation.Nullable;
 
@@ -19,11 +20,13 @@ import rotp.core.subsystems.history.image.AttachmentHistory;
 import rotp.core.subsystems.history.image.EntityImages;
 import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.subsystems.history.pending.PendingStore;
+import rotp.core.subsystems.history.world.InMemoryEntities;
 import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.util.mod.LogOnce;
 
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -79,7 +82,7 @@ public final class CopiedBeings {
 		Entity vehicle = being.getVehicle();
 		List<Entity> riders = List.copyOf(being.getPassengers());
 		EntityImages.stamp(fresh, EntityImages.stampOf(being));
-		takeOut(being);
+		remove(being);
 		boolean[] there = new boolean[1];
 		ForeignCode.run(() -> there[0] = EntityWork.enter(runtime, fresh, true), failure -> LogOnce.warn(LOGGER, fresh.getType(),
 				"World history: another mod fails as a new {} joins; the one that was there stays", EntityType.getKey(fresh.getType()),
@@ -92,6 +95,10 @@ public final class CopiedBeings {
 				throw new IllegalStateException("Could not put back " + being);
 			}
 		}
+		MadeBeings beings = madeBeings(being.getServer());
+		if (beings != null) {
+			beings.replaced(being, now);
+		}
 		if (vehicle != null && !vehicle.isRemoved()) {
 			now.startRiding(vehicle, true);
 		}
@@ -103,9 +110,26 @@ public final class CopiedBeings {
 		return there[0];
 	}
 
-	/** A being for a copy of one that is gone, not yet in the level; null if none can be made. */
+	/**
+	 * A being for a copy of one that is gone, not yet in the level; null if none can be made, and as long as that one is in
+	 * memory anywhere.
+	 */
 	@Nullable
 	public static MadeEntity make(ServerLevel level, EntityCopy copy, boolean proofItemsStay) {
+		MinecraftServer server = level.getServer();
+		UUID uuid = EntityImages.uuidOf(copy.data());
+		if (uuid != null && InMemoryEntities.find(server, uuid) != null) {
+			return null;
+		}
+		MadeBeings beings = madeBeings(server);
+		PendingStore store = PendingStore.existingGlobal(server);
+		// a level may have stored it with a chunk
+		boolean mayBeStored = uuid != null && beings != null && !beings.hasEnded(copy);
+		if (mayBeStored && !PendingStore.tombstoneAdmission(store).test(uuid)) {
+			LogOnce.warn(LOGGER, PendingStore.class, "World history: {} is not made again, because it may wait in an unloaded "
+					+ "chunk and there is no room to remember that this one may not load", copy.data().getString("id"));
+			return null;
+		}
 		List<ItemStack> over = new ArrayList<>();
 		CompoundTag data = dataToReturn(copy, null, proofItemsStay, level.registryAccess(), over);
 		Entity object = goneFrom(level, copy);
@@ -123,23 +147,46 @@ public final class CopiedBeings {
 			being = made.being();
 			over.addAll(made.over());
 		}
-		PendingStore store = PendingStore.existingGlobal(level.getServer());
 		Long epoch = store != null ? store.epochOf(being.getUUID()) : null;
+		if (mayBeStored) {
+			epoch = PendingStore.global(server).nextEpoch();
+		}
 		if (epoch != null) {
 			// older copies of it wait in unloaded chunks, and without the number it would be taken for one of them
 			EntityImages.stamp(being, epoch);
 		}
+		if (beings != null) {
+			beings.made(being, copy.source(), mayBeStored, proofItemsStay ? null : EntityImages.stampOf(copy.data()));
+		}
 		return new MadeEntity(being, over);
 	}
 
-	/** Whether {@link #make} would give a being now. Nothing is left of the trial. */
+	/**
+	 * Whether {@link #make} gives a being once the one the copy was taken of is gone. Nothing is left of the trial. Nobody can
+	 * say of an object with an item proof against Stands in it whether it will let go of that, so then it does not count.
+	 */
 	public static boolean canMake(ServerLevel level, EntityCopy copy) {
-		return goneFrom(level, copy) != null || EntityCopies.canMake(copy.data(), level);
+		Entity object = goneFrom(level, copy);
+		CompoundTag held = object != null ? EntityCopies.take(object, true) : null;
+		return object != null && (held == null || !StandProofHistory.hasProtectedContents(held, level.registryAccess()))
+				|| EntityCopies.canMake(copy.data(), level);
 	}
 
 	/** Brings a being into its level, also where another mod turns newcomers away. */
 	public static boolean enter(Entity being) {
-		return EntityWork.enter(HistoryRuntime.of(being.getServer()), being, true);
+		boolean there = EntityWork.enter(HistoryRuntime.of(being.getServer()), being, true);
+		MadeBeings beings = madeBeings(being.getServer());
+		if (there && beings != null) {
+			beings.entered(being);
+		}
+		return there;
+	}
+
+	/** Those of the server, also while it stops: what is stored then loads the next time it runs. */
+	@Nullable
+	private static MadeBeings madeBeings(@Nullable MinecraftServer server) {
+		HistoryRuntime runtime = HistoryRuntime.current();
+		return runtime != null && runtime.server == server ? runtime.madeBeings : null;
 	}
 
 	/** One that only left with its chunk or for another level is still somewhere. */
@@ -150,9 +197,24 @@ public final class CopiedBeings {
 		return reason != null && reason.shouldDestroy() && object.level() == level ? object : null;
 	}
 
-	/** Takes a being out for good: nothing that it holds or carries falls. @return its items proof against Stands */
+	/**
+	 * Takes a being out for good: nothing that it holds or carries falls.
+	 *
+	 * @return its items proof against Stands; none of one that is gone already, for whoever took it out has them
+	 */
 	public static List<ItemStack> takeOut(Entity being) {
-		CompoundTag before = EntityCopies.take(being, true);
+		CompoundTag before = being.isRemoved() ? null : EntityCopies.take(being, true);
+		if (!being.isRemoved()) {
+			remove(being);
+		}
+		MadeBeings beings = madeBeings(being.getServer());
+		if (beings != null) {
+			beings.takenOut(being);
+		}
+		return before != null ? StandProofHistory.looseStacks(before, being.registryAccess()) : List.of();
+	}
+
+	private static void remove(Entity being) {
 		HistoryRuntime runtime = HistoryRuntime.of(being.getServer());
 		boolean guard = runtime != null && !HistoryRuntime.guardingJoins;
 		if (guard) {
@@ -166,7 +228,6 @@ public final class CopiedBeings {
 				runtime.guardJoins(false);
 			}
 		}
-		return before != null ? StandProofHistory.looseStacks(before, being.registryAccess()) : List.of();
 	}
 
 	/**

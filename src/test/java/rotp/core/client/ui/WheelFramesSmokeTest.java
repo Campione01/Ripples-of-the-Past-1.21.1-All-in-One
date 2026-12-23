@@ -7,9 +7,12 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import javax.imageio.ImageIO;
@@ -24,9 +27,9 @@ import rotp.core.client.ui.hud_power.SkillBarFramesSmokeTest;
 import rotp.core.client.ui.hud_power.SlotFrameAtlas;
 
 /**
- * The ability wheel in its two looks (owner 12-15) and the paper menus' slot frames. The R775 look, the default (12-22): plain
- * sectors painted at the wheel's scale (WheelRingArt), the one pointed at warmer with a line along its outer arc, or grey where
- * it cannot be picked, one band round the abilities' ring, the name over the hotbar; on a small screen three quarters of the
+ * The ability wheel in its two looks (owner 12-15) and the paper menus' slot frames. The R775 look, the default (12-22):
+ * sectors painted at the wheel's scale (WheelRingArt) with metal along their edges, the one pointed at warmer with gold lines,
+ * or cold where it cannot be picked, one band round the abilities' ring, the name over the hotbar; on a small screen three quarters of the
  * size over the crosshair, less with the outer band. The classic look: ROTP's ring, its textures untouched, at R773's places.
  * Checks the art, the places and that the wheel draws each look.
  */
@@ -56,6 +59,7 @@ public final class WheelFramesSmokeTest {
 			verifySectorsAtRest();
 			verifySectorStates();
 			verifyTimeLeft();
+			verifyPartsPaintedAnew();
 			verifyFrameAtlas();
 			verifyVeil();
 			verifyArcTitle();
@@ -75,12 +79,23 @@ public final class WheelFramesSmokeTest {
 	private static final int[][] WHEELS = { {1, 0, 0}, {5, 0, 0}, {8, 0, 0}, {11, 0, 0}, {10, 2, 0}, {7, 0, 11}, {10, 2, 11}, {3, 1, 16} };
 
 	private static WheelRingArt.Ring ring(int[] wheel, int hovered, int current, int emptyPlaces) {
-		return new WheelRingArt.Ring(wheel[0], wheel[1], wheel[2], hovered, false, current, emptyPlaces,
-				hovered >= 0 ? WheelRingStyle.HOVERED_GROWTH : 0, 0);
+		return new WheelRingArt.Ring(wheel[0], wheel[1], wheel[2], hovered, false, current, emptyPlaces, 0,
+				hovered >= 0 ? WheelRingStyle.HOVERED_GROWTH : 0, WheelRingArt.NO_TINT);
 	}
 
-	private static WheelRingArt.Ring closedRing(int[] wheel, int closed) {
-		return new WheelRingArt.Ring(wheel[0], wheel[1], wheel[2], closed, true, -1, 0, 0, 0);
+	/** With a padlock on one sector, which the pointer is on or not. */
+	private static WheelRingArt.Ring lockedRing(int[] wheel, int locked, boolean pointedAt) {
+		return new WheelRingArt.Ring(wheel[0], wheel[1], wheel[2], pointedAt ? locked : -1, pointedAt, -1, 0, 1L << locked, 0, WheelRingArt.NO_TINT);
+	}
+
+	/** A ground's colours: itself and with each step of the grain, half of it where the ground is faint. */
+	private static Set<Integer> ground(int body) {
+		boolean faint = body == WheelRingStyle.EMPTY_BODY || body == WheelRingStyle.TIME_GONE_BODY;
+		Set<Integer> shades = new HashSet<>();
+		for (int grain : faint ? new int[] {3, 1, 0, -2, -3} : new int[] {6, 3, 0, -3, -5}) {
+			shades.add(body + grain * 0x010101);
+		}
+		return shades;
 	}
 
 	/** The sector the pointer picks at an offset from the centre, as the wheel counts them through; -1 for none. */
@@ -99,14 +114,19 @@ public final class WheelFramesSmokeTest {
 				: wheelSector((int) Math.round(x * 1000), (int) Math.round(y * 1000), wheel[0]);
 	}
 
-	/** At rest every sector is one plain body in its band where the pointer picks it, with air to the next one, no lines. */
+	/**
+	 * At rest every sector lies in its band where the pointer picks it, with air to the next one; an ink and a metal line go
+	 * unbroken along both of its arcs at any scale, the metal light where the light from the upper left falls on that edge; its
+	 * ground has a grain of 2 x 2 pixels that is the same every time.
+	 */
 	private static void verifySectorsAtRest() {
 		for (int[] wheel : WHEELS) {
-			for (float scale : new float[] {1.0F, 0.87F, 0.6F}) {
+			for (float scale : new float[] {1.0F, 0.87F, WheelRingStyle.SMALL_SCALE, WheelRingStyle.SMALL_SCALE_TWO_RINGS}) {
 				WheelRingArt.Ring ring = ring(wheel, -1, -1, 0);
 				int side = WheelRingArt.side(ring, scale);
 				int[] art = WheelRingArt.paint(ring, NO_TIMES, scale);
 				int[] sectors = new int[art.length];
+				Map<Integer, Integer> blocks = new HashMap<>();
 				Set<Integer> drawn = new HashSet<>();
 				String what = Arrays.toString(wheel) + " at " + scale;
 				for (int i = 0; i < art.length; i++) {
@@ -116,29 +136,53 @@ public final class WheelFramesSmokeTest {
 					}
 					double dx = i % side + 0.5 - side / 2;
 					double dy = i / side + 0.5 - side / 2;
-					double r = Math.hypot(dx, dy) / scale;
+					double r = Math.hypot(dx, dy);
 					sectors[i] = pointedAt(dx, dy, wheel, scale);
 					drawn.add(sectors[i]);
 					boolean outer = sectors[i] >= wheel[0];
-					require(r >= (outer ? WheelRingStyle.OUTER_FROM : WheelRingStyle.INNER_FROM)
-									&& r < (outer ? WheelRingStyle.OUTER_TO : WheelRingStyle.INNER_TO)
-									&& art[i] == (outer ? WheelRingStyle.OUTER_BODY : WheelRingStyle.INNER_BODY),
-							what + ": a plain body in the band of the sector the pointer has there, at r " + r);
+					double in = r - (outer ? WheelRingStyle.OUTER_FROM : WheelRingStyle.INNER_FROM) * scale;
+					double out = (outer ? WheelRingStyle.OUTER_TO : WheelRingStyle.INNER_TO) * scale - r;
+					require(in >= 0 && out > 0, what + ": in the band of the sector the pointer has there, at r " + r);
+					WheelRingStyle.Metal metal = outer ? WheelRingStyle.PLATINUM : WheelRingStyle.IRON;
+					String at = what + " at " + dx + "," + dy + " " + Integer.toHexString(art[i]);
+					if (Math.min(in, out) < 1) {
+						require(art[i] == metal.ink(), at + ": ink at the rim");
+					}
+					else if (Math.min(in, out) < 2) {
+						require(art[i] == (dx + dy < 0 == out < 2 ? metal.light() : metal.shade()), at + ": metal beside it, lit from the upper left");
+					}
+					else {
+						Set<Integer> ground = ground(outer ? WheelRingStyle.OUTER_BODY : WheelRingStyle.INNER_BODY);
+						require(art[i] == metal.side() || ground.contains(art[i]), at + ": a lip at the sides, else the ground");
+						int block = (i / side - side / 2 >> 1) * 1000 + (i % side - side / 2 >> 1) * 2 + (outer ? 1 : 0);
+						if (art[i] != metal.side()) {
+							Integer before = blocks.put(block, art[i]);
+							require(before == null || before == art[i], at + ": the grain is in blocks of two");
+						}
+					}
 					for (int beside : new int[] {i - 1, i - side}) {
 						require(beside < 0 || sectors[beside] < 0 || sectors[beside] == sectors[i], what + ": air between two sectors, at " + dx + "," + dy);
 					}
 				}
 				require(drawn.size() == wheel[0] + wheel[1] + wheel[2] && !drawn.contains(-1), what + ": every sector is drawn: " + drawn.size());
+				for (boolean outer : new boolean[] {false, true}) {
+					WheelRingStyle.Metal metal = outer ? WheelRingStyle.PLATINUM : WheelRingStyle.IRON;
+					int arcs = 2 * (outer ? wheel[1] + wheel[2] : wheel[0]);
+					require(pieces(art, side, Set.of(metal.ink())) == arcs && pieces(art, side, Set.of(metal.light(), metal.shade())) == arcs,
+							what + ": two unbroken lines of ink and of metal for each sector, outer band " + outer);
+				}
+				require(colours(art).containsAll(ground(WheelRingStyle.INNER_BODY)), what + ": every step of the grain is there");
+				require(Arrays.equals(art, WheelRingArt.paint(ring, NO_TIMES, scale)), what + ": the same picture every time");
 			}
 		}
 		int half = WheelRingArt.side(ring(WHEELS[6], -1, -1, 0), 1) / 2;
-		require(half - 1 == 118, "the wheel ends 118 from its centre, the line of a sector pointed at included: " + half);
+		require(half - 1 == 116, "the wheel ends 116 from its centre, a sector pointed at included: " + half);
 	}
 
 	/**
-	 * The sector pointed at is warmer and has an unbroken line along its outer arc with an inked one outside of it, a faint one
-	 * at its other edges; one that cannot be picked is grey and stays as large as it is; what is chosen is a shade warmer, an
-	 * empty place fainter.
+	 * The sector pointed at is warmer and has gold round it: ink, a bright line and a darker one inside of it along its outer
+	 * arc, unbroken, and a line along each other edge; one that cannot be picked is cold and stays as large as it is; what is
+	 * chosen is a shade warmer, an empty place fainter, a locked one has colder iron.
 	 */
 	private static void verifySectorStates() {
 		for (int[] wheel : WHEELS) {
@@ -149,70 +193,82 @@ public final class WheelFramesSmokeTest {
 				int side = WheelRingArt.side(ring, 1);
 				int[] art = WheelRingArt.paint(ring, NO_TIMES, 1);
 				boolean outer = hovered >= wheel[0];
-				int body = outer ? WheelRingStyle.OUTER_HOVERED_BODY : WheelRingStyle.INNER_HOVERED_BODY;
-				int arc = outer ? WheelRingStyle.OUTER_HOVERED_ARC : WheelRingStyle.INNER_HOVERED_ARC;
-				int edge = outer ? WheelRingStyle.OUTER_HOVERED_EDGE : WheelRingStyle.INNER_HOVERED_EDGE;
+				WheelRingStyle.Gold gold = outer ? WheelRingStyle.OUTER_GOLD : WheelRingStyle.INNER_GOLD;
+				Set<Integer> body = ground(outer ? WheelRingStyle.OUTER_HOVERED_BODY : WheelRingStyle.INNER_HOVERED_BODY);
 				double from = outer ? WheelRingStyle.OUTER_FROM : WheelRingStyle.INNER_FROM;
 				double end = (outer ? WheelRingStyle.OUTER_TO : WheelRingStyle.INNER_TO) + WheelRingStyle.HOVERED_GROWTH;
 				String what = Arrays.toString(wheel) + ", pointed at " + hovered;
-				require(colours(art).containsAll(Set.of(body, edge)), what + ": its ground and the faint line are drawn");
-				require(pieces(art, side, arc) == 1 && pieces(art, side, WheelRingStyle.HOVERED_ARC_INK) == 1,
-						what + ": the line along the outer arc and the ink outside of it are unbroken");
+				require(pieces(art, side, Set.of(gold.light(), gold.shade())) == 1 && pieces(art, side, Set.of(gold.step())) == 1
+								&& pieces(art, side, Set.of(gold.inner())) == 1 && pieces(art, side, Set.of(gold.ink())) == 2,
+						what + ": the gold lines and the ink along both arcs are unbroken");
+				require(count == 1 || colours(art).containsAll(Set.of(gold.side(), gold.sideInk())), what + ": and lines along the sides");
+				Set<Integer> chosen = ground(WheelRingStyle.CURRENT_BODY);
 				boolean warmer = current < 0;
 				for (int y = 0; y < side; y++) {
 					for (int x = 0; x < side; x++) {
 						int here = art[y * side + x];
 						double dx = x + 0.5 - side / 2;
 						double dy = y + 0.5 - side / 2;
-						double out = Math.hypot(dx, dy) - end;
-						if (here == body || here == arc || here == edge) {
+						double out = end - Math.hypot(dx, dy);
+						double in = Math.hypot(dx, dy) - from;
+						boolean bright = here == gold.light() || here == gold.shade();
+						if (body.contains(here) || bright || here == gold.step() || here == gold.inner() || here == gold.side()) {
 							require(pointedAt(dx, dy, wheel, 1) == hovered, what + ": it is lit where the pointer has it");
 						}
-						require(here != body || out < -1 && Math.hypot(dx, dy) > from + 1, what + ": the ground ends at the lines");
-						require(here != arc || out >= -1.1 && out < 0, what + ": the line is one pixel at the outer edge");
-						require(here != WheelRingStyle.HOVERED_ARC_INK || out >= 0 && out < 1.1, what + ": the ink is one pixel outside of it");
-						warmer |= here == WheelRingStyle.CURRENT_BODY;
+						require(!body.contains(here) || out >= 3 && in >= 2, what + ": the ground ends at the lines");
+						require(!bright || out >= 1 && out < 2 && here == (dx + dy < 0 ? gold.light() : gold.shade()),
+								what + ": the bright line lies inside the ink, lit from the upper left");
+						require(here != gold.step() || out >= 2 && out < 3, what + ": the darker step inside of that");
+						require(here != gold.ink() || out > 0 && out < 1 || in >= 0 && in < 1, what + ": the ink at the rims");
+						warmer |= chosen.contains(here);
 					}
 				}
 				require(warmer, what + ": what is chosen shows");
 
-				WheelRingArt.Ring closed = closedRing(wheel, hovered);
-				art = WheelRingArt.paint(closed, NO_TIMES, 1);
-				Set<Integer> greys = colours(art);
-				require(greys.containsAll(Set.of(WheelRingStyle.CLOSED_HOVERED_BODY, WheelRingStyle.CLOSED_HOVERED_ARC))
-								&& !greys.contains(body) && !greys.contains(arc) && !greys.contains(edge)
-								&& !greys.contains(WheelRingStyle.HOVERED_ARC_INK) && pieces(art, side, WheelRingStyle.CLOSED_HOVERED_ARC) == 1,
-						what + " that cannot be picked: a grey ground and arc, no gold");
-				require(farthest(art, side, WheelRingStyle.CLOSED_HOVERED_ARC) < end - WheelRingStyle.HOVERED_GROWTH,
+				art = WheelRingArt.paint(lockedRing(wheel, hovered, true), NO_TIMES, 1);
+				WheelRingStyle.Metal cold = WheelRingStyle.CLOSED_POINTED_IRON;
+				Set<Integer> colds = colours(art);
+				require(colds.containsAll(ground(WheelRingStyle.CLOSED_HOVERED_BODY)) && Collections.disjoint(colds, body)
+								&& Collections.disjoint(colds, Set.of(gold.light(), gold.shade(), gold.step(), gold.inner(), gold.side()))
+								&& pieces(art, side, Set.of(cold.light(), cold.shade())) == 2,
+						what + " that cannot be picked: a cold ground and lines, no gold");
+				require(farthest(art, side, Set.of(cold.ink())) < end - WheelRingStyle.HOVERED_GROWTH,
 						what + " that cannot be picked: it does not grow");
+				art = WheelRingArt.paint(lockedRing(wheel, hovered, false), NO_TIMES, 1);
+				require(pieces(art, side, Set.of(WheelRingStyle.CLOSED_IRON.light(), WheelRingStyle.CLOSED_IRON.shade())) == 2,
+						what + " with a padlock has its colder iron at rest");
 			}
 		}
 		int[] art = WheelRingArt.paint(ring(new int[] {7, 0, 11}, -1, -1, 0b100), NO_TIMES, 1);
-		require(colours(art).equals(Set.of(0, WheelRingStyle.INNER_BODY, WheelRingStyle.OUTER_BODY, WheelRingStyle.EMPTY_BODY)),
-				"an empty place is fainter and has no line");
-		int tinted = 0xF010C0FF;
-		art = WheelRingArt.paint(new WheelRingArt.Ring(6, 0, 0, 2, false, -1, 0, 2, tinted), NO_TIMES, 1);
-		require(colours(art).contains(tinted) && !colours(art).contains(WheelRingStyle.INNER_HOVERED_ARC), "an add-on's colour is the line's");
-		smallSectorEnds(new int[] {8, 0, 0}, 2, WheelRingStyle.SMALL_SCALE, 68);
-		smallSectorEnds(new int[] {8, 0, 11}, 2, WheelRingStyle.SMALL_SCALE_TWO_RINGS, 56.56);
-		smallSectorEnds(new int[] {8, 0, 11}, 8 + 4, WheelRingStyle.SMALL_SCALE_TWO_RINGS, 72.68);
+		Set<Integer> faint = colours(art);
+		require(faint.containsAll(ground(WheelRingStyle.EMPTY_BODY)) && faint.contains(WheelRingStyle.EMPTY_PLATINUM.ink())
+						&& faint.contains(WheelRingStyle.EMPTY_PLATINUM.light()), "an empty place is fainter, its lines too");
+		art = WheelRingArt.paint(new WheelRingArt.Ring(6, 0, 0, 2, false, -1, 0, 0, 2, 0xFF00FF00), NO_TIMES, 1);
+		require(colours(art).containsAll(Set.of(WheelRingStyle.INNER_GOLD.light() & 0xFF00FF00, WheelRingStyle.INNER_GOLD.step() & 0xFF00FF00))
+				&& !colours(art).contains(WheelRingStyle.INNER_GOLD.light()), "an add-on's colour is multiplied into the gold");
+		smallSectorEnds(new int[] {8, 0, 0}, 2, WheelRingStyle.SMALL_SCALE, 68, true);
+		smallSectorEnds(new int[] {8, 0, 11}, 2, WheelRingStyle.SMALL_SCALE_TWO_RINGS, 56.56, true);
+		smallSectorEnds(new int[] {8, 0, 11}, 8 + 4, WheelRingStyle.SMALL_SCALE_TWO_RINGS, 72.68, false);
 	}
 
-	/** On a small wheel too the sector pointed at grows by whole pixels, its ink unbroken where the other band begins. */
-	private static void smallSectorEnds(int[] wheel, int hovered, float scale, double end) {
+	/** On a small wheel too the sector pointed at grows by whole pixels and its lines are a pixel each; a narrow band has no darker step. */
+	private static void smallSectorEnds(int[] wheel, int hovered, float scale, double end, boolean step) {
 		WheelRingArt.Ring ring = ring(wheel, hovered, -1, 0);
 		int side = WheelRingArt.side(ring, scale);
 		int[] art = WheelRingArt.paint(ring, NO_TIMES, scale);
-		double farthest = farthest(art, side, hovered < wheel[0] ? WheelRingStyle.INNER_HOVERED_ARC : WheelRingStyle.OUTER_HOVERED_ARC);
+		WheelRingStyle.Gold gold = hovered < wheel[0] ? WheelRingStyle.INNER_GOLD : WheelRingStyle.OUTER_GOLD;
+		double farthest = farthest(art, side, Set.of(gold.ink()));
 		require(farthest > end - 1 && farthest < end, "at " + scale + " sector " + hovered + " grows to " + end + ": " + farthest);
-		require(pieces(art, side, WheelRingStyle.HOVERED_ARC_INK) == 1, "at " + scale + " the ink outside sector " + hovered + " is unbroken");
+		require(pieces(art, side, Set.of(gold.ink())) == 2 && pieces(art, side, Set.of(gold.light(), gold.shade())) == 1
+						&& pieces(art, side, Set.of(gold.step())) == (step ? 1 : 0),
+				"at " + scale + " the lines of sector " + hovered + " are unbroken, the darker step " + step);
 	}
 
-	/** How far from the centre a colour goes. */
-	private static double farthest(int[] art, int side, int colour) {
+	/** How far from the centre the colours go. */
+	private static double farthest(int[] art, int side, Set<Integer> of) {
 		double farthest = 0;
 		for (int i = 0; i < art.length; i++) {
-			if (art[i] == colour) {
+			if (of.contains(art[i])) {
 				farthest = Math.max(farthest, Math.hypot(i % side + 0.5 - side / 2, i / side + 0.5 - side / 2));
 			}
 		}
@@ -221,6 +277,11 @@ public final class WheelFramesSmokeTest {
 
 	/** An entry's sector is bright over the share of its time still to run, from its left; the last three tenths in red. */
 	private static void verifyTimeLeft() {
+		double from = WheelRingStyle.OUTER_FROM + 2 * WheelRingStyle.LINE_PIXELS;
+		double to = WheelRingStyle.OUTER_TO - 2 * WheelRingStyle.LINE_PIXELS;
+		// one of eleven places inside its lines, less the air and the line at each of its two sides
+		double ground = Math.PI * (to * to - from * from) / 11
+				- 2 * (WheelRingStyle.SEAM_PIXELS + WheelRingStyle.LINE_PIXELS) * (to - from);
 		for (float left : new float[] {1.0F, 0.75F, 0.5F, 0.3F, 0.1F, 0.0F}) {
 			int[] times = NO_TIMES.clone();
 			times[5] = WheelRingArt.timeSteps(left);
@@ -229,29 +290,72 @@ public final class WheelFramesSmokeTest {
 			int[] art = WheelRingArt.paint(ring, times, 1);
 			int bright = 0;
 			int gone = 0;
+			Set<Integer> running = ground(left <= 0.3F ? WheelRingStyle.TIME_LEFT_LOW_BODY : WheelRingStyle.TIME_LEFT_BODY);
+			Set<Integer> over = ground(WheelRingStyle.TIME_GONE_BODY);
 			for (int c : art) {
-				bright += c == (left <= 0.3F ? WheelRingStyle.TIME_LEFT_LOW_BODY : WheelRingStyle.TIME_LEFT_BODY) ? 1 : 0;
-				gone += c == WheelRingStyle.TIME_GONE_BODY ? 1 : 0;
+				bright += running.contains(c) ? 1 : 0;
+				gone += over.contains(c) ? 1 : 0;
 			}
-			require(bright + gone > 1000 && Math.abs(bright / (double) (bright + gone) - left) < 0.03,
+			require(Math.abs(bright + gone - ground) < 0.02 * ground && Math.abs(bright / (double) (bright + gone) - left) < 0.03,
 					"of " + left + " of the time " + bright + " of " + (bright + gone) + " pixels are bright, side " + side);
 		}
 		int[] half = NO_TIMES.clone();
 		half[5] = WheelRingArt.timeSteps(0.5F);
 		require(colours(WheelRingArt.paint(ring(new int[] {7, 0, 11}, 7 + 5, -1, 0), half, 1))
-						.containsAll(Set.of(WheelRingStyle.OUTER_HOVERED_BODY, WheelRingStyle.TIME_GONE_BODY)),
+						.containsAll(Set.of(WheelRingStyle.TIME_LEFT_HOVERED_BODY, WheelRingStyle.TIME_GONE_BODY)),
 				"pointed at, a sector still shows how much of its time is gone");
+		half[5] = WheelRingArt.timeSteps(0.25F);
+		require(colours(WheelRingArt.paint(ring(new int[] {7, 0, 11}, 7 + 5, -1, 0), half, 1))
+						.containsAll(Set.of(WheelRingStyle.TIME_LEFT_LOW_HOVERED_BODY, WheelRingStyle.TIME_GONE_BODY, WheelRingStyle.OUTER_GOLD.shade())),
+				"and that little is left, inside of its gold, which is out of the light down there");
 		require(WheelRingArt.timeSteps(SelectionWheelRing.Entry.NO_TIME_LIMIT) == WheelRingArt.NO_TIME_LIMIT
 				&& WheelRingArt.timeSteps(0.001F) == 1 && WheelRingArt.timeSteps(2) == WheelRingArt.TIME_STEPS, "whole steps, the last one kept");
 	}
 
-	/** The 8-connected pieces of one colour. */
-	private static int pieces(int[] art, int side, int colour) {
+	/** From any state of a wheel to any other: painting the sectors that look different anew gives the picture of the whole. */
+	private static void verifyPartsPaintedAnew() {
+		int none = WheelRingArt.NO_TINT;
+		int[] hit = NO_TIMES.clone();
+		hit[5] = WheelRingArt.timeSteps(0.5F);
+		int[] later = NO_TIMES.clone();
+		later[5] = WheelRingArt.timeSteps(0.2F);
+		WheelRingArt.Ring[] rings = {
+				new WheelRingArt.Ring(10, 2, 11, -1, false, -1, 0, 0, 0, none),
+				new WheelRingArt.Ring(10, 2, 11, 3, false, 2, 0b100, 1L << 14, 0, none),
+				new WheelRingArt.Ring(10, 2, 11, 3, false, 2, 0b100, 1L << 14, 2, none),
+				new WheelRingArt.Ring(10, 2, 11, 3, false, 3, 0b100, 1L << 14, 2, 0xFF00FF00),
+				new WheelRingArt.Ring(10, 2, 11, 14, true, 2, 0b100, 1L << 14, 0, none),
+				new WheelRingArt.Ring(10, 2, 11, 14, false, 2, 0b1000, 1L << 4, 0, none),
+				new WheelRingArt.Ring(10, 2, 11, 17, false, 2, 0b100, 1L << 14, 1, none)};
+		for (float scale : new float[] {1.0F, WheelRingStyle.SMALL_SCALE_TWO_RINGS}) {
+			for (WheelRingArt.Ring was : rings) {
+				for (WheelRingArt.Ring now : rings) {
+					for (int[] time : new int[][] {NO_TIMES, hit, later}) {
+						int[] art = WheelRingArt.paint(was, hit, scale);
+						for (int i = 0; i < 23; i++) {
+							if (!WheelRingArt.looksAlike(was, hit, now, time, i)) {
+								WheelRingArt.paintSector(art, now, time, scale, i);
+							}
+						}
+						require(Arrays.equals(art, WheelRingArt.paint(now, time, scale)), "at " + scale + " from " + was + " to " + now);
+					}
+				}
+			}
+		}
+		int different = 0;
+		for (int i = 0; i < 23; i++) {
+			different += WheelRingArt.looksAlike(rings[2], hit, rings[6], hit, i) ? 0 : 1;
+		}
+		require(different == 2, "the pointer on another sector: that one and the one before are painted, no other: " + different);
+	}
+
+	/** The 8-connected pieces of what has these colours. */
+	private static int pieces(int[] art, int side, Set<Integer> of) {
 		boolean[] seen = new boolean[art.length];
 		int[] stack = new int[art.length];
 		int pieces = 0;
 		for (int start = 0; start < art.length; start++) {
-			if (seen[start] || art[start] != colour) {
+			if (seen[start] || !of.contains(art[start])) {
 				continue;
 			}
 			pieces++;
@@ -265,7 +369,7 @@ public final class WheelFramesSmokeTest {
 				for (int ny = Math.max(0, y - 1); ny <= Math.min(side - 1, y + 1); ny++) {
 					for (int nx = Math.max(0, x - 1); nx <= Math.min(side - 1, x + 1); nx++) {
 						int j = ny * side + nx;
-						if (!seen[j] && art[j] == colour) {
+						if (!seen[j] && of.contains(art[j])) {
 							seen[j] = true;
 							stack[top++] = j;
 						}
@@ -511,12 +615,12 @@ public final class WheelFramesSmokeTest {
 						&& body(wheel, "privateComponentlockedName(").contains("withColor(WheelRingStyle.LOCKED_NAME)")
 						&& steel.contains("if(sectors.get(i).index==lockedSlotIndex){closed=i;}")
 						&& steel.contains("elseif(isOnRing()&&!places.get(ringSelection.place()).isEmpty()){closed=abilityCount+arcSlots+ringSelection.place();}")
-						&& steel.contains("closed>=0?closed:hovered,closed>=0,current,"),
+						&& steel.contains("closed>=0?closed:hovered,closed>=0,current,emptyPlaces,locked,growth,tint)"),
 				"a locked ability pointed at is named in grey, its sector and a closed place of an add-on's ring are the grey ones");
 		require(body(wheel, "privatestaticintnumberColor(").contains(
 						"returnhighlight?WheelRingStyle.NUMBER_HOVERED:usable?WheelRingStyle.NUMBER:WheelRingStyle.NUMBER_CLOSED;")
-						&& body(wheel, "privatevoidrenderSteelNumber(").contains("guiGraphics.drawCenteredString("),
-				"the numbers of both rings have the same three tones, with the font's shadow");
+						&& body(wheel, "privatevoidrenderSteelNumber(").contains("DarkShadowText.draw("),
+				"the numbers of both rings have the same three tones, with the shadow of the numbers beside the bars");
 		require(body(wheel, "privatevoidrenderSecondRing(").contains("Stringdigit=entry.isEmpty()?null:InputHandler.getInstance().hotbarNumberKeyLabel(entry.number()-1);"),
 				"an empty place has no number in the classic look either");
 		require(body(wheel, "privatevoidrenderSecondRing(").contains("entry.isLocked()?CLASSIC_CLOSED_ICON_TINT:BlitFloat.NO_TINT);"

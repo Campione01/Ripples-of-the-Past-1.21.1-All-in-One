@@ -31,6 +31,18 @@ public interface AbilityIconCanvas {
 	/** @return false, with nothing drawn, when the Stand has no icon */
 	boolean stand(StandInstance stand);
 
-	/** A cooldown over what is drawn, for one that is not the ability's own (the HUD draws that): the share still to run. */
+	/**
+	 * A cooldown over what is drawn, for one that is not the ability's own (the HUD draws that): the share still to run. It
+	 * covers what the icon stands on as well; {@link #cooling} looks like the ability's own cooldown.
+	 */
 	void cooldown(float ratio);
+
+	/**
+	 * An icon with a cooldown that is not the ability's own, as the skill bar shows one: the rows that still wait grey, what
+	 * the icon stands on as it is; in the classic look the white fill over the icon.
+	 *
+	 * @param ratio the share of the cooldown still to run, 0 to 1; with 0 the icon is drawn as it is
+	 * @param icon  draws the icon on this canvas, all of it: it may run twice, each time cut to a part of the rows
+	 */
+	void cooling(float ratio, Runnable icon);
 }

@@ -6,6 +6,8 @@ import org.slf4j.Logger;
 
 import com.mojang.logging.LogUtils;
 
+import rotp.core.subsystems.history.HistoryRuntime;
+import rotp.core.subsystems.history.apply.EntityWork;
 import rotp.core.subsystems.history.image.StandProofHistory;
 
 import net.minecraft.core.BlockPos;
@@ -43,9 +45,10 @@ public final class Leftovers {
 					// there may be no other, and nobody near who sees it
 					item.setUnlimitedLifetime();
 				}
-				ForeignCode.run(() -> level.addFreshEntity(item), failure -> LOGGER.error(
-						"World history: another mod failed as {} was laid down at {} in {}", part,
-						BlockPos.containing(at).toShortString(), level.dimension().location(), failure));
+				if (!enter(item)) {
+					LOGGER.error("World history: {} could not be laid down at {} in {} and is gone", part,
+							BlockPos.containing(at).toShortString(), level.dimension().location());
+				}
 				laid++;
 			}
 		}
@@ -53,5 +56,19 @@ public final class Leftovers {
 			LOGGER.error("World history: {} items at {} in {} found no place and are gone: more than {} stacks were left over", lost,
 					BlockPos.containing(at).toShortString(), level.dimension().location(), MAX_LAID_STACKS);
 		}
+	}
+
+	/**
+	 * Puts an item into its level that belongs to somebody: a mod that turns newcomers away has no say in it.
+	 *
+	 * @return false if it is gone; one that a mod takes out or empties as it comes goes on as something else
+	 */
+	public static boolean enter(ItemEntity item) {
+		ServerLevel level = (ServerLevel) item.level();
+		ForeignCode.run(() -> level.addFreshEntity(item), failure -> LOGGER.error(
+				"World history: another mod failed as {} was laid down at {} in {}", item.getItem(),
+				item.blockPosition().toShortString(), level.dimension().location(), failure));
+		return item.isAddedToLevel() || item.isRemoved() || item.getItem().isEmpty()
+				|| EntityWork.enterUnasked(HistoryRuntime.of(level.getServer()), item);
 	}
 }

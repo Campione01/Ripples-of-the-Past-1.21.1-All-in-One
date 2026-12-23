@@ -39,6 +39,7 @@ import rotp.core.client.ui.hud_power.SkillBarFrames;
 import rotp.core.client.ui.hud_power.SkillSprite;
 import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.client.ui.utils.CoolingIcon;
+import rotp.core.client.ui.utils.DarkShadowText;
 import rotp.core.client.ui.utils.GuiSprites;
 import rotp.core.client.ui.utils.tooltip.TooltipParams;
 import rotp.core.client.util.ClientCursorUtil;
@@ -736,8 +737,8 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 	}
 
 	/**
-	 * The R775 wheel (UiLook.NEW, 12-22): plain sectors in one picture (WheelRingTexture), the one pointed at warmer with a
-	 * line along its outer arc; the abilities' ring and, round it, one band for the bar's extra row and an add-on's ring. Every
+	 * The R775 wheel (UiLook.NEW, 12-22): sectors in one picture (WheelRingTexture), the one pointed at warmer with gold round
+	 * it; the abilities' ring and, round it, one band for the bar's extra row and an add-on's ring. Every
 	 * fact is shown once: a cooldown by the icon, what is left of an entry's time by its sector, a name by the line over the
 	 * hotbar.
 	 */
@@ -771,17 +772,22 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 		else if (isOnRing() && !places.get(ringSelection.place()).isEmpty()) {
 			closed = abilityCount + arcSlots + ringSelection.place();
 		}
+		long locked = 0;
+		for (int i = 0; i < abilityCount; i++) {
+			locked |= selectable[sectors.get(i).index] ? 0 : 1L << i;
+		}
 		int emptyPlaces = 0;
 		Arrays.fill(timeSteps, WheelRingArt.NO_TIME_LIMIT);
 		for (int i = 0; i < places.size(); i++) {
 			emptyPlaces |= places.get(i).isEmpty() ? 1 << i : 0;
+			locked |= places.get(i).isLocked() ? 1L << abilityCount + arcSlots + i : 0;
 			timeSteps[i] = WheelRingArt.timeSteps(places.get(i).timeLeft());
 		}
 		int growth = growth(hovered);
-		int arc = hovered >= 0 && hovered < abilityCount ? policyArc(sectors.get(hovered).showAbility()) : 0;
+		int tint = hovered >= 0 && hovered < abilityCount ? policyTint(sectors.get(hovered).showAbility()) : WheelRingArt.NO_TINT;
 		WheelRingTexture.render(guiGraphics.pose(), minecraft, centreX, centreY,
 				new WheelRingArt.Ring(abilityCount, arcSlots, places.size(), closed >= 0 ? closed : hovered, closed >= 0, current,
-						emptyPlaces, growth, arc), timeSteps, wheelScale);
+						emptyPlaces, locked, growth, tint), timeSteps, wheelScale);
 
 		renderSteelAbilities(guiGraphics, sectors, selectable, hovered, growth, partialTick);
 		if (row != null) {
@@ -901,7 +907,8 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 		int[] middle = WheelPlacementRules.pointAt(centreX, centreY, wheelScale, angle, distance);
 		float scale = WheelPlacementRules.numberScale(wheelScale);
 		pushScaleAt(pose, middle[0], middle[1], scale);
-		guiGraphics.drawCenteredString(minecraft.font, label, middle[0], middle[1] - minecraft.font.lineHeight / 2, color);
+		DarkShadowText.draw(guiGraphics, minecraft.font, Component.literal(label), middle[0] - minecraft.font.width(label) / 2,
+				middle[1] - minecraft.font.lineHeight / 2, color, 1);
 		popScale(pose, scale);
 	}
 
@@ -929,15 +936,14 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 		return !UiLook.classic() && DEFAULT_TEXTURE.equals(texture);
 	}
 
-	/** The colour an add-on gives the line of the ability pointed at (AbilitySelectionVisualPolicies), 0 for the wheel's own. */
-	private static int policyArc(@Nullable AbilityConditionCheck hovered) {
+	/** The colour an add-on gives the ability pointed at (AbilitySelectionVisualPolicies), for the wheel's gold. */
+	private static int policyTint(@Nullable AbilityConditionCheck hovered) {
 		if (hovered == null) {
-			return 0;
+			return WheelRingArt.NO_TINT;
 		}
 		Power<?> power = Minecraft.getInstance().player != null ? hovered.ability.getUserPower(Minecraft.getInstance().player) : null;
-		return AbilitySelectionVisualPolicies.selectionTintOverride(hovered.ability, power,
-				PowerHudControlsElement.drawnCondition(hovered), AbilitySelectionSurface.SELECTION_WHEEL_HOVERED, WheelRingStyle.INNER_HOVERED_ARC)
-				.orElse(0);
+		return AbilitySelectionVisualPolicies.selectionTint(hovered.ability, power,
+				PowerHudControlsElement.drawnCondition(hovered), AbilitySelectionSurface.SELECTION_WHEEL_HOVERED, WheelRingArt.NO_TINT);
 	}
 
 	protected int hoveredSlotIndex;

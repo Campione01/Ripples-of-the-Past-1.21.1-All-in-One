@@ -1,6 +1,8 @@
 package rotp.core.subsystems.entity_puppetcontrol.mob;
 
 import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.Map;
 
 import javax.annotation.Nullable;
 
@@ -111,7 +113,29 @@ final class MobHands implements RightButtonWay {
 		if (hit instanceof EntityHitResult being && !mayTouch(being.getEntity())) {
 			return false;
 		}
-		return ServerSideLivingClick.rightClick(mob, user(), hit, InteractionHand.MAIN_HAND, InteractionHand.OFF_HAND);
+		ItemStack inMainHand = mob.getMainHandItem();
+		Map<EquipmentSlot, ItemStack> worn = new EnumMap<>(EquipmentSlot.class);
+		for (EquipmentSlot slot : EquipmentSlot.values()) {
+			if (slot.getType() == EquipmentSlot.Type.HUMANOID_ARMOR) {
+				worn.put(slot, mob.getItemBySlot(slot));
+			}
+		}
+		boolean acted = ServerSideLivingClick.rightClick(mob, user(), hit, InteractionHand.MAIN_HAND, InteractionHand.OFF_HAND);
+		EquipmentSlot hand = mob.getMainHandItem() != inMainHand ? EquipmentSlot.MAINHAND : EquipmentSlot.OFFHAND;
+		worn.forEach((slot, before) -> {
+			if (mob.getItemBySlot(slot) != before) {
+				exchangeDropChances(slot, hand);
+			}
+		});
+		return acted;
+	}
+
+	/** What somebody gave it falls for certain when it dies, also from the slot it went to, and its own gear as rarely as before. */
+	private void exchangeDropChances(EquipmentSlot one, EquipmentSlot other) {
+		MobInvoker chances = (MobInvoker) mob;
+		float chance = chances.callGetEquipmentDropChance(one);
+		mob.setDropChance(one, chances.callGetEquipmentDropChance(other));
+		mob.setDropChance(other, chance);
 	}
 
 	// a merchant would wait forever for somebody who is no player to end the trade
@@ -166,14 +190,10 @@ final class MobHands implements RightButtonWay {
 		if (change.isCanceled()) {
 			return;
 		}
-		MobInvoker chances = (MobInvoker) mob;
-		float mainHandChance = chances.callGetEquipmentDropChance(EquipmentSlot.MAINHAND);
-		float offHandChance = chances.callGetEquipmentDropChance(EquipmentSlot.OFFHAND);
 		mob.stopUsingItem();
 		mob.setItemSlot(EquipmentSlot.OFFHAND, change.getItemSwappedToOffHand());
 		mob.setItemSlot(EquipmentSlot.MAINHAND, change.getItemSwappedToMainHand());
-		mob.setDropChance(EquipmentSlot.OFFHAND, mainHandChance);
-		mob.setDropChance(EquipmentSlot.MAINHAND, offHandChance);
+		exchangeDropChances(EquipmentSlot.OFFHAND, EquipmentSlot.MAINHAND);
 	}
 
 	/** Lets go of what the main hand, or the mouth of a creature without hands, holds. */

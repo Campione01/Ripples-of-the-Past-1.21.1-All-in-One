@@ -2,6 +2,7 @@ package rotp.core.api.history;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.UUID;
 
 import javax.annotation.Nullable;
 
@@ -12,10 +13,12 @@ import rotp.core.subsystems.history.copy.BlockCopies;
 import rotp.core.subsystems.history.copy.EntityCopies;
 import rotp.core.subsystems.history.copy.Leftovers;
 import rotp.core.subsystems.history.image.EntityImages;
+import rotp.core.subsystems.history.world.InMemoryEntities;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -145,7 +148,7 @@ public final class WorldCopies {
 	 *
 	 * @param proofItems with {@link ProofItems#STAY} its attachments that no rewind touches stay too
 	 * @return the items that did not fit into it; the caller lays them ({@link #lay}) once nothing takes the step back
-	 * @throws IllegalArgumentException for a player, and for a copy of another type
+	 * @throws IllegalArgumentException for a player, and for a copy of another type or dimension
 	 */
 	public static List<ItemStack> load(Entity entity, EntityCopy copy, ProofItems proofItems) {
 		requireFor(entity, copy);
@@ -157,7 +160,7 @@ public final class WorldCopies {
 	 * entity with the same UUID takes its place, with its riders and its seat. Not while its Stand is out. Whoever keeps the
 	 * entity asks for it by its UUID afterwards, or takes it from the answer.
 	 *
-	 * @throws IllegalArgumentException for a player, for a copy of another type, and for an entity that is gone
+	 * @throws IllegalArgumentException for a player, for a copy of another type or dimension, and for an entity that is gone
 	 */
 	public static MadeEntity putBack(Entity entity, EntityCopy copy, ProofItems proofItems) {
 		requireFor(entity, copy);
@@ -168,13 +171,32 @@ public final class WorldCopies {
 	}
 
 	/**
+	 * The entity a copy was taken of as it is in memory now, in whatever dimension, also if it is another object by now. Null
+	 * if it is gone, or waits in a chunk that is not loaded.
+	 */
+	@Nullable
+	public static Entity findEntity(MinecraftServer server, EntityCopy copy) {
+		requireServerThread(server.overworld());
+		UUID uuid = EntityImages.uuidOf(copy.data());
+		return uuid != null ? InMemoryEntities.find(server, uuid) : null;
+	}
+
+	/**
 	 * An entity for a copy of one that is gone: a new one, or the entity itself where a new one would lack all that is its
-	 * type's own. It is not in the level yet, the caller adds it ({@link #addEntity}). Null if its type is gone or refuses
-	 * the data, and for one the game never saves whose object is not at hand.
+	 * type's own. It is not in the level yet, the caller adds it ({@link #addEntity}) in the same tick. If the caller's step
+	 * fails, it goes by {@link #takeOut} and not by {@link Entity#discard}, with which a chest boat spills.
+	 *
+	 * <p>One that nobody saw end may wait in a chunk that is not loaded. If the new one is still there when the tick is over,
+	 * the stored one does not load any more: there is one.</p>
+	 *
+	 * @return null as long as {@link #findEntity} finds one, if the type is gone or refuses the data, and for one the game
+	 *         never saves whose object is not at hand
+	 * @throws IllegalArgumentException for a copy of another dimension
 	 */
 	@Nullable
 	public static MadeEntity makeEntity(ServerLevel level, EntityCopy copy, ProofItems proofItems) {
 		requireServerThread(level);
+		requireDimension(level, copy);
 		return CopiedBeings.make(level, copy, proofItems == ProofItems.STAY);
 	}
 
@@ -189,9 +211,15 @@ public final class WorldCopies {
 		return CopiedBeings.enter(entity);
 	}
 
-	/** Whether {@link #makeEntity} would give an entity now. Nothing is left of the trial. */
+	/**
+	 * Whether {@link #makeEntity} gives an entity once the one the copy was taken of is gone: to be asked before letting go
+	 * of it. Nothing is left of the trial.
+	 *
+	 * @throws IllegalArgumentException for a copy of another dimension
+	 */
 	public static boolean canMake(ServerLevel level, EntityCopy copy) {
 		requireServerThread(level);
+		requireDimension(level, copy);
 		return CopiedBeings.canMake(level, copy);
 	}
 
@@ -199,8 +227,9 @@ public final class WorldCopies {
 	 * Takes an entity that was not there at the mark out of its level. Nothing falls: the record has what it holds or carries
 	 * where it lay then. Not for a player.
 	 *
-	 * @return the items proof against Stands that it held, none in its box. A caller who goes by {@link ProofItems#STAY}
-	 *         lays them where it was ({@link #lay}) once nothing takes the step back, for no record brings them back
+	 * @return the items proof against Stands that it held, none in its box; of one that is gone already none. A caller who
+	 *         goes by {@link ProofItems#STAY} lays them where it was ({@link #lay}) once nothing takes the step back, for no
+	 *         record brings them back
 	 */
 	public static List<ItemStack> takeOut(Entity entity) {
 		requireServerThread(entity.level() instanceof ServerLevel level ? level : null);
@@ -227,10 +256,19 @@ public final class WorldCopies {
 	}
 
 	private static void requireFor(Entity entity, EntityCopy copy) {
-		requireServerThread(entity.level() instanceof ServerLevel level ? level : null);
+		ServerLevel level = entity.level() instanceof ServerLevel server ? server : null;
+		requireServerThread(level);
 		String type = EntityType.getKey(entity.getType()).toString();
 		if (entity instanceof Player || !type.equals(copy.data().getString("id"))) {
 			throw new IllegalArgumentException("Not a copy of " + type + ": " + copy.data().getString("id"));
+		}
+		requireDimension(level, copy);
+	}
+
+	private static void requireDimension(ServerLevel level, EntityCopy copy) {
+		if (copy.dimension() != null && !copy.dimension().equals(level.dimension())) {
+			throw new IllegalArgumentException("A copy of " + copy.data().getString("id") + " in " + copy.dimension().location()
+					+ " is not for " + level.dimension().location());
 		}
 	}
 

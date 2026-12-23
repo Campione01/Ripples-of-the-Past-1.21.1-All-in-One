@@ -28,6 +28,7 @@ import rotp.core.subsystems.history.journal.BlockJournal;
 import rotp.core.subsystems.history.journal.ChunkPage;
 import rotp.core.subsystems.history.journal.HistoryChunk;
 import rotp.core.subsystems.history.journal.SilentWriteListeners;
+import rotp.core.subsystems.history.world.LoadedChunks;
 import rotp.core.util.mod.LogOnce;
 
 import net.minecraft.core.BlockPos;
@@ -37,6 +38,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -148,6 +150,12 @@ public final class BlockReturn {
 	private Share add(Share share) {
 		shares.add(share);
 		return share;
+	}
+
+	/** Those of the chunks that are not the level's any more. */
+	List<ChunkPos> unloaded() {
+		return shares.stream().map(Share::chunk).filter(chunk -> LoadedChunks.find(level, chunk.getPos().toLong()) != chunk)
+				.map(LevelChunk::getPos).toList();
 	}
 
 	// ---- before the first write

@@ -132,14 +132,10 @@ public final class HistoryEvents {
 			return;
 		}
 		HistoryRuntime runtime = runtimeOf(level);
-		// the patch first: a session that samples the chunk has to see it as the rewind left it
-		if (PendingStore.anyPatch) {
-			PendingWork.chunkLoaded(level, chunk, id -> runtime != null ? runtime.journalOf(id) : null,
-					work -> {
-						if (runtime != null) {
-							runtime.runAtSafePoint(work);
-						}
-					});
+		// The patch first: a session that samples the chunk has to see it as the rewind left it. While the server stops no
+		// tick comes that could finish a patch, so the chunk goes on waiting for it.
+		if (PendingStore.anyPatch && runtime != null && level.getServer().isRunning()) {
+			PendingWork.chunkLoaded(level, chunk, runtime::journalOf, runtime::finishThisTick);
 		}
 		if (runtime != null && HistoryRuntime.anySession) {
 			runtime.chunkLoaded(level, chunk);

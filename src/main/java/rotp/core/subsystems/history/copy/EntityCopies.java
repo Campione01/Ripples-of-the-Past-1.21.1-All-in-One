@@ -23,6 +23,7 @@ import rotp.core.subsystems.history.image.EntityImages;
 import rotp.core.subsystems.history.image.SavedStack;
 import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.subsystems.time.ForeignMotion;
+import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.util.mod.LogOnce;
 
 import net.minecraft.core.HolderLookup;
@@ -264,7 +265,7 @@ public final class EntityCopies {
 		EntityType<?> type = being.getType();
 		CompoundTag now = take(being, true);
 		List<ItemStack> kept = proofItemsStay && now != null ? StandProofHistory.withoutPlace(now, registries) : List.of();
-		leaveHeld(copy, now);
+		leaveHeld(copy, TimeStopState.shouldFreezeOnServer(being) ? now : null);
 		CompoundTag parts = inParts(copy) ? copy.getCompound(BlockCopies.PARTS)
 				: being instanceof LivingEntity ? EntityParts.ofWhole(copy) : new CompoundTag();
 		CompoundTag own = ownData(copy);
@@ -308,7 +309,11 @@ public final class EntityCopies {
 		return new Restored(over, amiss);
 	}
 
-	/** Stopped time turns a mob's AI off and notes what it was: that is so as it is now, whatever the copy says. */
+	/**
+	 * Stopped time turns a mob's AI off and notes what it was: that is so as it is now, whatever the copy says.
+	 *
+	 * @param now null for one that no stopped time holds: the note is left over then, and goes
+	 */
 	private static void leaveHeld(CompoundTag copy, @Nullable CompoundTag now) {
 		String aiBefore = String.valueOf(NeoForgeRegistries.ATTACHMENT_TYPES.getKey(ModDataAttachmentTypes.TIME_STOP_PREV_NO_AI.get()));
 		CompoundTag attachments = copy.getCompound(ATTACHMENTS);

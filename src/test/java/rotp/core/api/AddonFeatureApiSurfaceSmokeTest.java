@@ -290,6 +290,7 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 				find(copies, "takeEntity", being),
 				find(copies, "load", being, copyOfBeing, proofItems),
 				find(copies, "putBack", being, copyOfBeing, proofItems),
+				find(copies, "findEntity", server, copyOfBeing),
 				find(copies, "makeEntity", level, copyOfBeing, proofItems),
 				find(copies, "canMake", level, copyOfBeing),
 				find(copies, "addEntity", being),
@@ -301,6 +302,8 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 		}
 		requirePublic("rotp.core.api.history.RangedMarkSession", "changedCopies", level);
 		requirePublic("rotp.core.api.history.BlockCopy", "knowsContents");
+		requirePublic(copyOfBeing, "dimension");
+		requirePublicStatic(copyOfBeing, "of", "net.minecraft.nbt.CompoundTag", "net.minecraft.resources.ResourceKey", being);
 
 		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_AREA_HISTORY_V1), "noted places are not advertised");
 		String area = "rotp.core.api.history.AreaHistory";
@@ -379,6 +382,7 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 		requirePublic(canvas, "item", itemStack, "net.minecraft.world.entity.LivingEntity");
 		requirePublic(canvas, "stand", "rotp.core.powersystem.standpower.StandInstance");
 		requirePublic(canvas, "cooldown", float.class);
+		requirePublic(canvas, "cooling", float.class, Runnable.class);
 		for (String method : new String[] { "graphics", "sprite", "x", "y", "color" }) {
 			requirePublic("rotp.core.api.client.ClientAbilityIconCanvas", method);
 		}

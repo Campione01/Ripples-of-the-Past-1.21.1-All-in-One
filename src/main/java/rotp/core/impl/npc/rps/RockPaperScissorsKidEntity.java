@@ -10,6 +10,7 @@ import rotp.core.init.power.ModStands;
 import rotp.core.network.s2c.RPSGameStatePacket;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.subsystems.entity_playerwrapper.EntityAsPlayerWrapper;
 import rotp.core.subsystems.uniqueness.StandUniqueness;
 
 import net.minecraft.server.level.ServerPlayer;
@@ -72,7 +73,8 @@ public class RockPaperScissorsKidEntity extends PathfinderMob {
 
 	@Override
 	public InteractionResult mobInteract(Player player, InteractionHand hand) {
-		if (hand != InteractionHand.MAIN_HAND) {
+		// a game opens on a client, and borrowed hands have none
+		if (hand != InteractionHand.MAIN_HAND || player instanceof EntityAsPlayerWrapper) {
 			return InteractionResult.PASS;
 		}
 		if (!level().isClientSide() && player instanceof net.minecraft.server.level.ServerPlayer serverPlayer) {

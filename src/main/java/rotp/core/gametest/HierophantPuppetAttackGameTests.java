@@ -121,6 +121,7 @@ public final class HierophantPuppetAttackGameTests {
 		Mob zombie = shaded(scene.ground.mob(EntityType.ZOMBIE, scene.ground.at(0, 3), true));
 		ItemStack sword = named(Items.DIAMOND_SWORD);
 		sword.setDamageValue(7);
+		ItemStack helmet = named(Items.DIAMOND_HELMET);
 		zombie.setItemSlot(EquipmentSlot.MAINHAND, sword.copy());
 		zombie.setGuaranteedDrop(EquipmentSlot.MAINHAND);
 		scene.steer(zombie).thenExecute(() -> {
@@ -142,9 +143,23 @@ public final class HierophantPuppetAttackGameTests {
 			scene.client.command(MobCommand.SWAP_HANDS);
 			helper.assertTrue(zombie.getMainHandItem().isEmpty() && ItemStack.matches(zombie.getOffhandItem(), sword),
 					"The other hand must hold it now; it holds " + zombie.getOffhandItem());
+			zombie.setItemSlot(EquipmentSlot.MAINHAND, helmet.copy());
+			zombie.setGuaranteedDrop(EquipmentSlot.MAINHAND);
+			scene.client.press(MobCommand.PRESS_RIGHT, null);
+			scene.client.command(MobCommand.RELEASE_RIGHT);
+			helper.assertTrue(ItemStack.matches(zombie.getItemBySlot(EquipmentSlot.HEAD), helmet),
+					"The zombie must put the helmet on; it wears " + zombie.getItemBySlot(EquipmentSlot.HEAD));
 			scene.pressPuppetKey(null);
-		}).thenExecuteAfter(3, () -> helper.assertTrue(ItemStack.matches(zombie.getOffhandItem(), sword),
-				"Left alone, the zombie must still have it; it holds " + zombie.getOffhandItem())).thenSucceed();
+		}).thenExecuteAfter(3, () -> {
+			helper.assertTrue(ItemStack.matches(zombie.getOffhandItem(), sword),
+					"Left alone, the zombie must still have it; it holds " + zombie.getOffhandItem());
+			zombie.kill();
+			List<ItemStack> fell = items(scene, zombie).stream().map(ItemEntity::getItem).toList();
+			for (ItemStack made : List.of(sword, helmet)) {
+				helper.assertTrue(fell.stream().anyMatch(item -> ItemStack.matches(item, made)),
+						"Dead, it must leave " + made + "; on the ground " + fell);
+			}
+		}).thenSucceed();
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 200)

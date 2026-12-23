@@ -3,11 +3,13 @@ package rotp.core.client.entityrender.stand;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.IdentityHashMap;
+import java.util.Map;
 import java.util.Set;
 
 import org.apache.commons.lang3.ArrayUtils;
 
 import rotp.core.client.entityrender.ModelWithExtraFeatures;
+import rotp.core.client.entityrender.parsemodel.ParseModEntityModel.Utils.RotatedCubeCounter;
 import rotp.core.compat.v1_21_4.missingmethods.Model_1_21_2plus;
 
 import net.minecraft.client.model.geom.ModelPart;
@@ -68,12 +70,12 @@ public enum HumanoidPart {
 
 	private static void setPartTreeVisible(ModelPart root, ModelPart modelPart,
 			Collection<ModelPart> initiallyHidden, Set<ModelPart> visibleInitiallyHiddenBeforeReset) {
-		if (modelPart != null && setVisiblePathTo(root, modelPart, initiallyHidden, visibleInitiallyHiddenBeforeReset)) {
+		if (modelPart != null && setVisiblePathTo("", root, modelPart, initiallyHidden, visibleInitiallyHiddenBeforeReset)) {
 			setAllVisible(modelPart, true, initiallyHidden, visibleInitiallyHiddenBeforeReset);
 		}
 	}
 
-	private static boolean setVisiblePathTo(ModelPart current, ModelPart target,
+	private static boolean setVisiblePathTo(String currentName, ModelPart current, ModelPart target,
 			Collection<ModelPart> initiallyHidden, Set<ModelPart> visibleInitiallyHiddenBeforeReset) {
 		if (current == null) {
 			return false;
@@ -82,9 +84,15 @@ public enum HumanoidPart {
 			setModelPartVisible(current, true, initiallyHidden, visibleInitiallyHiddenBeforeReset);
 			return true;
 		}
-		for (ModelPart child : current.children.values()) {
-			if (setVisiblePathTo(child, target, initiallyHidden, visibleInitiallyHiddenBeforeReset)) {
+		for (Map.Entry<String, ModelPart> child : current.children.entrySet()) {
+			if (setVisiblePathTo(child.getKey(), child.getValue(), target, initiallyHidden, visibleInitiallyHiddenBeforeReset)) {
 				setModelPartVisible(current, true, initiallyHidden, visibleInitiallyHiddenBeforeReset);
+				// the bone's own cubes are drawn with it, and these are its cubes too
+				current.children.forEach((name, cube) -> {
+					if (RotatedCubeCounter.isRotatedCubeOf(currentName, name)) {
+						setAllVisible(cube, true, initiallyHidden, visibleInitiallyHiddenBeforeReset);
+					}
+				});
 				return true;
 			}
 		}

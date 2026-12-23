@@ -245,7 +245,7 @@ public final class StandProofHistory {
 	 * mod holds in a form of its own are never among them, see {@link #withoutPlace}.</p>
 	 *
 	 * @param image   the data at the mark; becomes the data to write
-	 * @param current the data now; empty for a carrier that has to be made
+	 * @param current the data now, of the image's kind if it names none; empty for a carrier that has to be made
 	 * @param over    gets every stack that has no place in the carrier any more. Once nothing takes the rewind back, the
 	 *                caller gives them to the player or lays them down where the carrier is
 	 */

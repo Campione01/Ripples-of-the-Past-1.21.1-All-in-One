@@ -480,6 +480,8 @@ public final class ConfigScreenLogicSmokeTest {
 		// the trap's time is read by nothing, so the screen never shows it and it keeps its number
 		check(rotp.core.config.editor.AddonConfigKeys.isHidden("darkbluemoon/darkbluemoon.barnacleTrapDuration"),
 				"Dark Blue Moon's unused barnacle trap time stays off the screen");
+		check(rotp.core.config.editor.AddonConfigKeys.isHidden("rotp_twoh/worldRuleLimitsVersion"),
+				"The World Over Heaven's own note of an old file is meant to be off the screen, so it is no warning");
 		check(ConfigWidgetRules.fieldNumber(tank, Kind.INTEGER, tank.value()).equals("15")
 						&& ConfigWidgetRules.fieldNumber(tank, Kind.INTEGER, new JsonPrimitive(27)).equals("1.35")
 						&& ConfigWidgetRules.fieldNumber(tank, Kind.INTEGER, new JsonPrimitive(1)).equals("0.05")

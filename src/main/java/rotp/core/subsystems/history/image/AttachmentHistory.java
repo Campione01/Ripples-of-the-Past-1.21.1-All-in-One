@@ -24,6 +24,7 @@ import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import rotp.core.api.history.HistoryPreservation;
 import rotp.core.mixin.history.AttachmentHolderHistoryAccessor;
 import rotp.core.mixin.history.AttachmentTypeHistoryAccessor;
+import rotp.core.subsystems.history.copy.ForeignCode;
 import rotp.core.util.mod.LogOnce;
 
 /** Selective attachment capture and preservation for history. */
@@ -42,15 +43,11 @@ public final class AttachmentHistory {
 			if (key == null || keep.test(key.toString())) {
 				continue;
 			}
-			try {
-				Tag value = write(entry.getKey(), entry.getValue(), registries);
-				if (value != null) {
-					captured.put(key.toString(), value);
-				}
-			}
-			catch (Exception exception) {
-				LogOnce.warn(LOGGER, entry.getKey(), "World history: the attachment {} cannot be saved and is left out", key,
-						exception);
+			Tag value = ForeignCode.get(() -> write(entry.getKey(), entry.getValue(), registries),
+					failure -> LogOnce.warn(LOGGER, entry.getKey(),
+							"World history: the attachment {} cannot be saved and is left out", key, failure));
+			if (value != null) {
+				captured.put(key.toString(), value);
 			}
 		}
 		return captured.isEmpty() ? null : captured;

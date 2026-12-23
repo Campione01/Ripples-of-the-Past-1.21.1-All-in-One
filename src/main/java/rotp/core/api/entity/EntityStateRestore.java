@@ -52,6 +52,11 @@ public final class EntityStateRestore {
 
 	private EntityStateRestore() {}
 
+	/**
+	 * The entity as it is now. One that fails as it saves itself is taken as far as it goes, which is enough to restore it as
+	 * long as it lives. Whoever lets go of the entity and keeps the tag asks first whether one can be made of that alone:
+	 * {@link rotp.core.api.history.WorldCopies#canMake} with {@code EntityCopy.of(tag, null)}.
+	 */
 	public static Snapshot capture(Entity entity) {
 		CompoundTag tag = entity instanceof Player ? null : EntityCopies.take(entity);
 		if (tag == null) {

@@ -24,7 +24,8 @@ import net.neoforged.neoforge.event.server.ServerStartedEvent;
 /**
  * The core game test server's ripples tags data pack (simple-tag-fixtures): test tags only, the real Arrow tag untouched.
  * Its second type, gametest_things, stands for any SimpleTagKey type that is not Stands. The tags are declared in code
- * when the pack is found, before the server's first load, as the core's own tags are.
+ * when the pack is found, before the server's first load, as the core's own tags are. An item tag of Curios lies there as
+ * well, for StandItemUseGameTests.
  */
 @EventBusSubscriber(modid = JojoMod.MOD_ID)
 public final class SimpleTagFixtures {

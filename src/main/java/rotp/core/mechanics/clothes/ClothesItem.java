@@ -12,6 +12,7 @@ import rotp.core.mechanics.clothes.itemdata.ClothesPiece;
 import rotp.core.mechanics.clothes.itemdata.ClothesSet;
 import rotp.core.mechanics.clothes.itemdata.ClothesSlotType;
 import rotp.core.mechanics.clothes.itemdata.ClothesPiece.SubClothingPiece;
+import rotp.core.subsystems.entity_playerwrapper.EntityAsPlayerWrapper;
 import rotp.core.compat.v1_21_4.itemmodel.__ItemModelComponent;
 import rotp.core.compat.v1_21_4.missingmethods._ItemStack;
 
@@ -113,7 +114,8 @@ public class ClothesItem extends Item {
 	public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
 		ItemStack heldItem = player.getItemInHand(hand);
 		ClothesDataComponent itemClothes = heldItem.get(ModItemDataComponents.CLOTHES_PIECE);
-		if (itemClothes == null) {
+		// the wardrobe of hands that only pose as a player is gone after the click, and the piece would be with it
+		if (itemClothes == null || player instanceof EntityAsPlayerWrapper) {
 			return InteractionResultHolder.pass(heldItem);
 		}
 		ClothesSlotType clothesSlot = itemClothes.getSlot();

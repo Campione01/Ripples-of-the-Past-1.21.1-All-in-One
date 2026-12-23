@@ -45,12 +45,15 @@ abstract class StagedBlocks implements BlockRestore {
 
 	@Override
 	public boolean ready() {
-		return unloaded.isEmpty();
+		return unloaded().isEmpty();
 	}
 
 	@Override
 	public final List<ChunkPos> unloaded() {
-		return List.copyOf(unloaded);
+		List<ChunkPos> missing = new ArrayList<>(unloaded);
+		// what is written into a chunk that left memory since is lost
+		missing.addAll(returning.unloaded());
+		return List.copyOf(missing);
 	}
 
 	@Override
@@ -76,7 +79,7 @@ abstract class StagedBlocks implements BlockRestore {
 	private void apply() {
 		if (!ready()) {
 			throw new IllegalStateException("The block restore is not ready: its session is closed, or chunks are not loaded: "
-					+ unloaded);
+					+ unloaded());
 		}
 		if (started) {
 			throw new IllegalStateException("A block restore applies once");

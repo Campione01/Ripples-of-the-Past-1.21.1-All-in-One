@@ -42,6 +42,7 @@ import rotp.core.subsystems.history.world.LoadedChunks;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -62,12 +63,14 @@ import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.animal.horse.Donkey;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Creeper;
+import net.minecraft.world.entity.monster.Husk;
 import net.minecraft.world.entity.vehicle.ChestBoat;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -85,7 +88,9 @@ import net.minecraft.world.level.block.state.properties.BedPart;
 import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.level.portal.DimensionTransition;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.energy.IEnergyStorage;
@@ -95,6 +100,7 @@ import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.items.IItemHandler;
+import net.neoforged.neoforge.items.ItemStackHandler;
 
 /**
  * What another mod's block or creature keeps through a rewind, and through {@link WorldCopies}, when its saved data is not
@@ -581,6 +587,58 @@ public final class HistoryCopyGameTests {
 		});
 	}
 
+	// The add-ons hand in what a creature is now as the game saves it, and that does not name its kind. What lies in its pack
+	// is in it all the same. Only one that names another kind is another carrier.
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH + "own_form_unnamed")
+	public static void aProofItemStaysInAPackThatDoesNotNameItsCarrier(GameTestHelper helper) {
+		Runnable restoreTags = StandProofGameTests.bindTestTag(Items.ECHO_SHARD);
+		try {
+			HolderLookup.Provider registries = helper.getLevel().registryAccess();
+			ItemStack diamonds = new ItemStack(Items.DIAMOND, 5);
+			ItemStack shard = new ItemStack(Items.ECHO_SHARD);
+			String marked = HistoryDoubles.NAMESPACE + ":carrier";
+			String another = HistoryDoubles.NAMESPACE + ":another_carrier";
+			List<String> wrong = new ArrayList<>();
+			for (String now : new String[] {"", marked, another}) {
+				for (boolean turned : new boolean[] {false, true}) {
+					CompoundTag image = carrier(registries, marked, diamonds, ItemStack.EMPTY);
+					CompoundTag current = carrier(registries, now, ItemStack.EMPTY, shard);
+					List<ItemStack> over = new ArrayList<>();
+					if (turned) {
+						StandProofHistory.turnBack(image, current, registries, over);
+					}
+					else {
+						StandProofHistory.restoreSlots(image, current, registries, over);
+					}
+					ItemStackHandler pack = new ItemStackHandler();
+					pack.deserializeNBT(registries, image.getCompound("pack"));
+					note(wrong, over.isEmpty() && ItemStack.matches(pack.getStackInSlot(0), diamonds)
+							&& ItemStack.matches(pack.getStackInSlot(1), now.equals(another) ? ItemStack.EMPTY : shard),
+							(turned ? "turnBack" : "restoreSlots") + ", now \"" + now + "\": " + slots(pack) + over);
+				}
+			}
+			helper.assertTrue(wrong.isEmpty(), "a proof item is gone from whoever has it, or came to another: " + wrong);
+		}
+		finally {
+			restoreTags.run();
+		}
+		helper.succeed();
+	}
+
+	/** The saved data of another mod's creature with a pack of its own; without a name it does not say what it is. */
+	private static CompoundTag carrier(HolderLookup.Provider registries, String id, ItemStack... held) {
+		ItemStackHandler pack = new ItemStackHandler(held.length);
+		for (int slot = 0; slot < held.length; slot++) {
+			pack.setStackInSlot(slot, held[slot].copy());
+		}
+		CompoundTag saved = new CompoundTag();
+		if (!id.isEmpty()) {
+			saved.putString("id", id);
+		}
+		saved.put("pack", pack.serializeNBT(registries));
+		return saved;
+	}
+
 	// No saved data says what lies on a cursor or in the crafting grid. What somebody took out of a chest since the mark is
 	// back in the chest only, and what somebody else held like that at the mark is not lost.
 	@GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "cursor")
@@ -725,6 +783,92 @@ public final class HistoryCopyGameTests {
 				&& made.getItem(0).getCount() == 4, "the boat came back without what lay in it");
 		helper.assertTrue(wrong.isEmpty(), wrong.toString());
 		helper.succeed();
+	}
+
+	// A creature that only went through a portal is still there: it is found, and no second one is made for its copy.
+	@GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "single_creatures")
+	public static void aCreatureInAnotherDimensionIsNotMadeAgain(GameTestHelper helper) {
+		ServerLevel level = helper.getLevel();
+		ServerLevel nether = level.getServer().getLevel(Level.NETHER);
+		Pig pig = helper.spawnWithNoFreeWill(EntityType.PIG, new BlockPos(2, 2, 2));
+		EntityCopy copy = WorldCopies.takeEntity(pig);
+		Entity there = pig.changeDimension(new DimensionTransition(nether, new Vec3(0.5, 100.0, 0.5), Vec3.ZERO, 0.0F, 0.0F,
+				DimensionTransition.DO_NOTHING));
+		try {
+			helper.assertTrue(pig.isRemoved() && WorldCopies.findEntity(level.getServer(), copy) == there,
+					"the pig in the Nether is not found: " + WorldCopies.findEntity(level.getServer(), copy));
+			helper.assertTrue(WorldCopies.makeEntity(level, copy, ProofItems.STAY) == null && WorldCopies.canMake(level, copy),
+					"a second pig is made while the first lives, or none could be made after it");
+			for (Runnable elsewhere : List.<Runnable>of(() -> WorldCopies.load(there, copy, ProofItems.STAY),
+					() -> WorldCopies.putBack(there, copy, ProofItems.STAY),
+					() -> WorldCopies.makeEntity(nether, copy, ProofItems.STAY), () -> WorldCopies.canMake(nether, copy))) {
+				boolean refused = false;
+				try {
+					elsewhere.run();
+				}
+				catch (IllegalArgumentException expected) {
+					refused = true;
+				}
+				helper.assertTrue(refused, "the pig of the copy is put at its old place in the wrong dimension");
+			}
+		}
+		finally {
+			there.discard();
+		}
+		helper.succeed();
+	}
+
+	// A creature that left with its chunk is still stored there. If one that was made for its copy stays, that is the only one
+	// from then on, whatever becomes of it. If the step is taken back in the same tick, the stored one is. A corpse part that
+	// went back with the one that was made does not lie there a second time when the stored one's chunk loads.
+	@NoGameTestChunkMargin
+	@GameTest(template = "empty", timeoutTicks = 600, batch = BATCH + "stored_creatures")
+	public static void aStoredCreatureDoesNotComeBackBesideTheOneMadeForIt(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ServerLevel level = scene.level;
+		GameTestChunkTickets tickets = new GameTestChunkTickets(helper);
+		ChunkPos chunk = new ChunkPos(GameTestChunkTickets.offGridCell(helper, 36));
+		tickets.holdChunk(chunk);
+		scene.afterTest(() -> WorldHistoryDataGameTests.clearFarPlace(level, chunk));
+		scene.afterTest(StandProofGameTests.bindTestTag(StandProofGameTests.partItem()));
+		int y = scene.at(0, 2, 0).getY();
+		Pig replaced = helper.spawnWithNoFreeWill(EntityType.PIG, new BlockPos(1, 2, 1));
+		Pig stored = helper.spawnWithNoFreeWill(EntityType.PIG, new BlockPos(3, 2, 3));
+		Husk holder = helper.spawnWithNoFreeWill(EntityType.HUSK, new BlockPos(1, 2, 3));
+		ItemStack part = StandProofGameTests.part("the husk's");
+		holder.setItemSlot(EquipmentSlot.MAINHAND, part.copy());
+		EntityCopy ofReplaced = WorldCopies.takeEntity(replaced);
+		EntityCopy ofStored = WorldCopies.takeEntity(stored);
+		EntityCopy ofHolder = WorldCopies.takeEntity(holder);
+		replaced.setPos(chunk.getBlockAt(4, y, 8).getBottomCenter());
+		stored.setPos(chunk.getBlockAt(10, y, 8).getBottomCenter());
+		holder.setPos(chunk.getBlockAt(7, y, 8).getBottomCenter());
+		helper.runAfterDelay(1, () -> {
+			tickets.release();
+			scene.when(() -> replaced.isRemoved() && stored.isRemoved(), 300, "the far chunk and the pigs in it unload", () -> {
+				Entity takenBack = WorldCopies.makeEntity(level, ofStored, ProofItems.STAY).entity();
+				Entity made = WorldCopies.makeEntity(level, ofReplaced, ProofItems.STAY).entity();
+				Husk whole = (Husk) WorldCopies.makeEntity(level, ofHolder, ProofItems.GO_BACK).entity();
+				helper.assertTrue(WorldCopies.addEntity(takenBack) && WorldCopies.addEntity(made) && WorldCopies.addEntity(whole),
+						"the pigs or the husk are not back");
+				WorldCopies.takeOut(takenBack);
+				helper.runAfterDelay(1, () -> {
+					made.discard();
+					tickets.holdChunk(chunk);
+					scene.when(() -> level.getEntity(stored.getUUID()) != null, 200,
+							"the pig whose copy was taken back loads with its chunk", () -> {
+								helper.assertTrue(level.getEntity(replaced.getUUID()) == null,
+										"the stored pig is back although the one made for it was there since");
+								helper.assertTrue(level.getEntity(holder.getUUID()) == whole
+										&& ItemStack.matches(whole.getMainHandItem(), part), "the husk made for the stored one is "
+												+ "not the only one, or without its part: " + whole.getMainHandItem());
+								// what is laid down joins at once
+								StandProofGameTests.assertLies(scene, chunk.getBlockAt(7, y, 8).getBottomCenter());
+								helper.succeed();
+							});
+				});
+			});
+		});
 	}
 
 	// The table for whoever puts a pack together, through the command that writes it.

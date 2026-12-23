@@ -46,11 +46,14 @@ public final class InMemoryEntities {
 	public static Entity find(MinecraftServer server, UUID uuid) {
 		Entity[] found = new Entity[1];
 		for (ServerLevel level : server.getAllLevels()) {
-			forEach(level, entity -> {
-				if (!entity.isRemoved() && entity.getUUID().equals(uuid)) {
-					found[0] = entity;
-				}
-			});
+			// most of those asked for are gone
+			if (((ServerLevelHistoryAccessor) level).jojo_ripples$entityManager().isLoaded(uuid)) {
+				forEach(level, entity -> {
+					if (!entity.isRemoved() && entity.getUUID().equals(uuid)) {
+						found[0] = entity;
+					}
+				});
+			}
 		}
 		return found[0];
 	}

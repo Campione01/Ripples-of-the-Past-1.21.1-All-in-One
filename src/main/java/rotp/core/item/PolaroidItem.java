@@ -8,6 +8,7 @@ import org.joml.Vector3f;
 
 import rotp.core.client.polaroid.PolaroidHelper;
 import rotp.core.item.polaroid.PhotosHandler;
+import rotp.core.subsystems.entity_playerwrapper.EntityAsPlayerWrapper;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
@@ -31,6 +32,10 @@ public class PolaroidItem extends Item {
 	@Override
 	public InteractionResultHolder<ItemStack> use(Level level, Player cameraPlayer, InteractionHand hand) {
 		ItemStack stack = cameraPlayer.getItemInHand(hand);
+		// the client of whoever presses takes the picture, and borrowed hands have none: only the sheet would be gone
+		if (cameraPlayer instanceof EntityAsPlayerWrapper) {
+			return InteractionResultHolder.fail(stack);
+		}
 
 		if (!cameraPlayer.getAbilities().instabuild) {
 			ItemStack paperItem = findPaper(cameraPlayer);

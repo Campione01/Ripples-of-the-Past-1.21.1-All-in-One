@@ -502,15 +502,15 @@ public class JojoModConfig {
 			hamonTempleSpawn = ConfigValue.fromSpec(
 					builder.translation("jojo.config.hamonTempleSpawn")
 					.define("hamonTempleSpawn", true), true);
-			hamonTempleSpread = new StructureSpread(builder, "hamon_temple", "hamonTemple", 20, 8);
+			hamonTempleSpread = new StructureSpread(builder, "hamon_temple", "hamonTemple", 64, 32);
 			meteoriteSpawn = ConfigValue.fromSpec(
 					builder.translation("jojo.config.meteoriteSpawn")
 					.define("meteoriteSpawn", true), true);
-			meteoriteSpread = new StructureSpread(builder, "meteorite", "meteorite", 40, 12);
+			meteoriteSpread = new StructureSpread(builder, "meteorite", "meteorite", 96, 48);
 			pillarManTempleSpawn = ConfigValue.fromSpec(
 					builder.translation("jojo.config.pillarManTempleSpawn")
 					.define("pillarManTempleSpawn", true), true);
-			pillarManTempleSpread = new StructureSpread(builder, "pillarman_temple", "pillarManTemple", 64, 20);
+			pillarManTempleSpread = new StructureSpread(builder, "pillarman_temple", "pillarManTemple", 112, 56);
 			builder.pop();
 
 			// how often this mod's finds turn up; rolled on the server, not synced
@@ -952,11 +952,11 @@ public class JojoModConfig {
 			dropStandDisc = ConfigValue.synced(false);
 			playersCanEjectStandDisc = ConfigValue.synced(false);
 			hamonTempleSpawn = ConfigValue.synced(true);
-			hamonTempleSpread = new StructureSpread(20, 8);
+			hamonTempleSpread = new StructureSpread(64, 32);
 			meteoriteSpawn = ConfigValue.synced(true);
-			meteoriteSpread = new StructureSpread(40, 12);
+			meteoriteSpread = new StructureSpread(96, 48);
 			pillarManTempleSpawn = ConfigValue.synced(true);
-			pillarManTempleSpread = new StructureSpread(64, 20);
+			pillarManTempleSpread = new StructureSpread(112, 56);
 			suspiciousBlockFirstArrowChance = ConfigValue.synced(25.0D);
 			suspiciousBlockArrowChance = ConfigValue.synced(0.5D);
 			suspiciousBlockBeetleArrowChance = ConfigValue.synced(1.0D);

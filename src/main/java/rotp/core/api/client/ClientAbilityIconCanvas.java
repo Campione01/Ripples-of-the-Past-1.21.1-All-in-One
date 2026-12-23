@@ -51,4 +51,9 @@ public record ClientAbilityIconCanvas(GuiGraphics graphics, TextureAtlasSprite s
 	public void cooldown(float ratio) {
 		PowerHudControlsElement.renderCooldownFill(graphics, x - 3, y - 3, ratio);
 	}
+
+	@Override
+	public void cooling(float ratio, Runnable icon) {
+		PowerHudControlsElement.renderCoolingIcon(graphics, x, y, ratio, icon);
+	}
 }

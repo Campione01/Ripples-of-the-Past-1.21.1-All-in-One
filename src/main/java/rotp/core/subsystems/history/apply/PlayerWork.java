@@ -5,6 +5,10 @@ import java.util.List;
 
 import javax.annotation.Nullable;
 
+import org.slf4j.Logger;
+
+import com.mojang.logging.LogUtils;
+
 import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.api.history.HistoryParticipant;
 import rotp.core.api.history.HistoryParticipants;
@@ -17,6 +21,7 @@ import rotp.core.subsystems.history.image.AttachmentHistory;
 import rotp.core.subsystems.history.image.EntityImage;
 import rotp.core.subsystems.history.image.EntityImages;
 import rotp.core.subsystems.history.image.LooseStacks;
+import rotp.core.subsystems.timestop.TimeStopState;
 
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -53,6 +58,8 @@ import net.neoforged.neoforge.event.entity.player.PlayerRespawnPositionEvent;
  * what the data does not name: effects, attribute modifiers, attachments added since.
  */
 public final class PlayerWork {
+	private static final Logger LOGGER = LogUtils.getLogger();
+
 	private PlayerWork() {}
 
 	/** The reload in flight, read by the two respawn listeners. */
@@ -81,12 +88,41 @@ public final class PlayerWork {
 		}
 	}
 
-	/** {@link #reload(HistoryRuntime, ServerPlayer, EntityImage, HistorySession, RewindRequest, List)} outside a rewind. */
-	public static ServerPlayer reload(HistoryRuntime runtime, ServerPlayer player, EntityImage image) {
-		List<ItemStack> over = new ArrayList<>();
-		ServerPlayer fresh = reload(runtime, player, image, null, null, over);
-		Leftovers.lay(fresh.serverLevel(), fresh.position(), over);
-		return fresh;
+	/**
+	 * Puts back a player who was offline at the rewind. One who cannot be put back goes on as they logged in.
+	 *
+	 * @return the player's object now
+	 */
+	public static ServerPlayer reloadAtLogin(HistoryRuntime runtime, ServerPlayer player, EntityImage image) {
+		EntityImage before = null;
+		try {
+			before = EntityImages.image(player);
+			List<ItemStack> over = new ArrayList<>();
+			ServerPlayer fresh = reload(runtime, player, image, null, null, over);
+			TimeStopState.repinOrReleaseOnServer(fresh);
+			Leftovers.lay(fresh.serverLevel(), fresh.position(), over);
+			return fresh;
+		}
+		catch (RuntimeException failure) {
+			ServerPlayer now = online(runtime, player);
+			if (before != null) {
+				try {
+					now = undo(runtime, now, before);
+				}
+				catch (RuntimeException inverse) {
+					failure.addSuppressed(inverse);
+					now = online(runtime, player);
+				}
+			}
+			LOGGER.error("World history: {} could not be put back to the rewound world at the login and goes on with what the "
+					+ "player's file held", player.getGameProfile().getName(), failure);
+			return now;
+		}
+	}
+
+	private static ServerPlayer online(HistoryRuntime runtime, ServerPlayer player) {
+		ServerPlayer online = runtime.server.getPlayerList().getPlayer(player.getUUID());
+		return online != null ? online : player;
 	}
 
 	/**
@@ -168,8 +204,9 @@ public final class PlayerWork {
 			}
 		}
 		finally {
-			ServerPlayer online = server.getPlayerList().getPlayer(player.getUUID());
-			ServerPlayer holder = online != null ? online : fresh;
+			ServerPlayer holder = online(runtime, fresh);
+			// a respawn that failed half-way has put another object there, and what the client sends is for that one
+			holder.connection.player = holder;
 			if (!carried.isEmpty()) {
 				holder.inventoryMenu.setCarried(carried);
 			}

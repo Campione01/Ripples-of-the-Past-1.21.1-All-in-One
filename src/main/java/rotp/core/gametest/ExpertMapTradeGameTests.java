@@ -113,9 +113,9 @@ public final class ExpertMapTradeGameTests {
 		RandomSpreadStructurePlacement placement = (RandomSpreadStructurePlacement) set.placement();
 		JsonObject json = StructurePlacement.CODEC.encodeStart(JsonOps.INSTANCE, placement)
 				.getOrThrow().getAsJsonObject();
-		helper.assertTrue(placement.spacing() == 40 && placement.separation() == 12
+		helper.assertTrue(placement.spacing() == 96 && placement.separation() == 48
 				&& json.get("salt").getAsInt() == 286704381,
-				"1.16 meteorite spacing 40 / separation 12 / salt 286704381, got " + json);
+				"meteorite spacing 96 / separation 48, rare by default, and 1.16's salt 286704381, got " + json);
 		helper.succeed();
 	}
 
