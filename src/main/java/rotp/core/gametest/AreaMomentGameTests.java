@@ -217,6 +217,8 @@ public final class AreaMomentGameTests {
 
 		private UUID foreigner(BlockPos at) {
 			Creature creature = HistoryDoubles.creature(CreatureFault.FORGETS_MOOD).create(level);
+			// without a mood it has nothing to forget and could come back as a new one
+			creature.mood = 3;
 			creature.setPos(at.getBottomCenter());
 			creature.setNoAi(true);
 			creature.setNoGravity(true);
