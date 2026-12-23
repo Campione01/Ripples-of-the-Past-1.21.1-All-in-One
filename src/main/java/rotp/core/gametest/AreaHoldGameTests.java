@@ -66,6 +66,13 @@ public final class AreaHoldGameTests {
 	private static final String STRONGER = "area_hold_stronger";
 	private static final ResourceLocation STRONGER_SOURCE = JojoMod.resLoc("gametest_" + STRONGER);
 	private static final ResourceLocation SOMEBODY = JojoMod.resLoc("gametest_area_hold_somebody");
+	/** The ability whose writes these are, which they do not stand against. */
+	private static final AreaRules ITSELF = new AreaRules() {
+		@Override
+		public Rewinder rewinder() {
+			return new Rewinder(SOURCE, null);
+		}
+	};
 
 	static {
 		AreaHistory.hold(SOURCE, (write, rewinder) -> !rewinder.source().equals(STRONGER_SOURCE));
@@ -280,8 +287,8 @@ public final class AreaHoldGameTests {
 		air(scene, mined, lying, rebuilt, cut, chest);
 		long point = level.getGameTime();
 		helper.runAfterDelay(1, () -> atSafePoint(scene,
-				() -> write(scene, AreaHistory.planNote(scene.server, whole, AreaRules.NONE), label()), () -> atSafePoint(scene,
-				() -> write(scene, AreaHistory.planNote(scene.server, withoutTheCut, AreaRules.NONE), label()), () -> {
+				() -> write(scene, AreaHistory.planNote(scene.server, whole, ITSELF), label()), () -> atSafePoint(scene,
+				() -> write(scene, AreaHistory.planNote(scene.server, withoutTheCut, ITSELF), label()), () -> {
 			helper.assertTrue(level.getBlockState(mined).is(Blocks.OAK_PLANKS) && level.getBlockState(cut).isAir()
 					&& holds(level, chest, Items.DIAMOND, 10), "Fixture: both writes stand");
 			for (BlockPos pos : List.of(mined, lying, rebuilt, chest)) {
