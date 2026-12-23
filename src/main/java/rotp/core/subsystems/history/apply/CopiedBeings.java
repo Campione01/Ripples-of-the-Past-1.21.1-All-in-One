@@ -134,6 +134,11 @@ public final class CopiedBeings {
 		return goneFrom(level, copy) != null || EntityCopies.canMake(copy.data(), level);
 	}
 
+	/** Brings a being into its level, also where another mod turns newcomers away. */
+	public static boolean enter(Entity being) {
+		return EntityWork.enter(HistoryRuntime.of(being.getServer()), being, true);
+	}
+
 	/** One that only left with its chunk or for another level is still somewhere. */
 	@Nullable
 	private static Entity goneFrom(ServerLevel level, EntityCopy copy) {

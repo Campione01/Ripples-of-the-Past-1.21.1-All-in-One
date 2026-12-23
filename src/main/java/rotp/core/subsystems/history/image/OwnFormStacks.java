@@ -13,7 +13,6 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
-import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.NumericTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
@@ -107,22 +106,16 @@ final class OwnFormStacks {
 	}
 
 	private static ItemStack protectedStack(CompoundTag tag, HolderLookup.Provider registries) {
-		ResourceLocation id = tag.contains("id", Tag.TAG_STRING) ? ResourceLocation.tryParse(tag.getString("id")) : null;
+		ResourceLocation id = tag.contains(SavedStack.ID, Tag.TAG_STRING)
+				? ResourceLocation.tryParse(tag.getString(SavedStack.ID)) : null;
 		if (id == null || !BuiltInRegistries.ITEM.containsKey(id)
-				|| !tag.contains("components", Tag.TAG_COMPOUND)
+				|| !tag.contains(SavedStack.COMPONENTS, Tag.TAG_COMPOUND)
 						&& !BuiltInRegistries.ITEM.wrapAsHolder(BuiltInRegistries.ITEM.get(id)).is(StandProofItems.TAG)) {
 			return ItemStack.EMPTY;
 		}
-		CompoundTag one = tag.copy();
-		one.putInt("count", 1);
-		ItemStack stack = ItemStack.CODEC.parse(registries.createSerializationContext(NbtOps.INSTANCE), one).result()
-				.orElse(ItemStack.EMPTY);
+		ItemStack stack = SavedStack.one(tag, registries);
 		return !stack.isEmpty() && StandProofHistory.keepsStack(stack)
-				? stack.copyWithCount(Math.max(1, tag.getInt(countName(tag)))) : ItemStack.EMPTY;
-	}
-
-	private static String countName(CompoundTag stack) {
-		return stack.contains("count") ? "count" : "Count";
+				? stack.copyWithCount(Math.max(1, SavedStack.count(tag))) : ItemStack.EMPTY;
 	}
 
 	private boolean isProtected(@Nullable Tag tag) {
@@ -298,7 +291,7 @@ final class OwnFormStacks {
 		}
 		int left = takeOff(stack);
 		if (left > 0 && left < stack.getCount()) {
-			compound.putInt(countName(compound), left);
+			SavedStack.setCount(compound, left);
 		}
 		return left == 0;
 	}

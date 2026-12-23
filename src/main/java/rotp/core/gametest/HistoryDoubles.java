@@ -75,6 +75,8 @@ public final class HistoryDoubles {
 
 	/** Set only while a test wants every box to fail as it hears of a change beside it. */
 	static boolean failsWhenTold;
+	/** Whether the boxes let nobody look at their items from outside. */
+	static boolean showsNoItems;
 
 	private HistoryDoubles() {}
 
@@ -138,7 +140,8 @@ public final class HistoryDoubles {
 	@SubscribeEvent
 	public static void registerCapabilities(RegisterCapabilitiesEvent event) {
 		for (BlockEntityType<Box> type : BOXES.values()) {
-			event.registerBlockEntity(Capabilities.ItemHandler.BLOCK, type, (box, side) -> box.items);
+			event.registerBlockEntity(Capabilities.ItemHandler.BLOCK, type,
+					(box, side) -> showsNoItems ? null : box.items);
 			event.registerBlockEntity(Capabilities.FluidHandler.BLOCK, type, (box, side) -> box.tank);
 			event.registerBlockEntity(Capabilities.EnergyStorage.BLOCK, type, (box, side) -> box.energy);
 		}

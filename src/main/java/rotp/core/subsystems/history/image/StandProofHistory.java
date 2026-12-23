@@ -340,7 +340,7 @@ public final class StandProofHistory {
 			}
 			else {
 				LOGGER.warn("A rewind found no free slot for {} {}, where an item proof against Stands lies now: it is gone",
-						stack.getInt("count"), stack.getString("id"));
+						SavedStack.count(stack), stack.getString(SavedStack.ID));
 			}
 		}
 		return true;

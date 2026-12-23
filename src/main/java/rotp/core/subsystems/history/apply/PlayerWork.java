@@ -11,6 +11,7 @@ import rotp.core.api.history.HistoryParticipants;
 import rotp.core.api.history.HistorySession;
 import rotp.core.api.history.RewindRequest;
 import rotp.core.subsystems.history.HistoryRuntime;
+import rotp.core.subsystems.history.copy.EntityCopies;
 import rotp.core.subsystems.history.copy.Leftovers;
 import rotp.core.subsystems.history.image.AttachmentHistory;
 import rotp.core.subsystems.history.image.EntityImage;
@@ -106,10 +107,9 @@ public final class PlayerWork {
 		StandProofHistory.restoreSlots(saved, before, player.registryAccess());
 		AttachmentHistory.keepPlayerData(saved, before);
 		over.addAll(LooseStacks.intoInventory(saved, player.registryAccess()));
-		ListTag place = saved.getList("Pos", Tag.TAG_DOUBLE);
+		Vec3 place = EntityCopies.positionOf(saved);
 		ListTag rotation = saved.getList("Rotation", Tag.TAG_FLOAT);
-		Vec3 pos = place.size() == 3 ? new Vec3(place.getDouble(0), place.getDouble(1), place.getDouble(2))
-				: player.position();
+		Vec3 pos = place != null ? place : player.position();
 		float yRot = rotation.size() == 2 ? rotation.getFloat(0) : player.getYRot();
 		float xRot = rotation.size() == 2 ? rotation.getFloat(1) : player.getXRot();
 

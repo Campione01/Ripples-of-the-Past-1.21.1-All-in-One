@@ -292,12 +292,15 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 				find(copies, "putBack", being, copyOfBeing, proofItems),
 				find(copies, "makeEntity", level, copyOfBeing, proofItems),
 				find(copies, "canMake", level, copyOfBeing),
+				find(copies, "addEntity", being),
+				find(copies, "closeMenuOfAnotherMod", "net.minecraft.server.level.ServerPlayer"),
 				find(copies, "takeOut", being),
 				find(copies, "lay", level, "net.minecraft.world.phys.Vec3", java.util.List.class) }) {
 			check(Modifier.isPublic(method.getModifiers()) && Modifier.isStatic(method.getModifiers()),
 					copies + "#" + method.getName() + " must stay public static");
 		}
 		requirePublic("rotp.core.api.history.RangedMarkSession", "changedCopies", level);
+		requirePublic("rotp.core.api.history.BlockCopy", "knowsContents");
 
 		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_AREA_HISTORY_V1), "noted places are not advertised");
 		String area = "rotp.core.api.history.AreaHistory";

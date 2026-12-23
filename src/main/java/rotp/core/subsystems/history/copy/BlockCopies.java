@@ -17,6 +17,7 @@ import rotp.core.mixin.history.AttachmentHolderHistoryAccessor;
 import rotp.core.mixin.history.BlockEntityHistoryAccessor;
 import rotp.core.subsystems.history.apply.AttachmentRestore;
 import rotp.core.subsystems.history.image.AttachmentHistory;
+import rotp.core.subsystems.history.image.SavedStack;
 import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.util.mod.LogOnce;
 
@@ -160,6 +161,11 @@ public final class BlockCopies {
 	/** Whether the block entity could not be saved: its own data ends where that failed. */
 	public static boolean isPartial(CompoundTag copy) {
 		return copy.getCompound(PARTS).getBoolean(PARTIAL);
+	}
+
+	/** False where its own data ends at a failure and nobody could look in from outside. */
+	public static boolean knowsContents(CompoundTag copy) {
+		return !isPartial(copy) || OutsideContents.showsItems(copy.getCompound(PARTS));
 	}
 
 	/** The object that belongs beside a copy just taken there; null for a copy that is whole. */
@@ -466,8 +472,8 @@ public final class BlockCopies {
 
 	static void eachStack(Tag tag, ObjIntConsumer<CompoundTag> visit) {
 		if (tag instanceof CompoundTag compound) {
-			if (ReloadProof.isStack(compound)) {
-				visit.accept(compound, count(compound));
+			if (SavedStack.is(compound)) {
+				visit.accept(compound, SavedStack.count(compound));
 			}
 			else {
 				compound.getAllKeys().forEach(key -> eachStack(compound.get(key), visit));
@@ -478,13 +484,10 @@ public final class BlockCopies {
 		}
 	}
 
-	private static int count(CompoundTag stack) {
-		return stack.getInt(stack.contains("count") ? "count" : "Count");
-	}
-
 	private static void collectItems(Tag tag, HolderLookup.Provider registries, List<ItemStack> into) {
 		if (tag instanceof CompoundTag compound) {
-			ItemStack stack = ReloadProof.isStack(compound) ? stack(compound, registries) : ItemStack.EMPTY;
+			ItemStack stack = SavedStack.is(compound)
+					? SavedStack.one(compound, registries).copyWithCount(SavedStack.count(compound)) : ItemStack.EMPTY;
 			if (!stack.isEmpty()) {
 				into.add(stack);
 				return;
@@ -496,13 +499,5 @@ public final class BlockCopies {
 		else if (tag instanceof ListTag list) {
 			list.forEach(element -> collectItems(element, registries, into));
 		}
-	}
-
-	private static ItemStack stack(CompoundTag saved, HolderLookup.Provider registries) {
-		int count = count(saved);
-		CompoundTag one = saved.copy();
-		one.putInt("count", 1);
-		return ItemStack.CODEC.parse(registries.createSerializationContext(NbtOps.INSTANCE), one).result()
-				.map(stack -> stack.copyWithCount(count)).orElse(ItemStack.EMPTY);
 	}
 }

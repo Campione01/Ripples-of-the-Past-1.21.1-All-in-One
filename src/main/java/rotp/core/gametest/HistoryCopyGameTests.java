@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 import rotp.core.api.history.BlockCopy;
@@ -86,7 +87,9 @@ import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.capabilities.Capabilities;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.energy.IEnergyStorage;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -403,6 +406,16 @@ public final class HistoryCopyGameTests {
 		CompoundTag rawData = raw.data().copy();
 		boolean known = WorldCopies.takeBlock(level, fire, raw) == raw;
 		CampfireBlockEntity.cookTick(level, fire, level.getBlockState(fire), campfire);
+
+		HistoryDoubles.showsNoItems = true;
+		try {
+			helper.assertTrue(copies.get(changed).knowsContents() && copies.get(built).knowsContents() && raw.knowsContents()
+					&& !WorldCopies.takeBlock(level, changed).knowsContents(), "what a box holds is known unless it can neither be "
+							+ "saved nor looked into");
+		}
+		finally {
+			HistoryDoubles.showsNoItems = false;
+		}
 		helper.assertTrue(known && raw.data().equals(rawData) && WorldCopies.takeBlock(level, fire, raw) != raw,
 				"the copy of a campfire goes on cooking: " + raw.data());
 		helper.succeed();
@@ -447,6 +460,15 @@ public final class HistoryCopyGameTests {
 		helper.assertTrue(box(level, box) != menu.box && player.containerMenu == player.inventoryMenu
 				&& player.getInventory().countItem(Items.DIAMOND) == 2, "the menu still shows a box that is gone, or what lay in it "
 						+ "is lost: " + player.getInventory().countItem(Items.DIAMOND));
+
+		player.containerMenu = new BoxMenu(box(level, box));
+		player.containerMenu.setCarried(new ItemStack(Items.DIAMOND));
+		WorldCopies.closeMenuOfAnotherMod(player);
+		boolean closed = player.containerMenu == player.inventoryMenu;
+		player.inventoryMenu.setCarried(new ItemStack(Items.DIAMOND));
+		WorldCopies.closeMenuOfAnotherMod(player);
+		helper.assertTrue(closed && player.getInventory().countItem(Items.DIAMOND) == 3
+				&& player.inventoryMenu.getCarried().getCount() == 1, "another mod's menu stays open, or the game's own is closed");
 		helper.succeed();
 	}
 
@@ -622,7 +644,7 @@ public final class HistoryCopyGameTests {
 				wrong.add(fault + " killed did not come back");
 				continue;
 			}
-			note(wrong, made.over().isEmpty() && level.addFreshEntity(made.entity()) && look(made.entity()).equals(look)
+			note(wrong, made.over().isEmpty() && addedAgainstAll(made.entity()) && look(made.entity()).equals(look)
 					&& (made.entity() == creature) != readable, fault + " killed came back as " + look(made.entity()));
 			EntityCopy stored = EntityCopy.of(copy.data(), null);
 			note(wrong, WorldCopies.canMake(level, stored) == (fault != CreatureFault.NEVER_SAVED),
@@ -736,6 +758,18 @@ public final class HistoryCopyGameTests {
 	private static final AtomicRollbackJournal.Entry FAILS_LATER = AtomicRollbackJournal.entry("test.later", () -> {
 		throw new IllegalStateException("Injected history copy failure");
 	}, () -> {});
+
+	/** In a level where a mod turns every newcomer away. */
+	private static boolean addedAgainstAll(Entity being) {
+		Consumer<EntityJoinLevelEvent> turnsAway = event -> event.setCanceled(true);
+		NeoForge.EVENT_BUS.addListener(EntityJoinLevelEvent.class, turnsAway);
+		try {
+			return WorldCopies.addEntity(being);
+		}
+		finally {
+			NeoForge.EVENT_BUS.unregister(turnsAway);
+		}
+	}
 
 	private static void failLater(WorldHistoryScene scene, WholeWorldSession session, boolean[] takenBack) {
 		WorldHistory.runAtSafePoint(scene.server, () -> takenBack[0] = AtomicRollbackJournal.apply(List.of(
