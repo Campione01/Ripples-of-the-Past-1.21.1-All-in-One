@@ -442,13 +442,13 @@ public final class ChainSessionImpl implements ChainSession {
 	public RewindTransaction prepareRewind(RewindRequest rewind) {
 		WholeWorldSessionImpl target = target();
 		if (state != State.OPEN) {
-			return new Refused(HistoryRefusal.SESSION_CLOSED);
+			return new Refused(HistoryRefusal.SESSION_CLOSED, rewind);
 		}
 		if (target == null) {
-			return new Refused(HistoryRefusal.NO_CHECKPOINT);
+			return new Refused(HistoryRefusal.NO_CHECKPOINT, rewind);
 		}
 		HistoryRefusal refusal = admission(target);
-		if (refusal != HistoryRefusal.NONE) return new Refused(refusal);
+		if (refusal != HistoryRefusal.NONE) return new Refused(refusal, rewind);
 		return new ChainRewind(target, target.prepareRewind(rewind));
 	}
 
@@ -499,6 +499,11 @@ public final class ChainSessionImpl implements ChainSession {
 		@Override
 		public HistoryRefusal refusal() {
 			return denied == HistoryRefusal.NONE ? inner.refusal() : denied;
+		}
+
+		@Override
+		public RewindRequest request() {
+			return inner.request();
 		}
 
 		@Override
@@ -555,7 +560,7 @@ public final class ChainSessionImpl implements ChainSession {
 		}
 	}
 
-	private record Refused(HistoryRefusal refusal) implements RewindTransaction {
+	private record Refused(HistoryRefusal refusal, RewindRequest request) implements RewindTransaction {
 		@Override
 		public boolean ready() {
 			return false;

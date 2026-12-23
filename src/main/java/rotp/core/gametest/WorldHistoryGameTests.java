@@ -465,9 +465,10 @@ public final class WorldHistoryGameTests {
 			keptContents.setItem(0, new ItemStack(Items.IRON_INGOT, 3));
 			level.setBlockAndUpdate(ordinary, Blocks.GOLD_BLOCK.defaultBlockState());
 			AtomicRollbackJournal.Outcome[] failed = new AtomicRollbackJournal.Outcome[1];
-			boolean[] duringApply = new boolean[3];
+			boolean[] duringApply = new boolean[4];
 			WorldHistory.runAtSafePoint(scene.server, () -> {
 				RewindTransaction rewind = session.prepareRewind(request);
+				duringApply[3] = rewind.request().untouched().contains(removedId);
 				failed[0] = AtomicRollbackJournal.apply(List.of(rewind.asJournalEntry("gametest.immunity_rewind"),
 						AtomicRollbackJournal.entry("gametest.immunity_fails", () -> {
 							duringApply[0] = level.getBlockEntity(replaced) == replacement;
@@ -482,6 +483,7 @@ public final class WorldHistoryGameTests {
 						"the ordinary block rewound and the inverse took it back");
 				helper.assertTrue(duringApply[0], "the rewind wrote an exempt replacement block");
 				helper.assertTrue(duringApply[1], "the rewind replaced the block entity at an exempt position");
+				helper.assertTrue(duringApply[3], "the rewind does not say whom a rule leaves out");
 				assertExemptContainers(helper, level, replaced, contents, replacement, keptContents);
 				scene.rewind(session, request);
 			});
