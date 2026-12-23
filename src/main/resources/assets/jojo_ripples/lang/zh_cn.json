@@ -792,6 +792,7 @@
   "commands.jojoconfig.folder": "JoJo 配置数据包：%s",
   "commands.jojo_ripples.stand_surface.optimized": "半透明替身：从下一帧起使用优化绘制",
   "commands.jojo_ripples.stand_surface.earlier": "半透明替身：从下一帧起使用旧版绘制",
+  "commands.jojo_ripples.stand_hold.none": "请先召唤手持物品的替身",
   "commands.jojoconfig.reload_hint": "编辑并保存 JSON 文件后执行 /reload。只有需要恢复默认模板时才使用 force 子命令。",
   "commands.jojoconfig.open_folder": "打开生成的文件或文件夹",
   "commands.jojoconfig.failed": "生成替身数值文件失败：%s",

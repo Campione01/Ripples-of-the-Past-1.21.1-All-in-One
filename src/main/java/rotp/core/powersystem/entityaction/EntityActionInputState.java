@@ -11,6 +11,7 @@ import rotp.core.entityattachment.TickingEntityData;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.input.ActionInputBuffer;
+import rotp.core.powersystem.ability.input.InputKeyId;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.timestop.TimeStopStands;
@@ -130,7 +131,7 @@ public class EntityActionInputState implements TickingEntityData {
 						"Ability input generation exhausted");
 			}
 			long generation = ++inputGenerationCounter;
-			latestInputGenerations.put(keyId, generation);
+			remember(keyId, generation);
 			return generation;
 		}
 
@@ -165,7 +166,7 @@ public class EntityActionInputState implements TickingEntityData {
 						"Ability input generation must be positive");
 			}
 			if (generation > latestInputGeneration(keyId)) {
-				latestInputGenerations.put(keyId, generation);
+				remember(keyId, generation);
 			}
 			inputGenerationCounter = Math.max(
 					inputGenerationCounter, generation);
@@ -173,6 +174,13 @@ public class EntityActionInputState implements TickingEntityData {
 
 		public long latestInputGeneration(short keyId) {
 			return latestInputGenerations.getOrDefault(keyId, 0L);
+		}
+
+		// A press that no key made has an id of its own: nothing comes later that would have to be compared with it.
+		private void remember(short keyId, long generation) {
+			if (!InputKeyId.isWithoutKey(keyId)) {
+				latestInputGenerations.put(keyId, generation);
+			}
 		}
 	}
 

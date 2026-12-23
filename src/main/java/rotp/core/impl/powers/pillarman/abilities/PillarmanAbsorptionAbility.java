@@ -16,12 +16,12 @@ import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.HeldInput;
-import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
 import rotp.core.subsystems.target.ActionTargetRange;
+import rotp.core.subsystems.target.StandPrecisionRay;
 import rotp.core.util.functions.DamageUtil;
 import rotp.core.util.functions.UtilFunctions;
 import rotp.core.impl.powers.hamon.abilities.HamonProtectionAbility;
@@ -71,7 +71,7 @@ public class PillarmanAbsorptionAbility extends PillarmanActionAbility {
 		}
 		if (findAbsorptionTarget(user, level) == null) {
 			// 1.16 Action.checkRangeAndTarget; a running hold only pauses (actionTick)
-			return ActionTargetRange.isEntityTargetOutOfRange(user, LivingComponentAction.getAimTarget(user),
+			return ActionTargetRange.isEntityTargetOutOfRange(user, StandPrecisionRay.powerPickBySize(user),
 					absorptionRangeSq(user)) ? ConditionCheck.createNegative("target_too_far") : ConditionCheck.NEGATIVE;
 		}
 		return ConditionCheck.POSITIVE;
@@ -161,7 +161,7 @@ public class PillarmanAbsorptionAbility extends PillarmanActionAbility {
 	}
 
 	private static LivingEntity findAbsorptionTarget(LivingEntity user, Level level) {
-		ActionTarget target = LivingComponentAction.getAimTarget(user);
+		ActionTarget target = StandPrecisionRay.powerPickBySize(user);
 		if (target.getType() == TargetType.ENTITY && target.getMainEntity() instanceof LivingEntity livingTarget
 				&& livingTarget != user && livingTarget.isAlive()
 				&& ActionTargetRange.isEntityWithinRange(user, livingTarget, absorptionRangeSq(user))) {

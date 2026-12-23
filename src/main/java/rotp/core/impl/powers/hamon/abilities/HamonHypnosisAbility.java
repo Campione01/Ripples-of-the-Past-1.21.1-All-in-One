@@ -6,7 +6,6 @@ import rotp.core.api.hamon.HamonTargetRedirects;
 import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
 import rotp.core.api.stand.StandUserSize;
-import rotp.core.client.input.ClientsideAim;
 import rotp.core.client.particle.CustomParticlesHelper;
 import rotp.core.client.sound.HamonSparksLoopSound;
 import rotp.core.mechanics.HypnosisEffect;
@@ -60,7 +59,7 @@ public class HamonHypnosisAbility extends HamonActionRuntimeAbility {
 
 	private static ConditionCheck checkAimTarget(Power<?> context) {
 		LivingEntity user = context != null ? context.getUser() : null;
-		return user != null ? checkHypnosisTarget(HamonAbilityHelpers.getAimTarget(user, user.level()), user)
+		return user != null ? checkHypnosisTarget(HamonAbilityHelpers.getAimTargetBySize(user), user)
 				: ConditionCheck.NEGATIVE;
 	}
 
@@ -70,7 +69,7 @@ public class HamonHypnosisAbility extends HamonActionRuntimeAbility {
 	protected ConditionCheck checkHeldTickConditions(HamonHeldActionInstance action, LivingEntity user, Power<?> context) {
 		ConditionCheck check = checkConditions(context);
 		if (check.isPositive() && action instanceof HypnosisInstance hypnosis) {
-			ActionTarget target = HamonAbilityHelpers.getAimTarget(user, user.level());
+			ActionTarget target = HamonAbilityHelpers.getAimTargetBySize(user);
 			if (target.getMainEntity() instanceof LivingEntity livingTarget
 					&& PowerEffectImmunity.isImmune(livingTarget, user, PowerClass.PLAYER_POWER,
 					HamonPowerType.HAMON_HYPNOSIS.getId(), Kind.CONTROL)) {
@@ -93,7 +92,7 @@ public class HamonHypnosisAbility extends HamonActionRuntimeAbility {
 			// The user's aim only goes from its client to the server, so its own client checks the aim it sends,
 			// as the 1.16 client checked its own mouse target.
 			if (isClientPlayer(user)) {
-				ActionTarget target = clientPlayerAim(level);
+				ActionTarget target = HamonAbilityHelpers.getAimTargetBySize(user);
 				if (target.getType() == TargetType.ENTITY && target.getMainEntity() instanceof LivingEntity livingTarget
 						&& checkConditions(context, target, user).isPositive()) {
 					hypnosisClientFeedback(user, livingTarget);
@@ -118,10 +117,6 @@ public class HamonHypnosisAbility extends HamonActionRuntimeAbility {
 
 	private static boolean isClientPlayer(LivingEntity user) {
 		return user == Minecraft.getInstance().player;
-	}
-
-	private static ActionTarget clientPlayerAim(Level level) {
-		return ClientsideAim.playerAim.getTarget().resolveEntityId(level);
 	}
 
 	private static ConditionCheck checkHypnosisTarget(ActionTarget target, LivingEntity user) {
@@ -175,7 +170,7 @@ public class HamonHypnosisAbility extends HamonActionRuntimeAbility {
 		public void onActionSet(EntityActionInstance prevAction) {
 			LivingEntity user = getPowerUser();
 			if (user != null) {
-				captureActionTargetFromAim(user);
+				setActionTargetSnapshot(HamonAbilityHelpers.getAimTargetBySize(user));
 			}
 		}
 

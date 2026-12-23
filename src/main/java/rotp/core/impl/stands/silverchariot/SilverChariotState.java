@@ -4,6 +4,7 @@ import java.util.function.Supplier;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandWeaponProfiles;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.powersystem.standpower.ArmoredStandStats;
 import rotp.core.powersystem.standpower.StandPower;
@@ -107,6 +108,12 @@ public class SilverChariotState implements INBTSerializable<CompoundTag> {
 	/** Rapier as ability checks see it on either side (1.16 synced HAS_RAPIER). */
 	public static boolean hasRapier(@Nullable StandPower power) {
 		return readEquipment(power, null, true, isClientView(power));
+	}
+
+	/** Whether there is a blade to fight with, on either side: the rapier, or a weapon the Stand holds ({@link StandWeaponProfiles}). */
+	public static boolean hasBlade(@Nullable StandPower power) {
+		StandEntity stand = power != null ? power.getSummonedStandEntity() : null;
+		return hasRapier(power) || stand != null && StandWeaponProfiles.held(stand) != null;
 	}
 
 	/** Armor as ability checks see it on either side (1.16 synced HAS_ARMOR). */

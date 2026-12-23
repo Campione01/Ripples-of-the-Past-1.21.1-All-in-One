@@ -792,6 +792,7 @@
   "commands.jojoconfig.folder": "Pack de données config JoJo : %s",
   "commands.jojo_ripples.stand_surface.optimized": "Stands translucides : rendu optimisé dès la prochaine image",
   "commands.jojo_ripples.stand_surface.earlier": "Stands translucides : rendu classique dès la prochaine image",
+  "commands.jojo_ripples.stand_hold.none": "Invoquez d'abord votre Stand avec un objet en main",
   "commands.jojoconfig.reload_hint": "Modifiez et enregistrez les fichiers JSON, puis lancez /reload. N'utilisez force que pour restaurer les modèles par défaut.",
   "commands.jojoconfig.open_folder": "Ouvrir le fichier ou dossier généré",
   "commands.jojoconfig.failed": "Échec de génération des fichiers de stats : %s",

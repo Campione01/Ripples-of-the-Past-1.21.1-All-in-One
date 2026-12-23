@@ -126,6 +126,7 @@ public class StandEntityRenderer<
 		renderState.rightArmPose = HumanoidModel.ArmPose.EMPTY;
 		
 		renderState.skin = getStandSkin(entity);
+		renderState.extractHolds(entity);
 		renderState.doScalingFromStandSkin = true;
 
 		StandVisualContext context = renderState.visualContext;
@@ -174,6 +175,7 @@ public class StandEntityRenderer<
 		renderState.silverChariotArmorVisible = true;
 		renderState.silverChariotRapierVisible = true;
 		renderState.silverChariotRapierOnFire = false;
+		renderState.resetWeapons();
 		renderState.visibleForSpectator = false;
 		renderState.action.barrageSwings = null;
 		renderState.action.animId = null;
@@ -541,6 +543,7 @@ public class StandEntityRenderer<
 	private BarrageSwings setupStandBarrageRendering(S renderState) {
 		BarrageSwings previousBarrage = BarrageSwings.currentlyRendering;
 		BarrageSwings.setupToRender(renderState.action.barrageSwings);
+		renderState.afterimageWeapons.begin();
 		return previousBarrage;
 	}
 

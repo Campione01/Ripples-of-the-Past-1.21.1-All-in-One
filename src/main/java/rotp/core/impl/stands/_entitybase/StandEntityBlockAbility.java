@@ -1,5 +1,6 @@
 package rotp.core.impl.stands._entitybase;
 
+import rotp.core.api.stand.StandWeaponProfiles;
 import rotp.core.client.input.AbilityInputState;
 import rotp.core.core.JojoMod;
 import rotp.core.powersystem.Power;
@@ -43,9 +44,10 @@ public class StandEntityBlockAbility extends StandEntityAbility {
 		return action.getPerformer() instanceof StandEntity stand ? blockAnim(stand) : BLOCK_ANIM;
 	}
 
-	// 1.16 Silver Chariot without its rapier fell back to the humanoid crossed-arms guard
+	// 1.16 Silver Chariot without its rapier fell back to the humanoid crossed-arms guard; a weapon guards as the rapier does
 	public static ActionAnimIdentifier blockAnim(StandEntity stand) {
 		return SILVER_CHARIOT_ID.equals(stand.getStandType()) && !stand.isSilverChariotRapierVisible()
+				&& StandWeaponProfiles.held(stand) == null
 				? NO_RAPIER_BLOCK_ANIM : BLOCK_ANIM;
 	}
 

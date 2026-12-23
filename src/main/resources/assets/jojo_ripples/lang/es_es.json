@@ -1388,6 +1388,7 @@
   "commands.jojoconfig.folder": "Paquete de datos de configuración de JoJo: %s",
   "commands.jojo_ripples.stand_surface.optimized": "Stands translúcidos: dibujado optimizado desde el siguiente fotograma",
   "commands.jojo_ripples.stand_surface.earlier": "Stands translúcidos: dibujado previo desde el siguiente fotograma",
+  "commands.jojo_ripples.stand_hold.none": "Invoca antes a tu Stand con un objeto en la mano",
   "commands.jojoconfig.reload_hint": "Edita y guarda los archivos JSON y luego ejecuta /reload. Usa el subcomando force solo cuando quieras restaurar las plantillas por defecto.",
   "commands.jojoconfig.open_folder": "Abrir el archivo o carpeta generado",
   "commands.jojoconfig.failed": "No se pudieron generar los archivos de estadísticas de Stand: %s",

@@ -1388,6 +1388,7 @@
   "commands.jojoconfig.folder": "Датапак налаштувань JoJo: %s",
   "commands.jojo_ripples.stand_surface.optimized": "Напівпрозорі Станди: оптимізоване малювання з наступного кадру",
   "commands.jojo_ripples.stand_surface.earlier": "Напівпрозорі Станди: колишнє малювання з наступного кадру",
+  "commands.jojo_ripples.stand_hold.none": "Спершу призвіть Станд із предметом у руці",
   "commands.jojoconfig.reload_hint": "Відредагуйте та збережіть JSON-файли, потім виконайте /reload. Підкоманду force використовуйте лише тоді, коли хочете відновити типові шаблони.",
   "commands.jojoconfig.open_folder": "Відкрити створений файл або теку",
   "commands.jojoconfig.failed": "Не вдалося створити файли характеристик Стандів: %s",

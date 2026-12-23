@@ -463,6 +463,28 @@ tasks.register('standAfterimageRuleSmokeTest', JavaExec) {
     args providers.gradleProperty('rotpAddonsDir').orElse('../addons').get()
 }
 
+tasks.register('standWeaponClipsSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks which clips a Stand that fights with a weapon plays, and how its usual ones turn to the striking hand.'
+    dependsOn tasks.named('testClasses')
+    // the bootstrap reads the vanilla resources
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath + files(
+            layout.buildDirectory.file("moddev/artifacts/neoforge-${neo_version}-client-extra-aka-minecraft-resources.jar"))
+    mainClass = 'rotp.core.client.entityanim.StandWeaponClipsSmokeTest'
+    workingDir = projectDir
+}
+
+tasks.register('standWeaponDrawingSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks where a Stand\'s weapon is drawn: in either hand, by the resource files, and in the barrage afterimages.'
+    dependsOn tasks.named('testClasses')
+    // compared with the place vanilla's own item models give a sword
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath + files(
+            layout.buildDirectory.file("moddev/artifacts/neoforge-${neo_version}-client-extra-aka-minecraft-resources.jar"))
+    mainClass = 'rotp.core.client.entityrender.stand.StandWeaponDrawingSmokeTest'
+    workingDir = projectDir
+}
+
 tasks.register('theWorldTsPunchSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Checks time-skip punch travel budget boundaries.'
@@ -1714,6 +1736,8 @@ tasks.named('check').configure {
     dependsOn tasks.named('standShadowSmokeTest')
     dependsOn tasks.named('ironSpellReturnContractTest')
     dependsOn tasks.named('standAfterimageRuleSmokeTest')
+    dependsOn tasks.named('standWeaponClipsSmokeTest')
+    dependsOn tasks.named('standWeaponDrawingSmokeTest')
     dependsOn tasks.named('suspiciousArrowParticleSmokeTest')
     dependsOn tasks.named('rebuffFadePoseSmokeTest')
     dependsOn tasks.named('sampledClipSmokeTest')
