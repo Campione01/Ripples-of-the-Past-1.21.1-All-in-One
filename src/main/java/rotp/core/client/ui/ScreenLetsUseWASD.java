@@ -100,9 +100,8 @@ public interface ScreenLetsUseWASD {
 	}
 
 	/**
-	 * Whether the skill bar is not drawn while this screen is open. A wheel in the middle of the screen is see-through and
-	 * does not know where the bar is: the bar, long enough to reach under it, would show through its left sectors. A screen
-	 * that keeps off the bar itself, or lies opaque over it, says no.
+	 * Whether the skill bar is not drawn while this screen is open: no wheel shares the screen with it, in either look and at
+	 * any size. It is back as soon as the screen closes. A window that is no wheel says no.
 	 */
 	default boolean hidesSkillBar() {
 		return true;
