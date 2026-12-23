@@ -24,6 +24,7 @@ import rotp.core.client.shader.SurfaceCrowd;
 import rotp.core.client.shader.SurfaceRange;
 import rotp.core.client.shader.core.RenderTargetState;
 import rotp.core.core.JojoMod;
+import com.google.common.base.Suppliers;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferUploader;
@@ -39,6 +40,8 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.FastColor;
+import net.minecraft.util.Mth;
 
 public final class ModRenderTypes extends RenderType {
 	private static final RenderStateShard.ShaderStateShard RENDERTYPE_STAND_TRANSLUCENT_SHADER =
@@ -207,6 +210,8 @@ public final class ModRenderTypes extends RenderType {
 	private static boolean surfaceFastPaths = true;
 	/** The materials of a queued layer, per ordinary type it asks for; those types are themselves kept for good. */
 	private static final Function<RenderType, SurfaceShape> QUEUED_LAYERS = Util.memoize(ModRenderTypes::queuedLayer);
+	private static final Supplier<SurfaceShape> QUEUED_GLINT = Suppliers.memoize(() ->
+			queuedLayer(RenderType.armorEntityGlint(), QueuedLayerMaterial.Blend.GLINT, NO_SHADOW));
 	/** What the layers being drawn lie on; null while a surface is a thing of its own. */
 	@Nullable private static StandSurfaceRenderType layeredPart;
 	private static int layeredPartOrder;
@@ -408,17 +413,42 @@ public final class ModRenderTypes extends RenderType {
 			return new StandSurfaceRenderType(queuedLayer(layer))
 					.use(0.0, layeredPart.ownerId, surfaceGroupKey(), nextSurfaceOrder());
 		}
-		SurfaceShape shape = QUEUED_LAYERS.apply(layer);
+		return queuedOverPart(QUEUED_LAYERS.apply(layer));
+	}
+
+	/**
+	 * The enchantment glint of a layer, for a pass of its own over the piece just drawn. On a part in the Stand queue, where
+	 * the piece is queued too (overLayeredPart), it follows the piece there; everywhere else it is vanilla's armour glint.
+	 * Never both through one VertexMultiConsumer: a queued glint shares its buffer with the piece.
+	 */
+	public static RenderType layerGlint() {
+		return layeredPart != null ? queuedOverPart(QUEUED_GLINT.get()) : RenderType.armorEntityGlint();
+	}
+
+	/**
+	 * The colour to draw {@link #layerGlint} in: the strength the player has set for glints, faded with the part. A glint
+	 * outside the queue takes no colour.
+	 */
+	public static int layerGlintColor(MultiBufferSource buffers) {
+		// The glint's blending squares the colour.
+		int light = Math.round(255.0F * RenderSystem.getShaderGlintAlpha() * Mth.sqrt(AlphaMultiBufferSource.alphaOf(buffers)));
+		return FastColor.ARGB32.color(255, light, light, light);
+	}
+
+	private static RenderType queuedOverPart(SurfaceShape shape) {
 		return surfaceType(shape.surfaceMaterial(), shape.ordinaryMaterial(), shape.fallbackMaterial(), shape.shadowMaterial(),
 				0.0, layeredPart.ownerId, shape.consolidate(), surfaceGroupKey(), nextSurfaceOrder(), false, false, false, null,
 				false);
 	}
 
 	private static SurfaceShape queuedLayer(RenderType layer) {
-		QueuedLayerMaterial.Blend blend = QueuedLayerMaterial.Blend.of(layer);
+		return queuedLayer(layer, QueuedLayerMaterial.Blend.of(layer), layer);
+	}
+
+	private static SurfaceShape queuedLayer(RenderType layer, QueuedLayerMaterial.Blend blend, RenderType shadowMaterial) {
 		RenderType material = new QueuedLayerMaterial(layer, blend, true);
-		return new SurfaceShape(material, material, new QueuedLayerMaterial(layer, blend, false), layer, true, false, false,
-				false, null, false, false);
+		return new SurfaceShape(material, material, new QueuedLayerMaterial(layer, blend, false), shadowMaterial, true, false,
+				false, false, null, false, false);
 	}
 
 	/**
