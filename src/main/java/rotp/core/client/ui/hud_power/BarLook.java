@@ -12,7 +12,7 @@ public final class BarLook {
 	float fill;
 	float reserve;
 	boolean low;
-	float alert;
+	boolean alert;
 	boolean resolve;
 	boolean locked;
 
@@ -38,9 +38,9 @@ public final class BarLook {
 		return this;
 	}
 
-	/** Its metal is red to this share, 0 to 1: the flash after a try without energy ({@link BarMotion#alertStep}). */
-	public BarLook alert(float share) {
-		this.alert = share;
+	/** Its metal is lit in red: the flash after a try without energy ({@link BarMotion#flashLit}). Only Hamon's bar has it. */
+	public BarLook alert(boolean lit) {
+		this.alert = lit;
 		return this;
 	}
 

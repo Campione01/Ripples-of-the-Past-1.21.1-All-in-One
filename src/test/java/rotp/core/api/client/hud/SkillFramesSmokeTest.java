@@ -40,6 +40,9 @@ public final class SkillFramesSmokeTest {
 		}
 		require(SkillSprite.edgeColumns(0) == 0 && SkillSprite.edgeColumns(0.5F) == 8 && SkillSprite.edgeColumns(1) == 16
 				&& SkillSprite.edgeColumns(-1) == 0 && SkillSprite.edgeColumns(7) == 16, "the lower edge's line");
+		require(SkillSprite.TIME_Y + SkillSprite.TIME_LEFT.height == SkillSprite.SLOT_SIZE
+				&& SkillSprite.TIME_Y == SkillSprite.CHOSEN_OFFSET + SkillSprite.CHOSEN.height - 3,
+				"the line of what goes away lies in the slot's two lowest rows, on the gold of the chosen frame, inside its outline");
 		require(SkillSprite.arrowX(30, 5, true) == 23 && SkillSprite.arrowX(30, 5, false) == 134, "an arrow is 2 px off the row");
 		verifyLine();
 	}

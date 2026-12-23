@@ -37,8 +37,10 @@ public class HamonIntroScreen extends PlaceholderScreen {
 	private static final int CONTENT_WIDTH = 202;
 	private static final int CONTENT_HEIGHT = 168;
 	private static final int HAMON_COLOR = 0xFFFF00;
-	/** The new look's bar, centred with its emblem and end piece, and by how much it is higher than the classic one. */
-	private static final int BAR_X = BarSprites.BIG_LEFT + (CONTENT_WIDTH - BarSprites.BIG_LEFT - BarSprites.Shaft.WIDE.length - BarSprites.BIG_PAST_END) / 2;
+	/** The paragraphs' left edge from the content's. */
+	private static final int TEXT_X = 3;
+	/** The new look's bar, its lamp on the paragraphs' left edge, and by how much it is higher than the classic one. */
+	private static final int BAR_X = TEXT_X + BarSprites.BIG_LEFT;
 	private static final int BAR_ROOM = BarSprites.BIG_ROWS - Bars.HORIZONTAL_WIDTH;
 
 	private final Scrolling scrolling = new Scrolling(CONTENT_HEIGHT, 0);
@@ -79,7 +81,12 @@ public class HamonIntroScreen extends PlaceholderScreen {
 		y = drawWrapped(gui, Component.translatable("hamon.intro.breath.text1",
 				Component.translatable("hamon.intro.breath.text1.underlined").withStyle(ChatFormatting.UNDERLINE)),
 				x + 3, y + 12, CONTENT_WIDTH - 6, 0xFFFFFFFF) + 4;
-		renderEnergyBar(gui, x, y, 0.0F, 1.0F);
+		if (UiLook.classic()) {
+			renderEnergyBar(gui, x, y, 0.0F, 1.0F);
+		}
+		else {
+			renderEnergyBar(gui, x, y, 0.7F, 0.95F);
+		}
 		y += 14 + barRoom;
 
 		y = drawWrapped(gui, Component.translatable("hamon.intro.breath.text2",
@@ -155,7 +162,7 @@ public class HamonIntroScreen extends PlaceholderScreen {
 					Bars.BAR_HORIZONTAL_FILL, HAMON_COLOR, 1.0F);
 			return;
 		}
-		AbilityBars.render(gui.pose(), x + BAR_X, y + BarSprites.BIG_RISE, true, energyLook.fill(barFill).reserve(translucentFill));
+		AbilityBars.render(gui.pose(), x + BAR_X, y + BarSprites.BIG_RISE, BarSprites.Shaft.HAMON_PAGE, energyLook.fill(barFill).reserve(translucentFill));
 	}
 
 	private void renderStabilityToggle(GuiGraphics gui, int x, int y) {

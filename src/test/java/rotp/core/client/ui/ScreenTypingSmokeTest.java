@@ -190,6 +190,20 @@ public final class ScreenTypingSmokeTest {
 		key(back, InputConstants.PRESS);
 		tick();
 		require(back.isDown(), "a key pressed after the field let go of the focus goes up");
+
+		KeyMapping other = client.options.keyUp;
+		KeyMapping forward = new KeyMapping("test.walk", GLFW.GLFW_KEY_W, "test");
+		set(Options.class, client.options, "keyUp", forward);
+		press(forward);
+		require(movement().up, "he does not walk with the screen open");
+		screen.setFocused(screen.field);
+		tick();
+		Input typing = movement();
+		require(!typing.up && typing.forwardImpulse == 0 && !forward.isDown(), "he walks on while he types, the key still held");
+		screen.setFocused(null);
+		require(movement().up, "the key still held after the field let go of the focus does nothing");
+		release(forward);
+		set(Options.class, client.options, "keyUp", other);
 		client.screen = null;
 	}
 

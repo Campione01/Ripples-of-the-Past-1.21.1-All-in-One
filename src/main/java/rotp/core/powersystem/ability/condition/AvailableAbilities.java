@@ -239,18 +239,19 @@ public class AvailableAbilities {
 		 * ({@link ConditionCheck#NEGATIVE_OWN_HELD_PRESSED_AGAIN}), or a refusal while its power's held action holds its
 		 * press back (Ability#isHeldBackByHeldAction, power by power), which the press itself still waits out in the input
 		 * buffer; or queued ({@link ConditionCheck#NEGATIVE_QUEUED}) where its Stand's task keeps its press in the input
-		 * buffer as 1.16 queued it (EntityActionAbility#isQueuedBehindStandTask).
+		 * buffer as 1.16 queued it (EntityActionAbility#isQueuedBehindStandTask). A refusal by the cooldown alone
+		 * ({@link ConditionCheck#isCooldownOnly}) says so only while the held action would let the press through.
 		 */
 		public ConditionCheck drawnCondition(@Nullable LivingEntity user) {
 			ConditionCheck check = conditionCheck == ConditionCheck.NEGATIVE_OWN_HELD_PRESSED_AGAIN
 					? ConditionCheck.POSITIVE : conditionCheck;
-			if (!check.isPositive() || user == null) {
+			if (!check.isPositive() && !check.isCooldownOnly() || user == null) {
 				return check;
 			}
 			if (ability.isHeldBackByHeldAction(user)) {
 				return ConditionCheck.NEGATIVE;
 			}
-			return ability instanceof EntityActionAbility entityAbility && entityAbility.isQueuedBehindStandTask(user)
+			return check.isPositive() && ability instanceof EntityActionAbility entityAbility && entityAbility.isQueuedBehindStandTask(user)
 					? ConditionCheck.NEGATIVE_QUEUED : check;
 		}
 	}

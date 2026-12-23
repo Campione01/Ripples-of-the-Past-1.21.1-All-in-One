@@ -34,7 +34,10 @@ import net.minecraft.world.entity.player.Player;
  */
 public class VampirismStatsScreen extends PlaceholderScreen {
     private static final ResourceLocation WINDOW = JojoMod.resLoc("textures/gui/paper_style/empty3.png");
-    private static final int BAR_X = 14;
+    private static final int CLASSIC_BAR_X = 14;
+    /** From the blood number's top to the bar's: in the R775 look 5 px of air between the digits and the bar's rim. */
+    private static final int CLASSIC_NUMBER_RISE = 11;
+    private static final int NUMBER_RISE = 13;
 
     private final BarLook bloodLook = new BarLook(BarSprites.Kind.VAMPIRE);
 
@@ -69,14 +72,15 @@ public class VampirismStatsScreen extends PlaceholderScreen {
                 String.format(Locale.ROOT, "%.1f / %.1f", currentBlood, maxBlood));
         int barY = y + 30;
         boolean classic = UiLook.classic();
-        PaperKit.text(gui, font, bloodText, classic ? windowX + BAR_X : x, barY - 11, PaperKit.INK);
+        PaperKit.text(gui, font, bloodText, classic ? windowX + CLASSIC_BAR_X : x,
+                barY - (classic ? CLASSIC_NUMBER_RISE : NUMBER_RISE), PaperKit.INK);
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         if (classic) {
-            Bars.renderHorizontalBar(gui.pose(), windowX + BAR_X, barY, bloodRatio, Bars.BAR_HORIZONTAL_FILL, VampirismPowerType.COLOR, 1.0F);
+            Bars.renderHorizontalBar(gui.pose(), windowX + CLASSIC_BAR_X, barY, bloodRatio, Bars.BAR_HORIZONTAL_FILL, VampirismPowerType.COLOR, 1.0F);
         }
         else {
-            AbilityBars.render(gui.pose(), windowX + BAR_X + BarSprites.BIG_LEFT, barY, true, bloodLook.fill(bloodRatio));
+            AbilityBars.render(gui.pose(), x + BarSprites.BIG_LEFT, barY, BarSprites.Shaft.VAMPIRE_PAGE, bloodLook.fill(bloodRatio));
         }
 
         int textY = barY + 20;

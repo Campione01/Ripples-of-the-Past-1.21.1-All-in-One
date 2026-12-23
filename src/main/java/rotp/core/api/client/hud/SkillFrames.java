@@ -15,7 +15,8 @@ import net.minecraft.util.FastColor.ARGB32;
  * The skill bar's frames in the R775 look, for an add-on's own row of slots. Client only, on the render thread; positions are
  * whole GUI units of the pose it is drawn in. The row is given by its upper left corner, slot {@code i} of it lies at
  * {@code rowX + i * SLOT_STEP}; the methods for one slot take that slot's corner. Draw the row first, then the icons, then
- * what lies over them, the chosen frame last: it reaches a pixel over its neighbours. {@code alpha} is 0 to 1.
+ * what lies over them, then the chosen frame, which reaches a pixel over its neighbours, and {@link #timeLeft} last, in that
+ * frame's lower edge. {@code alpha} is 0 to 1.
  */
 public final class SkillFrames {
 	public static final int SLOT_STEP = SkillSprite.SLOT_STEP;
@@ -47,7 +48,7 @@ public final class SkillFrames {
 
 	/** The champagne gold frame round the chosen slot. */
 	public static void chosen(GuiGraphics guiGraphics, int slotX, int slotY, float alpha) {
-		SkillBarArt.chosen(guiGraphics.pose(), slotX, slotY, ARGB.white(alpha));
+		SkillBarArt.chosen(guiGraphics.pose(), slotX, slotY, false, ARGB.white(alpha));
 	}
 
 	/** The arrow beside a row that goes on past its left or its right end. */
@@ -61,7 +62,8 @@ public final class SkillFrames {
 	}
 
 	/**
-	 * What is left of a time, as a line in the slot's lower edge that shrinks to the left; the last three tenths are red.
+	 * What is left of a time, as a line of two pixels in the slot's lower edge that shrinks to the left; the last three tenths
+	 * are red. Draw it after {@link #chosen}.
 	 *
 	 * @param share the share of the time still to run, 1 for all of it
 	 */

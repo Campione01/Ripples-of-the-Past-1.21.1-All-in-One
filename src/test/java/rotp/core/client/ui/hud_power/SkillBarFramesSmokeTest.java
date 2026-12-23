@@ -7,6 +7,8 @@ import java.nio.file.Path;
 import java.util.List;
 
 import rotp.core.api.client.hud.SkillFramesSmokeTest;
+import rotp.core.api.skillbar.SkillBarExtraRow;
+import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.client.ui.utils.CoolingIcon;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.AbilityId;
@@ -14,12 +16,12 @@ import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.condition.AvailableAbilities.AbilityConditionCheck;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
 
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 
 /**
  * The HUD's skill bar in its two looks (owner 12-15). The R775 look, the default (12-22): the official row with its inside
- * untouched, a rim by what a slot does, the icon alone showing its cooldown with the slot's lower edge, the gold frame of the
- * chosen slot, the arrows of the compact bar, no instruction line. The classic look: the official port's hotbar pieces
+ * untouched, a rim by what a slot does, the icon alone showing its cooldown, the gold frame of the chosen slot, sunk with its key, the arrows of the compact bar, no instruction line. The classic look: the official port's hotbar pieces
  * (ClassicHotbarSmokeTest), the gold recalled fill and the switch hint. Checks the rules, the layout of each look and that
  * the bar draws each look. Run by WheelFramesSmokeTest.
  */
@@ -51,10 +53,10 @@ public final class SkillBarFramesSmokeTest {
 		require(SkillBarFrames.rim(true, true, true, true, true, false, true) == SkillSprite.LOCKED, "a locked slot shows the lock first");
 		require(SkillBarFrames.rim(false, true, true, true, true, false, false) == SkillSprite.HELD
 				&& SkillBarFrames.rim(false, true, true, true, true, false, true) == SkillSprite.HELD_LIT,
-				"a held-ready slot shows its green rim, its corners lit every other beat");
+				"a held-ready slot shows its green rim, the whole of it lit every other beat");
 		require(SkillBarFrames.rim(false, false, true, true, true, false, true) == SkillSprite.PRESSED, "a pressed slot is sunk");
 		require(SkillBarFrames.rim(false, false, false, true, true, false, true) == SkillSprite.RECALLED,
-				"a skill going on with the Stand recalled shows its amber rim");
+				"a skill going on with the Stand recalled shows its jade rim");
 		require(SkillBarFrames.rim(false, false, false, false, true, false, false) == SkillSprite.ACTIVE,
 				"what an add-on's policy marks shows the cyan rim with its lamp");
 		require(SkillBarFrames.rim(false, false, false, false, false, false, false) == SkillSprite.UNUSABLE,
@@ -70,10 +72,10 @@ public final class SkillBarFramesSmokeTest {
 				&& SkillBarFrames.overChosen(SkillSprite.RECALLED) == SkillSprite.LAMP_RECALLED,
 				"what the chosen slot does stays to be seen on its gold frame");
 		require(SkillBarFrames.overChosen(SkillSprite.PRESSED) == null && SkillBarFrames.overChosen(SkillSprite.UNUSABLE) == null
-				&& SkillBarFrames.overChosen(null) == null, "a press and what cannot be used show on the icon alone");
+				&& SkillBarFrames.overChosen(null) == null, "a press sinks the gold frame itself, what cannot be used shows on the icon alone");
 	}
 
-	/** While the bar selects the chosen frame's gold steps down and up; the held rim's corners: two beats of 6 ticks. */
+	/** While the bar selects the chosen frame's gold steps down and up; the held rim: two beats of 6 ticks. */
 	private static void verifyPulses() {
 		float[] ticks = { 0F, 4.9F, 5F, 9.9F, 10F, 14.9F, 15F, 19.9F, 20F, 25.1F, -0.1F };
 		int[] light = { 0xFF, 0xFF, 0xE0, 0xE0, 0xC4, 0xC4, 0xE0, 0xE0, 0xFF, 0xE0, 0xE0 };
@@ -101,6 +103,11 @@ public final class SkillBarFramesSmokeTest {
 		require(PowerHudControlsElement.slotUsable(slot), "a usable slot");
 		slot.ability = check(ability, ConditionCheck.NEGATIVE);
 		require(!PowerHudControlsElement.slotUsable(slot), "a refused slot is not usable");
+		slot.ability = check(ability, ConditionCheck.NEGATIVE.asCooldownOnly());
+		require(PowerHudControlsElement.slotUsable(slot), "a slot that only cools is drawn usable: its icon's grey rows tell the cooldown");
+		require(PowerHudControlsElement.abilityColor(BlitFloat.NO_TINT, slot.ability, false) == BlitFloat.NO_TINT
+				&& PowerHudControlsElement.abilityColor(BlitFloat.NO_TINT, slot.ability, true) == PowerHudControlsElement.unusableIconTint(true),
+				"what is ready again of its icon has its full colour; the classic look dims it whole");
 		slot.ability = check(ability, ConditionCheck.NEGATIVE_QUEUED);
 		require(PowerHudControlsElement.slotUsable(slot), "a queued press is drawn usable");
 		slot.ability = check(ability, ConditionCheck.NEGATIVE_OWN_HELD_PRESSED_AGAIN);
@@ -108,6 +115,11 @@ public final class SkillBarFramesSmokeTest {
 		slot.ability = check(ability, ConditionCheck.POSITIVE);
 		slot.givenToItem = true;
 		require(!PowerHudControlsElement.slotUsable(slot), "a slot whose press goes to a held item is drawn unusable");
+		ResourceLocation icon = ResourceLocation.fromNamespaceAndPath("rotp_test", "icon");
+		require(SkillBarFrames.extraSlotUsable(new SkillBarExtraRow.Slot(icon, Component.literal("cooling"), 0.5F, false, () -> {}))
+				&& SkillBarFrames.extraSlotUsable(new SkillBarExtraRow.Slot(icon, Component.literal("ready"), 0, true, () -> {}))
+				&& !SkillBarFrames.extraSlotUsable(new SkillBarExtraRow.Slot(icon, Component.literal("refused"), 0, false, () -> {})),
+				"an add-on's slot that cools is drawn usable, one it refuses is not");
 	}
 
 	/** The compact bar's arrows: 2 px off the row on both sides, inside the room they take, level with the slots. */
@@ -139,7 +151,7 @@ public final class SkillBarFramesSmokeTest {
 		line.markerWidth = CompactStandHotbarWindow.markerWidth(false);
 		require(line.slotsX() == 19, "the R775 bar's slots start after its arrow sprite");
 		require(!line.hasTextLine(), "a bar with no switch key keeps no line under it");
-		line.switchHint = net.minecraft.network.chat.Component.literal("hint");
+		line.switchHint = Component.literal("hint");
 		require(line.hasTextLine(), "the classic bar keeps the line of its switch hint");
 		line.isSelectingAbility = true;
 		line.textOverSlots = true;
@@ -195,12 +207,14 @@ public final class SkillBarFramesSmokeTest {
 		require(hud.contains("hotbarUI.markerWidth=CompactStandHotbarWindow.markerWidth(UiLook.classic());")
 				&& hud.contains("+(hotbarUI.hiddenAfter?hotbarUI.markerWidth:4);")
 				&& hud.contains("if(hotbar.hasTextLine()){y+=font.lineHeight+2;}") && hud.contains("(line.hasTextLine()?lineHeight+2:0)")
-				&& count(hud, "textOverSlots=!UiLook.classic();") == 2 && count(hud, "?LINE_GAP:0;") == 1
-				&& hud.contains("newScreenRectangle(getX(),getY()+row.y-LINE_GAP,rowWidth,LINE_GAP+SLOT_HEIGHT+2)")
+				&& count(hud, "textOverSlots=!UiLook.classic();") == 2 && count(hud, "?NUMBERS_RISE:0;") == 1
+				&& hud.contains("newScreenRectangle(getX(),getY()+row.y-NUMBERS_RISE,rowWidth,NUMBERS_RISE+SLOT_HEIGHT+2)")
+				&& hud.contains("y+=lineGap(UiLook.classic());hotbar.y=y;") && hud.contains("inty=controlsHeight+lineGap(UiLook.classic());row.y=y;")
+				&& PowerHudControlsElement.lineGap(true) == 8 && PowerHudControlsElement.lineGap(false) == 10
 				&& hud.contains("controlsHeight=y+SLOT_HEIGHT+2+(row.textOverSlots?0:font.lineHeight+2);"),
 				"the bar is laid out by its look");
-		require(hud.contains("y+=hotbar.textOverSlots?-LINE_GAP:SLOT_HEIGHT+4;if(hotbar.isSelectingAbility){")
-				&& hud.contains("row.textOverSlots?y-LINE_GAP:underY,textColor);"),
+		require(hud.contains("y+=hotbar.textOverSlots?-NUMBERS_RISE:SLOT_HEIGHT+4;if(hotbar.isSelectingAbility){")
+				&& hud.contains("row.textOverSlots?y-NUMBERS_RISE:underY,textColor);"),
 				"the number keys stand in the gap over the slots, or on the line under them, by the look");
 		String controls = body(hud, "publicvoidrenderControls(");
 		require(controls.contains("booleansteel=!UiLook.classic();")
@@ -214,18 +228,22 @@ public final class SkillBarFramesSmokeTest {
 		String hotbarRow = body(hud, "privatestaticvoidrenderSteelHotbarRow(");
 		String extraRow = body(hud, "privatestaticvoidrenderSteelExtraRow(");
 		require(inOrder(bindRow, "SkillBarArt.row(", "renderSteelRim(", "renderSteelIcon(", "renderOpenerEdge(", "renderTemporalHoldBorder(")
-				&& inOrder(hotbarRow, "SkillBarArt.row(", "renderSteelRim(", "renderSteelIcon(", "SkillBarArt.padlock(", "renderChosen(",
-						"renderOpenerEdge(", "renderTemporalHoldBorder(")
+				&& inOrder(hotbarRow, "SkillBarArt.row(", "renderSteelRim(", "renderSteelIcon(", "renderChosen(",
+						"renderOpenerEdge(", "renderTemporalHoldBorder(", "SkillBarArt.padlock(")
 				&& inOrder(extraRow, "SkillBarArt.row(", "SkillSprite.UNUSABLE", "CoolingIcon.draw(", "renderChosen("),
-				"the row, the rims, the icons, the chosen frame over every neighbour, and over it what the lower edge says");
+				"the row, the rims, the icons, the chosen frame over every neighbour, over it what the lower edge says and the padlock");
+		require(body(hud, "privatestaticvoidrenderChosen(").contains("SkillBarArt.chosen(guiGraphics.pose(),x,y,rim==SkillSprite.PRESSED,"),
+				"the chosen slot's gold frame is sunk while its key is down");
+		String icon = body(hud, "privatestaticvoidrenderSteelIcon(");
+		require(inOrder(icon, "CoolingIcon.draw(", "if(showsReturnArrow(abilityUi.temporal)){SkillBarArt.returnOutline(guiGraphics.pose(),iconX,iconY,tint);}"),
+				"a ready Temporary Cancel's white arrow has its ink");
 		require(bindRow.contains("(ability,false,selectionTint(ability,AbilitySelectionSurface.DIRECT_BIND_ACTIVE,alpha).isPresent(),mc)")
 				&& hotbarRow.contains("steelRim(ability,isLocked(slot),chosen&&hotbarSelectionTint(ability,alpha).isPresent(),mc)"),
 				"what an add-on's policy marks is on: a key's slot, a bar's chosen one");
 		require(!bindRow.contains(".fill(") && !hotbarRow.contains(".fill(") && !extraRow.contains(".fill(")
-				&& body(hud, "privatestaticvoidrenderSteelIcon(").contains("CoolingIcon.draw(guiGraphics,iconX,iconY,cooldownRatio(ability,power,partialTick),")
-				&& !body(hud, "privatestaticvoidrenderSteelIcon(").contains("fill("),
+				&& icon.contains("CoolingIcon.draw(guiGraphics,iconX,iconY,cooldownRatio(ability,power,partialTick),") && !icon.contains("fill("),
 				"nothing is laid over a slot's inside: the icon itself shows its cooldown");
-		require(!extraRow.contains("cooldownEdge") && !body(hud, "privatestaticvoidrenderOpenerEdge(").contains("cooldownRatio"),
+		require(!extraRow.contains("openerEdge") && !body(hud, "privatestaticvoidrenderOpenerEdge(").contains("cooldownRatio"),
 				"no line says once more what a cooling icon shows");
 		require(body(hud, "publicvoidrenderPreview(").contains(
 				"SkillBarArt.row(guiGraphics.pose(),x+17,y,4,SkillFrames.Material.STONE,BlitFloat.NO_TINT);"), "the layout screen's preview row");
@@ -233,10 +251,13 @@ public final class SkillBarFramesSmokeTest {
 		require(!body(hud, "privatestaticbooleanslotHeldReadyToFire(").contains("fill("),
 				"a held-ready slot comes from the green sheet in the classic look, the R775 one turns its rim green");
 		require(hud.contains("publicstaticvoidrenderCooldownFill(GuiGraphicsguiGraphics,floatx,floaty,floatratio){if(!UiLook.classic()){"
-						+ "if(ratio>0){SkillBarArt.cooldownEdge(guiGraphics.pose(),x,y,ratio,BlitFloat.NO_TINT);}return;}"
+						+ "introws=CoolingIcon.rows(ratio);if(rows>0){ClassicHotbar.fillRect(guiGraphics,x+SkillSprite.ICON_OFFSET,"
+						+ "y+SkillSprite.ICON_OFFSET,SkillSprite.ICON_SIZE,rows,WAITING_ROWS_VEIL);}return;}"
 						+ "renderClassicCooldownFill(guiGraphics,x,y,ratio);}")
+				&& body(hud, "publicstaticvoidrenderCoolingIcon(").contains("if(!UiLook.classic()){CoolingIcon.draw(guiGraphics,iconX,iconY,ratio,icon);return;}icon.run();"
+						+ "renderClassicCooldownFill(guiGraphics,iconX-SkillSprite.ICON_OFFSET,iconY-SkillSprite.ICON_OFFSET,ratio);")
 				&& body(hud, "publicstaticvoidrenderClassicCooldownFill(").contains("ClassicHotbar.drawCooldown(guiGraphics,x,y,ratio);"),
-				"a cooldown an icon draws of its own: the lower edge in the R775 look, the official white fill in the classic one");
+				"a cooldown an icon draws of its own: the rows that wait dark in the R775 look, the official white fill in the classic one");
 		String markers = body(hud, "privatestaticvoidrenderOverflowMarkers(");
 		require(markers.contains("if(!UiLook.classic()){") && count(markers, "SkillBarArt.arrow(guiGraphics.pose(),slotsX,y,") == 2
 				&& markers.contains("fillMarker(guiGraphics,slotsX-CompactStandHotbarWindow.MARKER_WIDTH,markerY,true,colour);"),
