@@ -43,6 +43,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.common.IOUtilities;
 
 /**
@@ -54,9 +55,9 @@ import net.neoforged.neoforge.common.IOUtilities;
  * ({@link AreaCompletion}). One the add-on forgets before that is kept as {@code <id>.gone} until then. One a start could
  * not finish is {@code <id>.late.done} or {@code <id>.late.gone} from there on. A file that should be gone and cannot be
  * deleted has an empty {@code <id>.void} beside it: nothing comes of it any more. An empty {@code <id>.kept} beside a file
- * says {@link #keepBlocks}. Nothing in a file ever changes, but a write that is made once more after a rewind of others
- * gets a new one ({@link #prepareAgain}); that a write was undone is known by the file of its undo. Server thread
- * only.</p>
+ * says {@link #keepBlocks}. Nothing in a file ever changes, but a write that is made once more after a rewind of others,
+ * or of which others have taken a part back, gets a new one ({@link #prepareAgain}, {@link #takenBack}); that a write was
+ * undone is known by the file of its undo. Server thread only.</p>
  */
 final class AreaRecords {
 	private static final Logger LOGGER = LogUtils.getLogger();
@@ -93,6 +94,16 @@ final class AreaRecords {
 		private Stored(AreaHeader header, Path file) {
 			this.header = header;
 			this.file = file;
+		}
+
+		/** The same write with another record in its file. */
+		private Stored with(AreaHeader header) {
+			Stored same = new Stored(header, file);
+			same.inWorld = inWorld;
+			same.applySerial = applySerial;
+			same.memory = memory;
+			same.keepsBlocks = keepsBlocks;
+			return same;
 		}
 
 		private boolean is(String suffix) {
@@ -274,10 +285,7 @@ final class AreaRecords {
 		AreaHeader old = known.header;
 		AreaHeader header = new AreaHeader(old.entry(), nextNumber(area, chunks), old.undoes(), old.whole(), chunks, Set.of(),
 				AreaHeader.currentDataVersion());
-		Stored again = new Stored(header, known.file);
-		again.memory = known.memory;
-		again.keepsBlocks = known.keepsBlocks;
-		return new Prepared(again, record, AtomicRollbackJournal.entry("area.record_again", () -> {
+		return new Prepared(known.with(header), record, AtomicRollbackJournal.entry("area.record_again", () -> {
 			try {
 				AreaFile.write(known.file, header, record.save());
 			}
@@ -476,6 +484,44 @@ final class AreaRecords {
 	boolean keepsBlocks(UUID id) {
 		Stored stored = byId.get(id);
 		return stored != null && stored.keepsBlocks;
+	}
+
+	/**
+	 * Others have taken back what the write had changed in a region. From here on it is the write of what lies outside, and
+	 * one that lay in there as a whole is over. An undo that did not know this would take away what has just come back.
+	 */
+	void takenBack(Stored known, ServerLevel level, AABB region) {
+		AreaHeader old = known.header;
+		boolean isWhole = old.chunks().stream().allMatch(chunk -> covers(region, level, chunk));
+		if (!isWhole && old.undoes() != null) {
+			// what this one had undone cannot stand again in a part
+			return;
+		}
+		AreaDelta written = isWhole ? null : body(known);
+		AreaDelta rest = written != null ? written.outside(region) : null;
+		if (rest == null || rest.isEmpty()) {
+			drop(known);
+			return;
+		}
+		AreaHeader header = new AreaHeader(old.entry(), old.number(), old.undoes(), old.whole(), List.copyOf(rest.chunks()),
+				old.beings(), old.dataVersion());
+		try {
+			AreaFile.write(known.file, header, rest.save());
+		}
+		catch (IOException exception) {
+			LOGGER.error("What others have left of area write {} cannot be written down, so it can no longer be undone",
+					header.id(), exception);
+			drop(known);
+			return;
+		}
+		list(known.with(header));
+		bodies.put(header.id(), rest);
+	}
+
+	private static boolean covers(AABB region, ServerLevel level, ChunkPos chunk) {
+		return region.minX <= chunk.getMinBlockX() && region.maxX >= chunk.getMaxBlockX() + 1
+				&& region.minZ <= chunk.getMinBlockZ() && region.maxZ >= chunk.getMaxBlockZ() + 1
+				&& region.minY <= level.getMinBuildHeight() && region.maxY >= level.getMaxBuildHeight();
 	}
 
 	/** The write is made again, and its record says itself what its undo leads to. */

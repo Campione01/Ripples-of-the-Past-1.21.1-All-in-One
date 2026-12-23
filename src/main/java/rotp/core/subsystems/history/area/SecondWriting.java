@@ -36,8 +36,6 @@ import rotp.core.subsystems.history.pending.PendingStore;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.ListTag;
-import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -443,8 +441,7 @@ final class SecondWriting {
 			accounts.book(more, Things.Holder.PLAYER, (thing, count) -> accounts.give(player.uuid(), thing, count));
 		}
 		for (AreaChange.PlayerChange player : offline) {
-			ListTag at = player.after().data().decode().getList("Pos", Tag.TAG_DOUBLE);
-			Vec3 spot = new Vec3(at.getDouble(0), at.getDouble(1), at.getDouble(2));
+			Vec3 spot = AreaCopies.position(player.after());
 			accounts.book(moreWith(accounts, player), Things.Holder.PLAYER,
 					(thing, count) -> leaveIf(accounts.layDown(player.uuid().toString(), spot, thing, count),
 							() -> without.leave(player.uuid())));

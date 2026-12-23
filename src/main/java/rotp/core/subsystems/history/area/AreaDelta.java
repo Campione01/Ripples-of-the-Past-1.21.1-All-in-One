@@ -1,11 +1,14 @@
 package rotp.core.subsystems.history.area;
 
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
@@ -24,6 +27,7 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 
 /**
  * Everything one write changes, as it is before and as it is after. The writer works from it, and its saved form is the
@@ -81,6 +85,39 @@ record AreaDelta(List<ChunkDelta> cells, Long2ObjectMap<CompoundTag> dataBefore,
 			chunks.add(new ChunkPos(image.chunk()));
 		}
 		return chunks;
+	}
+
+	/** What of it lies outside a region. Whoever stood in there before the write or after it is in it no more. */
+	AreaDelta outside(AABB region) {
+		Predicate<BlockPos> stays = pos -> !region.contains(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
+		Set<UUID> inside = new HashSet<>();
+		for (Map<UUID, EntityImage> beings : List.of(beingsBefore, beingsAfter)) {
+			beings.forEach((uuid, image) -> {
+				if (region.contains(AreaCopies.position(image))) {
+					inside.add(uuid);
+				}
+			});
+		}
+		return new AreaDelta(cells.stream().map(part -> part.only(stays)).filter(part -> part.size() > 0).toList(),
+				only(dataBefore, stays), only(dataAfter, stays), ticksBefore.only(stays), ticksAfter.only(stays),
+				without(beingsBefore, inside), without(beingsAfter, inside),
+				new NotUndone(only(notUndone.cells(), stays), without(notUndone.beings(), inside)));
+	}
+
+	private static <V> Long2ObjectMap<V> only(Long2ObjectMap<V> byPos, Predicate<BlockPos> wanted) {
+		Long2ObjectMap<V> some = new Long2ObjectLinkedOpenHashMap<>();
+		for (Long2ObjectMap.Entry<V> entry : byPos.long2ObjectEntrySet()) {
+			if (wanted.test(BlockPos.of(entry.getLongKey()))) {
+				some.put(entry.getLongKey(), entry.getValue());
+			}
+		}
+		return some;
+	}
+
+	private static <V> Map<UUID, V> without(Map<UUID, V> beings, Set<UUID> these) {
+		Map<UUID, V> others = new LinkedHashMap<>(beings);
+		others.keySet().removeAll(these);
+		return others;
 	}
 
 	CompoundTag save() {

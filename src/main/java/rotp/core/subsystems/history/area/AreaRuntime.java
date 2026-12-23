@@ -250,7 +250,7 @@ public final class AreaRuntime {
 
 	/** Somebody has taken a place or single beings back, by an ability with a history of its own or with ours. */
 	public void rewoundElsewhere(RewindAppliedEvent event) {
-		held.rewoundElsewhere(event);
+		held.rewoundElsewhere(event, ownWork);
 	}
 
 	public static void hold(ResourceLocation source, AreaHold rule) {

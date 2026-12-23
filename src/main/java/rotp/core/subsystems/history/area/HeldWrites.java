@@ -183,11 +183,29 @@ final class HeldWrites {
 		return reaches.computeIfAbsent(write.header.id(), id -> new Reach(write));
 	}
 
-	/** Somebody has taken a place back, and what is held there has stayed as it was: see {@link AreaRecords#keepBlocks}. */
-	void rewoundElsewhere(RewindAppliedEvent event) {
-		for (Reach held : of(event.getLevel(), event.getRewindPoint(), event.asRewinder())) {
-			if (held.write.header.entry().shape().bounds().intersects(event.getRegion())) {
-				records.keepBlocks(held.write);
+	/**
+	 * Somebody has taken a place back. A write that stands against them has stayed as it was: see
+	 * {@link AreaRecords#keepBlocks}. One that does not is over as far as they have reached: see
+	 * {@link AreaRecords#takenBack}.
+	 *
+	 * @param isWrite whether they did it with an area write: that can be undone, and then the older one is there again
+	 */
+	void rewoundElsewhere(RewindAppliedEvent event, boolean isWrite) {
+		ServerLevel level = event.getLevel();
+		List<Reach> held = of(level, event.getRewindPoint(), event.asRewinder());
+		List<AreaRecords.Stored> since = records.since(level.dimension(), event.getRewindPoint());
+		for (AreaRecords.Stored write : since) {
+			AreaEntry entry = write.header.entry();
+			if (!entry.shape().bounds().intersects(event.getRegion())) {
+				continue;
+			}
+			// one of an earlier run of the server is older than any moment somebody can go back to
+			boolean isOfThisRun = write.applySerial() > 0;
+			if (held.stream().anyMatch(reach -> reach.write == write)) {
+				records.keepBlocks(write);
+			}
+			else if (!isWrite && isOfThisRun && hasRule(entry) && !AreaRecords.isUndoneAmong(since, write)) {
+				records.takenBack(write, level, event.getRegion());
 			}
 		}
 	}

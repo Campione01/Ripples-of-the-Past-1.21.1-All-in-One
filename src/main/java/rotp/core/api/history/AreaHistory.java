@@ -156,7 +156,8 @@ public final class AreaHistory {
 	 * rewind has made it. Where a chunk it needs is not loaded, it follows as soon as that is there.</p>
 	 *
 	 * <p>Every other rewind that asks {@link rotp.core.api.time.TimeImmunities} leaves what a held write has changed as it
-	 * is now.</p>
+	 * is now. A write that the rule does not hold against it is over as far as its region reaches: only what lies outside
+	 * can still be undone.</p>
 	 *
 	 * @param source the ability, as its labels name it; one rule for each
 	 */

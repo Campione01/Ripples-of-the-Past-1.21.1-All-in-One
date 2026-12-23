@@ -47,6 +47,7 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -61,10 +62,11 @@ public final class AreaHoldGameTests {
 	private static final ResourceLocation SOURCE = JojoMod.resLoc("gametest_area_hold_writes");
 	/** Against whoever rewinds under this name the writes do not stand. */
 	private static final String STRONGER = "area_hold_stronger";
+	private static final ResourceLocation STRONGER_SOURCE = JojoMod.resLoc("gametest_" + STRONGER);
 	private static final ResourceLocation SOMEBODY = JojoMod.resLoc("gametest_area_hold_somebody");
 
 	static {
-		AreaHistory.hold(SOURCE, (write, rewinder) -> !rewinder.source().equals(JojoMod.resLoc("gametest_" + STRONGER)));
+		AreaHistory.hold(SOURCE, (write, rewinder) -> !rewinder.source().equals(STRONGER_SOURCE));
 	}
 
 	private AreaHoldGameTests() {}
@@ -103,7 +105,8 @@ public final class AreaHoldGameTests {
 	// A noted place is written back and then broken up. The world goes back to a moment before the write: the place is as
 	// the write had made it, and undoing it leads to that moment. If the write and its undo are both undone, neither comes
 	// again. Whom the rule lets through takes a write back like everything else. Somebody with an engine of their own hears of
-	// every block and creature that it is held, and no undo breaks up afterwards what they have left there.
+	// every block and creature that it is held, and no undo breaks up afterwards what they have left there. Whom the rule lets
+	// through with such an engine ends the write as far as they reach: no undo touches what they have taken back.
 	@GameTest(template = "empty", timeoutTicks = 2 * WAIT_TICKS, batch = BATCH + "note")
 	public static void aWriteStandsWhenTheWorldGoesBack(GameTestHelper helper) {
 		WorldHistoryScene scene = scene(helper);
@@ -199,14 +202,38 @@ public final class AreaHoldGameTests {
 							&& level.getBlockState(later).is(Blocks.DIAMOND_BLOCK),
 							"the undo only gives back what the write took: " + level.getBlockState(pillar) + ", "
 									+ level.getBlockState(later));
-					helper.succeed();
+					giveWayToAnotherEngine();
+				});
+			}));
+		}
+
+		/** At their moment the pillar stood there, as the write has made it again: they have nothing to do, but it is theirs. */
+		private void giveWayToAnotherEngine() {
+			long point = level.getGameTime();
+			AABB area = Picture.area(scene);
+			set(scene, pillar, Blocks.GOLD_BLOCK.defaultBlockState());
+			AreaLabel partly = label();
+			helper.runAfterDelay(1, () -> atSafePoint(scene,
+					() -> write(scene, AreaHistory.planNote(scene.server, note, AreaRules.NONE), partly), () -> {
+				RewindAppliedEvent.post(null, level, point, area.setMaxX(later.getX()), STRONGER_SOURCE);
+				atSafePoint(scene, () -> write(scene, AreaHistory.planUndo(scene.server, partly.id(), AreaRules.NONE), label()), () -> {
+					helper.assertTrue(level.getBlockState(pillar).is(Blocks.POLISHED_ANDESITE)
+							&& level.getBlockState(later).is(Blocks.DIAMOND_BLOCK),
+							"the undo turns back only what they have not taken back: " + level.getBlockState(pillar) + ", "
+									+ level.getBlockState(later));
+					atSafePoint(scene, () -> write(scene, AreaHistory.planNote(scene.server, note, AreaRules.NONE), label()), () -> {
+						RewindAppliedEvent.post(null, level, point, area, STRONGER_SOURCE);
+						helper.assertTrue(ours(scene.server).isEmpty(),
+								"a write they have taken back as a whole is over: " + ours(scene.server));
+						helper.succeed();
+					});
 				});
 			}));
 		}
 
 		private void whoAsksHears(long point) {
 			Rewinder somebody = new Rewinder(SOMEBODY, null);
-			Rewinder stronger = new Rewinder(JojoMod.resLoc("gametest_" + STRONGER), null);
+			Rewinder stronger = new Rewinder(STRONGER_SOURCE, null);
 			for (BlockPos pos : List.of(pillar, later)) {
 				helper.assertTrue(TimeImmunities.exemptFromRewind(level, pos, point, somebody), pos + " is held");
 				helper.assertFalse(TimeImmunities.exemptFromRewind(level, pos, point, stronger)

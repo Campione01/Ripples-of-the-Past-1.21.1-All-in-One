@@ -380,10 +380,14 @@ final class AreaCopies {
 			return rider;
 		}
 		Entity vehicle = level.getEntity(rider.vehicle());
-		ListTag pos = rider.data().decode().getList("Pos", Tag.TAG_DOUBLE);
-		boolean isThere = vehicle != null && vehicle.isAlive()
-				&& vehicle.position().distanceToSqr(new Vec3(pos.getDouble(0), pos.getDouble(1), pos.getDouble(2))) < 4.0;
+		boolean isThere = vehicle != null && vehicle.isAlive() && vehicle.position().distanceToSqr(position(rider)) < 4.0;
 		return isThere ? rider : new EntityImage(rider.data(), rider.dimension(), null, rider.chunk());
+	}
+
+	/** Where somebody stood when they were copied. */
+	static Vec3 position(EntityImage copy) {
+		ListTag pos = copy.data().decode().getList("Pos", Tag.TAG_DOUBLE);
+		return new Vec3(pos.getDouble(0), pos.getDouble(1), pos.getDouble(2));
 	}
 
 	/** The copy after something was taken out of its data; the same one if nothing was. */
