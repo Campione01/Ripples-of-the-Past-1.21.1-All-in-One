@@ -59,6 +59,7 @@ public final class WheelFramesSmokeTest {
 			verifySectorsAtRest();
 			verifySectorStates();
 			verifyTimeLeft();
+			verifyPartsPaintedAnew();
 			verifyFrameAtlas();
 			verifyVeil();
 			verifyArcTitle();
@@ -309,6 +310,43 @@ public final class WheelFramesSmokeTest {
 				"and that little is left, inside of its gold, which is out of the light down there");
 		require(WheelRingArt.timeSteps(SelectionWheelRing.Entry.NO_TIME_LIMIT) == WheelRingArt.NO_TIME_LIMIT
 				&& WheelRingArt.timeSteps(0.001F) == 1 && WheelRingArt.timeSteps(2) == WheelRingArt.TIME_STEPS, "whole steps, the last one kept");
+	}
+
+	/** From any state of a wheel to any other: painting the sectors that look different anew gives the picture of the whole. */
+	private static void verifyPartsPaintedAnew() {
+		int none = WheelRingArt.NO_TINT;
+		int[] hit = NO_TIMES.clone();
+		hit[5] = WheelRingArt.timeSteps(0.5F);
+		int[] later = NO_TIMES.clone();
+		later[5] = WheelRingArt.timeSteps(0.2F);
+		WheelRingArt.Ring[] rings = {
+				new WheelRingArt.Ring(10, 2, 11, -1, false, -1, 0, 0, 0, none),
+				new WheelRingArt.Ring(10, 2, 11, 3, false, 2, 0b100, 1L << 14, 0, none),
+				new WheelRingArt.Ring(10, 2, 11, 3, false, 2, 0b100, 1L << 14, 2, none),
+				new WheelRingArt.Ring(10, 2, 11, 3, false, 3, 0b100, 1L << 14, 2, 0xFF00FF00),
+				new WheelRingArt.Ring(10, 2, 11, 14, true, 2, 0b100, 1L << 14, 0, none),
+				new WheelRingArt.Ring(10, 2, 11, 14, false, 2, 0b1000, 1L << 4, 0, none),
+				new WheelRingArt.Ring(10, 2, 11, 17, false, 2, 0b100, 1L << 14, 1, none)};
+		for (float scale : new float[] {1.0F, WheelRingStyle.SMALL_SCALE_TWO_RINGS}) {
+			for (WheelRingArt.Ring was : rings) {
+				for (WheelRingArt.Ring now : rings) {
+					for (int[] time : new int[][] {NO_TIMES, hit, later}) {
+						int[] art = WheelRingArt.paint(was, hit, scale);
+						for (int i = 0; i < 23; i++) {
+							if (!WheelRingArt.looksAlike(was, hit, now, time, i)) {
+								WheelRingArt.paintSector(art, now, time, scale, i);
+							}
+						}
+						require(Arrays.equals(art, WheelRingArt.paint(now, time, scale)), "at " + scale + " from " + was + " to " + now);
+					}
+				}
+			}
+		}
+		int different = 0;
+		for (int i = 0; i < 23; i++) {
+			different += WheelRingArt.looksAlike(rings[2], hit, rings[6], hit, i) ? 0 : 1;
+		}
+		require(different == 2, "the pointer on another sector: that one and the one before are painted, no other: " + different);
 	}
 
 	/** The 8-connected pieces of what has these colours. */

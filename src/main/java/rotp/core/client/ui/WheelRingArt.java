@@ -62,6 +62,10 @@ public final class WheelRingArt {
 			return abilities + arcSlots + places;
 		}
 
+		boolean sameShape(Ring other) {
+			return abilities == other.abilities && arcSlots == other.arcSlots && places == other.places;
+		}
+
 		boolean outer() {
 			return arcSlots + places > 0;
 		}
@@ -102,44 +106,93 @@ public final class WheelRingArt {
 	/** The picture in ARGB, {@link #side} squared, rows first; {@code timeSteps}: {@link #timeSteps} of each place. */
 	public static int[] paint(Ring ring, int[] timeSteps, float scale) {
 		int side = side(ring, scale);
-		int half = side / 2;
 		int[] art = new int[side * side];
-		WheelRingRules.Sector[] sectors = new WheelRingRules.Sector[ring.sectors()];
-		for (int i = 0; i < sectors.length; i++) {
-			sectors[i] = sector(ring, i);
-		}
-		for (int y = -half; y < half; y++) {
-			double dy = y + 0.5;
-			for (int x = -half; x < half; x++) {
-				double dx = x + 0.5;
-				double r = Math.sqrt(dx * dx + dy * dy);
-				boolean outer = ring.outer() && r >= WheelRingStyle.OUTER_FROM * scale;
-				double from = (outer ? WheelRingStyle.OUTER_FROM : WheelRingStyle.INNER_FROM) * scale;
-				double to = (outer ? WheelRingStyle.OUTER_TO : WheelRingStyle.INNER_TO) * scale;
-				if (r < from || r >= to + ring.growth()) {
-					continue;
-				}
-				double angle = Math.atan2(dx, -dy);
-				for (int i = outer ? ring.abilities() : 0; i < (outer ? sectors.length : ring.abilities()); i++) {
-					double into = turned(angle - sectors[i].start());
-					double width = sectors[i].width();
-					if (into >= width) {
-						continue;
-					}
-					double end = i == ring.hovered() ? to + ring.growth() : to;
-					double before = into * r - WheelRingStyle.SEAM_PIXELS;
-					double after = (width - into) * r - WheelRingStyle.SEAM_PIXELS;
-					double sideways = width >= WHOLE ? Double.POSITIVE_INFINITY : Math.min(before, after);
-					if (r < end && sideways >= 0) {
-						int line = line(ring, i, r - from, end - r, sideways, dx + dy < 0, to - from);
-						art[(y + half) * side + x + half] = line != 0 ? line
-								: ground(ring, timeSteps, i, before / (before + after), x, y);
-					}
-					break;
-				}
-			}
+		for (int i = 0; i < ring.sectors(); i++) {
+			paintSector(art, ring, timeSteps, scale, i);
 		}
 		return art;
+	}
+
+	/** A part of the picture, in its pixels. */
+	record Box(int x, int y, int width, int height) {}
+
+	/**
+	 * Paints one sector of {@link #paint}'s picture anew, also what it no longer covers, and touches no other one: two sectors
+	 * have air between them.
+	 *
+	 * @return where it is, at its largest
+	 */
+	static Box paintSector(int[] art, Ring ring, int[] timeSteps, float scale, int index) {
+		boolean outer = index >= ring.abilities();
+		double from = (outer ? WheelRingStyle.OUTER_FROM : WheelRingStyle.INNER_FROM) * scale;
+		double to = (outer ? WheelRingStyle.OUTER_TO : WheelRingStyle.INNER_TO) * scale;
+		double reach = to + WheelRingStyle.HOVERED_GROWTH;
+		double end = index == ring.hovered() ? to + ring.growth() : to;
+		WheelRingRules.Sector sector = sector(ring, index);
+		double width = sector.width();
+		int side = side(ring, scale);
+		int half = side / 2;
+		Box box = box(sector, from, reach, half);
+		for (int y = box.y() - half; y < box.y() - half + box.height(); y++) {
+			double dy = y + 0.5;
+			for (int x = box.x() - half; x < box.x() - half + box.width(); x++) {
+				double dx = x + 0.5;
+				double r = Math.sqrt(dx * dx + dy * dy);
+				if (r < from || r >= reach) {
+					continue;
+				}
+				double into = turned(Math.atan2(dx, -dy) - sector.start());
+				if (into >= width) {
+					continue;
+				}
+				double before = into * r - WheelRingStyle.SEAM_PIXELS;
+				double after = (width - into) * r - WheelRingStyle.SEAM_PIXELS;
+				double sideways = width >= WHOLE ? Double.POSITIVE_INFINITY : Math.min(before, after);
+				int colour = 0;
+				if (r < end && sideways >= 0) {
+					int line = line(ring, index, r - from, end - r, sideways, dx + dy < 0, to - from);
+					colour = line != 0 ? line : ground(ring, timeSteps, index, before / (before + after), x, y);
+				}
+				art[(y + half) * side + x + half] = colour;
+			}
+		}
+		return box;
+	}
+
+	/** The pixels round a sector from one radius to another: its corners, and its arc where that passes an axis. */
+	private static Box box(WheelRingRules.Sector sector, double from, double to, int half) {
+		double first = sector.start();
+		double last = first + sector.width();
+		double left = Math.min(from * Math.sin(first), from * Math.sin(last));
+		double right = Math.max(from * Math.sin(first), from * Math.sin(last));
+		double top = Math.min(-from * Math.cos(first), -from * Math.cos(last));
+		double bottom = Math.max(-from * Math.cos(first), -from * Math.cos(last));
+		double angle = first;
+		while (true) {
+			left = Math.min(left, to * Math.sin(angle));
+			right = Math.max(right, to * Math.sin(angle));
+			top = Math.min(top, -to * Math.cos(angle));
+			bottom = Math.max(bottom, -to * Math.cos(angle));
+			if (angle >= last) {
+				break;
+			}
+			angle = Math.min(last, (Math.floor(angle / (Math.PI / 2)) + 1) * (Math.PI / 2));
+		}
+		int x = Math.max(-half, (int) Math.floor(left) - 1);
+		int y = Math.max(-half, (int) Math.floor(top) - 1);
+		return new Box(x + half, y + half, Math.min(half, (int) Math.ceil(right) + 1) - x, Math.min(half, (int) Math.ceil(bottom) + 1) - y);
+	}
+
+	/** Whether a sector is painted alike for two rings of {@linkplain Ring#sameShape one shape}. */
+	static boolean looksAlike(Ring one, int[] oneTime, Ring other, int[] otherTime, int index) {
+		boolean hovered = index == one.hovered();
+		if (hovered != (index == other.hovered()) || (index == one.current()) != (index == other.current())
+				|| one.isEmpty(index) != other.isEmpty(index) || one.isLocked(index) != other.isLocked(index)) {
+			return false;
+		}
+		int place = index - one.abilities() - one.arcSlots();
+		return (place < 0 || oneTime[place] == otherTime[place]) && (!hovered || one.closed() == other.closed()
+				&& one.growth() == other.growth() && one.hoveredTint() == other.hoveredTint());
 	}
 
 	/**
