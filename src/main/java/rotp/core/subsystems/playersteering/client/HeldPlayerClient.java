@@ -39,6 +39,7 @@ public final class HeldPlayerClient {
 	private static int keysTold;
 	private static boolean attackIsDown;
 	private static boolean attackWentDown;
+	private static boolean handsWereTaken;
 
 	private HeldPlayerClient() {}
 
@@ -74,10 +75,13 @@ public final class HeldPlayerClient {
 		HeldPlayerState told = player != null ? HeldPlayerState.of(player) : null;
 		if (told == null) {
 			known = null;
+			handsWereTaken = false;
 			return;
 		}
 		if (known == null) {
-			begin(mc, player, told);
+			keysTold = 0;
+			attackIsDown = mc.options.keyAttack.isDown();
+			attackWentDown = false;
 		}
 		if (told != known) {
 			wishAgeTicks = 0;
@@ -87,22 +91,23 @@ public final class HeldPlayerClient {
 			player.setData(ModDataAttachmentTypes.HELD_PLAYER_STATE.get(), told);
 		}
 		known = told;
-		if (told.takesHandsNow()) {
+		boolean takesHands = told.takesHandsNow();
+		if (takesHands) {
+			if (!handsWereTaken) {
+				emptyHands(mc, player);
+			}
 			dropClicks(mc.options);
 		}
+		handsWereTaken = takesHands;
 	}
 
-	private static void begin(Minecraft mc, LocalPlayer player, HeldPlayerState told) {
-		keysTold = 0;
-		attackIsDown = mc.options.keyAttack.isDown();
-		attackWentDown = false;
-		if (told.takesHands()) {
-			if (mc.screen instanceof AbstractContainerScreen<?>) {
-				player.closeContainer();
-			}
-			if (mc.gameMode != null) {
-				mc.gameMode.stopDestroyBlock();
-			}
+	/** As the server does with what it knows of: no screen hides from the player what happens to their body. */
+	private static void emptyHands(Minecraft mc, LocalPlayer player) {
+		if (mc.screen instanceof AbstractContainerScreen<?>) {
+			player.closeContainer();
+		}
+		if (mc.gameMode != null) {
+			mc.gameMode.stopDestroyBlock();
 		}
 	}
 

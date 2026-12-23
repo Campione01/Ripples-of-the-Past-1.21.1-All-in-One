@@ -74,7 +74,6 @@ public final class SteeredPlayer {
 	public void walkBy(Lease lease, Runnable sign) {
 		this.lease = lease;
 		this.strikeSign = sign;
-		body.stopUsingItem();
 	}
 
 	public ServerPlayer body() {

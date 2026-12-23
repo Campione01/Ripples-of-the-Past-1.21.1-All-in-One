@@ -162,10 +162,21 @@ final class PlayerHold implements Lease {
 		if (isOver()) {
 			return false;
 		}
+		if (this.wish == null && claim.takesHands()) {
+			emptyHands();
+		}
 		this.wish = wish;
 		wishAgeTicks = 0;
 		tellBody();
 		return true;
+	}
+
+	/** Ends what the player has open or in use when their hands are taken, again as well as the first time. */
+	private void emptyHands() {
+		if (body.containerMenu != body.inventoryMenu) {
+			body.closeContainer();
+		}
+		body.stopUsingItem();
 	}
 
 	@Override

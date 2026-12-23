@@ -45,12 +45,6 @@ public final class HeldPlayer {
 		}
 		PlayerHold hold = new PlayerHold(body, claim);
 		body.getData(ModDataAttachmentTypes.HELD_PLAYER.get()).hold = hold;
-		if (claim.takesHands()) {
-			if (body.containerMenu != body.inventoryMenu) {
-				body.closeContainer();
-			}
-			body.stopUsingItem();
-		}
 		hold.tellBody();
 		return Grant.granted(hold);
 	}
