@@ -227,8 +227,9 @@ public final class WorldCopies {
 	 * Takes an entity that was not there at the mark out of its level. Nothing falls: the record has what it holds or carries
 	 * where it lay then. Not for a player.
 	 *
-	 * @return the items proof against Stands that it held, none in its box. A caller who goes by {@link ProofItems#STAY}
-	 *         lays them where it was ({@link #lay}) once nothing takes the step back, for no record brings them back
+	 * @return the items proof against Stands that it held, none in its box; of one that is gone already none. A caller who
+	 *         goes by {@link ProofItems#STAY} lays them where it was ({@link #lay}) once nothing takes the step back, for no
+	 *         record brings them back
 	 */
 	public static List<ItemStack> takeOut(Entity entity) {
 		requireServerThread(entity.level() instanceof ServerLevel level ? level : null);

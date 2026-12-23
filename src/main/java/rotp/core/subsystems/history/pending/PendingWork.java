@@ -120,9 +120,13 @@ public final class PendingWork {
 		if (store == null || !store.hasTombstone(entity.getUUID()) || StandProofHistory.isItself(entity)) {
 			return false;
 		}
-		boolean stale = store.stops(entity.getUUID(), EntityImages.stampOf(entity));
+		long stamp = EntityImages.stampOf(entity);
+		boolean itemsBack = store.hasItemsBack(entity.getUUID(), stamp);
+		boolean stale = store.stops(entity.getUUID(), stamp);
 		if (stale) {
-			handOver(server, entity);
+			if (!itemsBack) {
+				handOver(server, entity);
+			}
 			if (store.tombstoneCount() == 0) {
 				PendingStore.refreshFlags(server);
 			}

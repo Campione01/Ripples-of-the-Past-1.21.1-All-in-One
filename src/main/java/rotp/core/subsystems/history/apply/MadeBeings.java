@@ -24,11 +24,13 @@ public final class MadeBeings {
 	private static final class Made {
 		@Nullable private final Entity former;
 		private final boolean mayBeStored;
+		@Nullable private final Long itemsBackFrom;
 		private boolean entered;
 
-		private Made(@Nullable Entity former, boolean mayBeStored) {
+		private Made(@Nullable Entity former, boolean mayBeStored, @Nullable Long itemsBackFrom) {
 			this.former = former;
 			this.mayBeStored = mayBeStored;
+			this.itemsBackFrom = itemsBackFrom;
 		}
 	}
 
@@ -61,13 +63,14 @@ public final class MadeBeings {
 	/**
 	 * A being was made for a copy, and is not in its level yet.
 	 *
-	 * @param former the object the copy was taken of, if it is at hand; the being itself if it is that one
+	 * @param former        the object the copy was taken of, if it is at hand; the being itself if it is that one
+	 * @param itemsBackFrom the stamp in the copy, if the being got the items proof against Stands of the copy too
 	 */
-	void made(Entity being, @Nullable Entity former, boolean mayBeStored) {
+	void made(Entity being, @Nullable Entity former, boolean mayBeStored, @Nullable Long itemsBackFrom) {
 		if (made.isEmpty()) {
 			runtime.finishThisTick(this::settle);
 		}
-		made.put(being, new Made(former, mayBeStored));
+		made.put(being, new Made(former, mayBeStored, itemsBackFrom));
 	}
 
 	void entered(Entity being) {
@@ -106,8 +109,12 @@ public final class MadeBeings {
 				if (of.former != null) {
 					link(of.former, being);
 				}
+				PendingStore store = PendingStore.global(runtime.server);
 				if (of.mayBeStored) {
-					PendingStore.global(runtime.server).addTombstone(being.getUUID(), EntityImages.stampOf(being));
+					store.addTombstone(being.getUUID(), EntityImages.stampOf(being));
+				}
+				if (of.itemsBackFrom != null) {
+					store.itemsAreBack(being.getUUID(), of.itemsBackFrom, EntityImages.stampOf(being));
 				}
 			}
 		});
