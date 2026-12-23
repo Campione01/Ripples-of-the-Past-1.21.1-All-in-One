@@ -176,8 +176,11 @@ public final class PlayerFormRenderer {
         body.setInvisible(player.isInvisible());
     }
 
-    /** Gives the target the source's walk speed, the speed a tick before and the position; a second call changes nothing. */
-    static void copyWalk(WalkAnimationState source, WalkAnimationState target) {
+    /**
+     * For a body drawn in a player's place, on the client: gives the target the source's walk speed, the speed a tick before
+     * and the position; a second call changes nothing. Neither may be null.
+     */
+    public static void copyWalk(WalkAnimationState source, WalkAnimationState target) {
         // the fields are private: an update adds the new speed to the position and keeps the speed before it as the old one
         target.setSpeed(0.0F);
         target.update(source.position() - target.position(), 1.0F);
