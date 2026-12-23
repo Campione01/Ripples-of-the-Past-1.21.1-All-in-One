@@ -409,11 +409,11 @@ public class StandType extends PowerType {
 		return switch (awakeningStage) {
 			case FULL_CONTROL -> true;
 			case PARTIALLY_AWAKENED -> {
-				user.sendSystemMessage(Component.translatable("stand_summon.not_in_full_control"));
+				JojoModUtil.sendOverlayMsg(user, Component.translatable("stand_summon.not_in_full_control"));
 				yield false;
 			}
 			case AWAKENING_PASSIVE -> {
-				user.sendSystemMessage(Component.translatable("stand_summon.dormant"));
+				JojoModUtil.sendOverlayMsg(user, Component.translatable("stand_summon.dormant"));
 				yield false;
 			}
 		};
