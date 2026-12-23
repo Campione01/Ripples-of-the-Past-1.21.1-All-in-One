@@ -1,7 +1,9 @@
 package rotp.core.subsystems.history.area;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
@@ -14,6 +16,8 @@ import org.slf4j.Logger;
 
 import com.mojang.logging.LogUtils;
 
+import rotp.core.api.history.BlockCopy;
+import rotp.core.api.history.ItemForm;
 import rotp.core.api.history.StandHands;
 import rotp.core.subsystems.history.HistoryRuntime;
 import rotp.core.subsystems.history.apply.BlockWork;
@@ -268,6 +272,18 @@ final class AreaCopies {
 			reportOnce(state.getBlock(), "cannot be emptied and comes back new", exception);
 			return null;
 		}
+	}
+
+	/**
+	 * A block as its copy says, but without the items in it, for one that was broken with them inside: they are elsewhere now.
+	 * Bees, fluids, loot that nobody has looked at and the experience of a furnace stay in it, for nobody accounts for those.
+	 */
+	static BlockCopy withoutItems(BlockPos pos, BlockState state, CompoundTag copy, HolderLookup.Provider registries) {
+		BlockCopy block = BlockCopy.of(pos, state, withoutSingleStacks(copy, registries));
+		Map<ItemForm, Long> items = new HashMap<>();
+		block.forEachForm(registries, (form, count) -> items.merge(form, count, Long::sum));
+		CompoundTag data = block.without(items, registries, new ArrayList<>()).data();
+		return BlockCopy.of(pos, BlockCopies.stateFor(state, data), data);
 	}
 
 	// ---- creatures and things

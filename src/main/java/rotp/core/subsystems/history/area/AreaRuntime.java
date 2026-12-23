@@ -204,6 +204,7 @@ public final class AreaRuntime {
 		AreaHeader header = prepared.stored().header;
 		AreaEntry entry = header.entry();
 		records.add(prepared, write.applySerial());
+		records.noteRefilled(prepared, change.chunks());
 		stamp(change.chunks(), header.chunks(), header.number());
 		trail.written(entry.dimension(), header.chunks());
 		AreaChange.Rewind rewind = change.rewind();

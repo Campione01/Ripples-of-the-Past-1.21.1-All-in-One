@@ -158,9 +158,10 @@ public final class AreaHistory {
 	 *
 	 * <p>Every other rewind that asks {@link rotp.core.api.time.TimeImmunities} leaves what a held write has changed as it
 	 * is now. But what was mined there goes with such a rewind, so at the end of that tick the blocks that were broken out
-	 * since are put back: those with nothing in them, where it is still empty and nothing else was written since, unless
-	 * what came out of them still lies there. A write that the rule does not hold against it is over as far as its region
-	 * reaches: only what lies outside can still be undone.</p>
+	 * since are put back, where it is still empty and nothing else was written since, unless the block still lies there. A
+	 * container comes back without the items that were in it: whoever takes such items out of a bag or off the ground with
+	 * their rewind has to count what the places they leave alone have lost, and give it back. A write that the rule does not
+	 * hold against it is over as far as its region reaches: only what lies outside can still be undone.</p>
 	 *
 	 * @param source the ability, as its labels name it; one rule for each
 	 */

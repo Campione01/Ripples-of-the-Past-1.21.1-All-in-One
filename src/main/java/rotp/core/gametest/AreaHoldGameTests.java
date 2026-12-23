@@ -16,6 +16,7 @@ import static rotp.core.gametest.AreaMomentGameTests.whenRemembered;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import com.mojang.authlib.GameProfile;
 
@@ -35,6 +36,7 @@ import rotp.core.gametest.AreaHistoryGameTests.Picture;
 import rotp.core.subsystems.history.pending.PendingWork;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
@@ -49,6 +51,9 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -258,8 +263,8 @@ public final class AreaHoldGameTests {
 	// ---- what was mined there
 
 	// Two writes stand while somebody with an engine of their own rewinds the place around them. A block that was mined since
-	// stands again. A hole stays where the block still lies there, where the later write had made it, and where something had
-	// been in the block; and what was built since stays.
+	// stands again, a chest without what was in it. A hole stays where the block still lies there and where the later write had
+	// made it, and what was built since stays.
 	@GameTest(template = "empty", timeoutTicks = 3 * WAIT_TICKS, batch = BATCH + "mined")
 	public static void whatWasMinedInAHeldPlaceStandsAgain(GameTestHelper helper) {
 		WorldHistoryScene scene = scene(helper);
@@ -304,10 +309,59 @@ public final class AreaHoldGameTests {
 						+ level.getBlockState(rebuilt) + ", cut " + level.getBlockState(cut) + ", chest " + level.getBlockState(chest);
 				helper.assertTrue(found.equals("mined " + Blocks.OAK_PLANKS.defaultBlockState() + ", lying "
 						+ Blocks.AIR.defaultBlockState() + ", rebuilt " + Blocks.COBBLESTONE.defaultBlockState() + ", cut "
-						+ Blocks.AIR.defaultBlockState() + ", chest " + Blocks.AIR.defaultBlockState()), found);
+						+ Blocks.AIR.defaultBlockState() + ", chest " + Blocks.CHEST.defaultBlockState()), found);
+				helper.assertTrue(container(level, chest).isEmpty(), "what was in the chest is for them to count");
 				helper.succeed();
 			});
 		})));
+	}
+
+	// A place goes back to a moment of its past at which two double chests with things in them stood there: the first was
+	// emptied since and is filled again, the second was gone and is back. Then the first is broken, and one half of the second.
+	// Others rewind the place around them with an engine of their own: both chests are whole again, and what was broken is empty.
+	@GameTest(template = "empty", timeoutTicks = 3 * WAIT_TICKS, batch = BATCH + "chests")
+	public static void aBrokenChestStandsAgainWithoutWhatWasInIt(GameTestHelper helper) {
+		WorldHistoryScene scene = scene(helper);
+		AreaHistoryGameTests.whenLoaded(scene, shapeOf(scene), () -> breakTheChests(scene));
+	}
+
+	private static void breakTheChests(WorldHistoryScene scene) {
+		GameTestHelper helper = scene.helper;
+		ServerLevel level = scene.level;
+		BlockPos emptied = scene.at(1, 2, 1);
+		BlockPos gone = scene.at(2, 2, 3);
+		List<BlockPos> halves = List.of(emptied, emptied.east(), gone, gone.east());
+		scene.floor(2);
+		for (BlockPos half : halves) {
+			boolean isLeft = half.equals(emptied) || half.equals(gone);
+			set(scene, half, Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, Direction.NORTH)
+					.setValue(ChestBlock.TYPE, isLeft ? ChestType.LEFT : ChestType.RIGHT));
+			fill(scene, half, Items.DIAMOND, 10);
+		}
+		whenRemembered(scene, scene.player(2.5, 2.0, 2.5), () -> {
+			container(level, emptied).removeItem(0, 10);
+			container(level, emptied.east()).removeItem(0, 10);
+			air(scene, gone, gone.east());
+			long point = level.getGameTime();
+			helper.runAfterDelay(1, () -> atSafePoint(scene, () -> write(scene, AreaHistory.planMoment(level, shapeOf(scene),
+					AreaHistory.rememberedTicks(level, shapeOf(scene)), ITSELF), label()), () -> {
+				helper.assertTrue(halves.stream().allMatch(half -> holds(level, half, Items.DIAMOND, 10)),
+						"Fixture: the place has gone back");
+				for (BlockPos broken : List.of(emptied, emptied.east(), gone)) {
+					level.destroyBlock(broken, true);
+				}
+				level.getEntitiesOfClass(ItemEntity.class, Picture.area(scene)).forEach(Entity::discard);
+				RewindAppliedEvent.post(null, level, point, Picture.area(scene), SOMEBODY);
+				helper.runAfterDelay(1, () -> {
+					String found = halves.stream().map(level::getBlockEntity).map(block -> block instanceof ChestBlockEntity chest
+							? chest.getBlockState().getValue(ChestBlock.TYPE).getSerializedName() + " with "
+									+ chest.countItem(Items.DIAMOND)
+							: "none").collect(Collectors.joining(", "));
+					helper.assertTrue(found.equals("left with 0, right with 0, left with 0, right with 10"), found);
+					helper.succeed();
+				});
+			}));
+		});
 	}
 
 	// ---- a place with people in it

@@ -29,6 +29,10 @@ import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.mojang.logging.LogUtils;
 
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMaps;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+
 import rotp.core.api.history.AreaEntry;
 import rotp.core.api.history.AreaLabel;
 import rotp.core.api.history.AreaShape;
@@ -43,6 +47,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.common.IOUtilities;
 
@@ -89,6 +94,7 @@ final class AreaRecords {
 		/** The number of the apply that made it; zero for a write of an earlier run of the server. */
 		private int applySerial;
 		private Memory memory = Memory.NOTHING;
+		private Long2ObjectMap<BlockState> refilled = Long2ObjectMaps.emptyMap();
 		private boolean keepsBlocks;
 
 		private Stored(AreaHeader header, Path file) {
@@ -102,6 +108,7 @@ final class AreaRecords {
 			same.inWorld = inWorld;
 			same.applySerial = applySerial;
 			same.memory = memory;
+			same.refilled = refilled;
 			same.keepsBlocks = keepsBlocks;
 			return same;
 		}
@@ -126,6 +133,11 @@ final class AreaRecords {
 
 		Memory memory() {
 			return memory;
+		}
+
+		/** By packed position, the blocks it has left standing and only filled anew, as it left them; none after a restart. */
+		Long2ObjectMap<BlockState> refilled() {
+			return refilled;
 		}
 	}
 
@@ -301,6 +313,28 @@ final class AreaRecords {
 		prepared.stored().inWorld = true;
 		list(prepared.stored());
 		bodies.put(prepared.stored().header.id(), prepared.delta());
+	}
+
+	/**
+	 * Notes how the blocks stand that the write has only filled anew, for its record does not say. To be called right after the
+	 * write. One that is gone already, where a second writing has not reached, stays known from the first.
+	 */
+	void noteRefilled(Prepared prepared, AreaChunks chunks) {
+		Long2ObjectMap<ChunkDelta> cells = prepared.delta().byChunk();
+		Long2ObjectMap<BlockState> refilled = new Long2ObjectOpenHashMap<>();
+		for (long packed : prepared.delta().dataAfter().keySet()) {
+			BlockPos pos = BlockPos.of(packed);
+			ChunkDelta written = cells.get(ChunkPos.asLong(pos));
+			if (written != null && written.indexOf(pos) >= 0) {
+				continue;
+			}
+			BlockState now = chunks.state(pos);
+			BlockState block = now.hasBlockEntity() ? now : prepared.stored().refilled.get(packed);
+			if (block != null) {
+				refilled.put(packed, block);
+			}
+		}
+		prepared.stored().refilled = refilled;
 	}
 
 	/** The write happened, but something else has undone it before it could be listed. */
