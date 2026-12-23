@@ -93,7 +93,7 @@ public final class StandConfigBindings {
 			key("goldExperienceLifeformExceptions", GOLD_EXPERIENCE, SPECIAL, "world"),
 			key("goldExperience.lifeformAllowUndead", GOLD_EXPERIENCE, SPECIAL, "world"),
 			prefix("lifeformReturn.", GOLD_EXPERIENCE, "lifeform_return", "world"),
-			key("puppetOnPlayers", HIEROPHANT_GREEN, SPECIAL, "stand"),
+			key("Stand settings.puppetOnPlayers", HIEROPHANT_GREEN, SPECIAL, "stand"),
 
 			key(INTERPLAY + "rapierContactResolve", SILVER_CHARIOT, "interplay", "interplay"),
 			key(INTERPLAY + "rapier_deflect", SILVER_CHARIOT, "interplay", "interplay"),
