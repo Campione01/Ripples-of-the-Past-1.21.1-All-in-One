@@ -1052,11 +1052,11 @@ public final class HudLayoutContractSmokeTest {
 			Map.entry("At 427x240 no room for jojo_ripples:hamon_training", new Limit(144, 4)),
 			Map.entry("At 427x240 no room for jojo_ripples:skill_bar", new Limit(47520, 28)),
 			Map.entry("At 480x270 no room for jojo_ripples:hamon_exercise_done", new Limit(634, 22)),
-			Map.entry("At 480x270 no room for jojo_ripples:skill_bar", new Limit(17792, 48)),
+			Map.entry("At 480x270 no room for jojo_ripples:skill_bar", new Limit(6560, 24)),
 			Map.entry("At 480x270 no room for rotp_t:hole_hint", new Limit(240, 23)),
 			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:hamon_exercise_done", new Limit(1552, 28)),
 			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:hamon_training", new Limit(48, 26)),
-			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:skill_bar", new Limit(24120, 71)),
+			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:skill_bar", new Limit(18616, 52)),
 			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_t:hole_hint", new Limit(944, 23)),
 			// under both of two mods' boss bars at once, 80 px, with the Killer Queen eye in the screen's middle: under the crosshair
 			Map.entry("At 640x360 with a mod's own boss bars no room for rotp_t:hole_hint", new Limit(576, 72)));
@@ -1391,10 +1391,9 @@ public final class HudLayoutContractSmokeTest {
 	}
 
 	/**
-	 * The R775 look's skill bar keeps no line it does not draw, and at 640x400 any one warning stands beside the key rows in
-	 * every language and adds nothing to its height. At 480x270 three key rows hold any one too, two do not hold the longest
-	 * French and German ones of six lines: those stand under the bar in four. The classic look keeps the official port's line
-	 * and has the warnings under the bar, the longest in two lines.
+	 * The R775 look's skill bar keeps no line it does not draw, and at 640x400 and 480x270 any one warning stands beside the
+	 * key rows in every language and adds nothing to its height. The classic look keeps the official port's line and has the
+	 * warnings under the bar, the longest in one line.
 	 */
 	private static void skillBarKeepsItsHeight() {
 		for (int rows = 2; rows <= 3; rows++) {
@@ -1404,11 +1403,10 @@ public final class HudLayoutContractSmokeTest {
 				int bare = skillBarHeight(width);
 				check(bare == rows * 22 + 10 + 22, rows + " key rows and the bar's line at " + width + " wide: " + bare);
 				warningLines = 1;
-				int under = width == 480 && rows == 2 ? 4 + 4 * 9 - 1 : 0;
-				check(skillBarHeight(width) == bare + under, "the longest warning with " + rows + " key rows at " + width + " wide: "
+				check(skillBarHeight(width) == bare, "the longest warning with " + rows + " key rows at " + width + " wide: "
 						+ skillBarHeight(width));
 				classic = true;
-				check(skillBarHeight(width) == rows * 22 + 8 + 22 + 11 + 4 + 2 * 9 - 1, "the classic look keeps its text line and the warning under it: "
+				check(skillBarHeight(width) == rows * 22 + 8 + 22 + 11 + 4 + SkillBarWarnings.ROW, "the classic look keeps its text line and the warning under it: "
 						+ skillBarHeight(width));
 				classic = false;
 			}
