@@ -8,8 +8,8 @@
   "placement": {
     "type": "jojo_ripples:configured_spread",
     "settings": "jojo_ripples:hamon_temple",
-    "spacing": 20,
-    "separation": 8,
+    "spacing": 64,
+    "separation": 32,
     "salt": 139567129
   }
 }
