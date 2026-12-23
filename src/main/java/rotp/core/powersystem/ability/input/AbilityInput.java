@@ -773,6 +773,7 @@ public class AbilityInput {
 
 	@Nullable
 	public static HeldInputEntry keyPressMob(Ability ability, LivingEntity user, FriendlyByteBuf extraData, InputMethod inputMethod) {
+		forgetFinishedMobPresses(user);
 		PowerClass<?> powerClass = ability != null ? ability.abilityId.powerClass() : null;
 		Power<?> power = powerClass != null && user != null ? powerClass.get(user) : null;
 		if (power != null && AvailableAbilities.refusesRunningActionPressedAgain(power, ability)) {
@@ -783,7 +784,16 @@ public class AbilityInput {
 		return keyPress(keyId, ability, user, extraData, inputMethod, 0, BufferingState.clickOnly(), null);
 	}
 	private static final AtomicInteger pseudoKey = new AtomicInteger();
-	
+
+	// Nobody lets go of a click made here: what it started would stay with its user, and its Stand with it, until the user unloads.
+	private static void forgetFinishedMobPresses(@Nullable LivingEntity user) {
+		if (user != null) {
+			user.getExistingData(ModDataAttachmentTypes.ENTITY_ABILITY_INPUT).ifPresent(input -> input.heldKeys.values()
+					.removeIf(held -> InputKeyId.isWithoutKey(held.keyId)
+							&& held.action instanceof EntityActionInstance action && action.isOver()));
+		}
+	}
+
 	public enum ReleaseResult {
 		RELEASED,
 		IDEMPOTENT,
