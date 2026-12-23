@@ -77,8 +77,9 @@ final class AreaContents {
 			return true;
 		}
 		CompoundTag saved = AreaCopies.take(chunk, pos);
-		// what cannot be copied could not be given back
-		if (saved == null || isFilled(saved) || block instanceof Container container && !container.isEmpty()) {
+		// what its mod fails to save could not be given back
+		if (saved == null || AreaCopies.isIncomplete(saved) || isFilled(saved)
+				|| block instanceof Container container && !container.isEmpty()) {
 			return true;
 		}
 		if (showsContents(level, pos, state, block, null)) {

@@ -337,8 +337,18 @@ public class StandDiscItem extends Item {
 	@Nullable
 	private static UUID discId(ItemStack stack) {
 		if (!(stack.getItem() instanceof StandDiscItem)) return null;
-		CompoundTag data = stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
-		return data.hasUUID(PUT_OUT_TAG) ? data.getUUID(PUT_OUT_TAG) : null;
+		return discId(stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag());
+	}
+
+	/**
+	 * The id under which {@link ServerDuplicateCounter.StandHolders} has a disc with the Stand of somebody it was taken
+	 * from; null for any other item, and for a disc from before they had ids.
+	 *
+	 * @param customData what an item carries as {@link DataComponents#CUSTOM_DATA}, as saved
+	 */
+	@Nullable
+	public static UUID discId(CompoundTag customData) {
+		return customData.hasUUID(PUT_OUT_TAG) ? customData.getUUID(PUT_OUT_TAG) : null;
 	}
 
 	private static void retireDisc(@Nullable MinecraftServer server, ItemStack disc) {

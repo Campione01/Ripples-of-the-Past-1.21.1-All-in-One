@@ -15,8 +15,11 @@ import com.mojang.logging.LogUtils;
 
 import it.unimi.dsi.fastutil.longs.LongSet;
 
+import rotp.core.api.history.AreaEntry;
 import rotp.core.api.history.AreaRefusal;
 import rotp.core.api.rollback.AtomicRollbackJournal;
+import rotp.core.api.time.event.RewindAppliedEvent;
+import rotp.core.mixin.history.PlayerListHistoryInvoker;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.subsystems.history.HistoryRuntime;
@@ -51,10 +54,14 @@ final class AreaWrite {
 	private final AreaChange change;
 	private final AreaDelta delta;
 	private final EntityWork.Plan beings = new EntityWork.Plan();
+	/** The creatures and things that are there now and go, or go back. */
+	private final List<Entity> goers = new ArrayList<>();
 	private final AreaClaims claims = new AreaClaims();
 	private final AreaBlocks blocks;
 	private final AreaTies ties;
 	private final AreaRoom room;
+	private final AreaGifts gifts;
+	@Nullable private final AreaDiscs discs;
 	private final List<AtomicRollbackJournal.Entry> steps;
 	private final List<AreaChange.PlayerChange> playersReloaded = new ArrayList<>();
 	/** Users whose Stand was out until this write called it back. */
@@ -72,22 +79,29 @@ final class AreaWrite {
 		this.level = change.chunks().level;
 		this.change = change;
 		this.delta = change.delta();
-		List<Entity> exchanged = new ArrayList<>();
 		delta.beingsBefore().forEach((uuid, image) -> {
 			Entity entity = level.getEntity(uuid);
 			if (entity == null) {
 				throw new IllegalStateException("Nobody here with the id " + uuid);
 			}
-			beings.removals.add(new EntityWork.Removal(entity, image));
-			exchanged.add(entity);
+			AreaCopies.nameGoing(beings, entity, image, delta.beingsAfter().get(uuid));
+			goers.add(entity);
 		});
-		delta.beingsAfter().forEach((uuid, image) -> beings.creations.add(AreaCopies.creation(uuid, image)));
+		delta.beingsAfter().forEach((uuid, image) -> {
+			if (!delta.beingsBefore().containsKey(uuid)) {
+				AreaCopies.nameComing(beings, uuid, image, change.keptOf(uuid));
+			}
+		});
+		List<Entity> exchanged = new ArrayList<>(goers);
 		for (AreaChange.PlayerChange player : change.players()) {
 			exchanged.add(requirePlayer(player.uuid()));
 		}
 		this.blocks = new AreaBlocks(change, claims);
 		this.ties = new AreaTies(level, exchanged);
 		this.room = new AreaRoom(level, delta);
+		this.gifts = new AreaGifts(runtime.server, change.gifts());
+		// no note and no record of a write knows of discs, and an undo brings none back
+		this.discs = change.rewind() != null ? new AreaDiscs(runtime.server, change) : null;
 
 		List<AtomicRollbackJournal.Entry> all = new ArrayList<>(List.of(
 				AtomicRollbackJournal.entry("area.stands", this::callStandsBack, () -> {}),
@@ -101,7 +115,11 @@ final class AreaWrite {
 				AtomicRollbackJournal.entry("area.players", this::reloadPlayers, this::undoPlayers),
 				AtomicRollbackJournal.entry("area.renew_ties", ties::renew, () -> {}),
 				AtomicRollbackJournal.entry("area.new_claims", this::takeClaims, claims::undoTaken),
-				AtomicRollbackJournal.entry("area.room", room::make, room::undo)));
+				AtomicRollbackJournal.entry("area.room", () -> room.make(this::standsAsThen), room::undo),
+				AtomicRollbackJournal.entry("area.gifts", gifts::hand, gifts::undo)));
+		if (discs != null) {
+			all.add(AtomicRollbackJournal.entry("area.discs", discs::move, discs::undo));
+		}
 		if (last != null) {
 			all.add(last);
 		}
@@ -235,8 +253,8 @@ final class AreaWrite {
 		for (AreaChange.PlayerChange player : change.players()) {
 			callBack(requirePlayer(player.uuid()));
 		}
-		for (EntityWork.Removal removal : beings.removals) {
-			if (removal.entity() instanceof LivingEntity living) {
+		for (Entity entity : goers) {
+			if (entity instanceof LivingEntity living) {
 				callBack(living);
 			}
 		}
@@ -266,8 +284,8 @@ final class AreaWrite {
 	}
 
 	private void giveUpClaims() {
-		for (EntityWork.Removal removal : beings.removals) {
-			if (removal.entity() instanceof Villager villager) {
+		for (Entity entity : goers) {
+			if (entity instanceof Villager villager) {
 				claims.giveUp(villager);
 			}
 		}
@@ -281,8 +299,8 @@ final class AreaWrite {
 	}
 
 	private void takeClaims() {
-		for (Entity created : beings.created) {
-			if (created instanceof Villager villager) {
+		for (Entity here : beings.restored()) {
+			if (here instanceof Villager villager) {
 				claims.take(villager);
 			}
 		}
@@ -294,7 +312,7 @@ final class AreaWrite {
 	}
 
 	private void exchangeBeings() {
-		if (!beings.removals.isEmpty() || !beings.creations.isEmpty()) {
+		if (!goers.isEmpty() || !beings.creations.isEmpty()) {
 			epoch = PendingStore.global(runtime.server).nextEpoch();
 			AreaCopies.exchange(runtime, beings, epoch);
 		}
@@ -328,6 +346,13 @@ final class AreaWrite {
 		recovery.throwIfFailed();
 	}
 
+	/** Whether somebody was put where they stood at a moment, in a place that is again all it was then. */
+	private boolean standsAsThen(Entity body) {
+		return change.rewind() != null && change.counts().blocksLeft() == 0
+				&& (delta.beingsAfter().containsKey(body.getUUID())
+						|| playersReloaded.stream().anyMatch(player -> player.uuid().equals(body.getUUID())));
+	}
+
 	private void seat(UUID uuid, EntityImage image) {
 		ServerPlayer player = requirePlayer(uuid);
 		Entity vehicle = image.vehicle() != null ? player.serverLevel().getEntity(image.vehicle()) : null;
@@ -347,8 +372,12 @@ final class AreaWrite {
 
 	// ---- once it stands
 
-	/** The write stands from here on: what follows may fail without taking it back. */
-	void keep() {
+	/**
+	 * The write stands from here on: what follows may fail without taking it back.
+	 *
+	 * @param place whose write it is, and where
+	 */
+	void keep(AreaEntry place) {
 		safely("settling the edge", () -> AreaEdge.settle(level, delta, change.settled()));
 		safely("showing the blocks", () -> AreaClients.show(change.chunks(), delta));
 		for (ChunkPos chunk : delta.chunks()) {
@@ -360,6 +389,7 @@ final class AreaWrite {
 				pending.renewTombstone(being.getKey(), epoch);
 			}
 		}
+		safely("laying down what a block does not take", blocks::layLeftovers);
 		safely("laying down what an entity no longer takes", beings::layLeftovers);
 		for (UUID user : change.standsOut()) {
 			safely("calling a Stand out again", () -> callOut(user));
@@ -374,16 +404,36 @@ final class AreaWrite {
 				}
 			});
 		}
-		List<Entity> placed = new ArrayList<>(beings.created);
+		AreaChange.Rewind rewind = change.rewind();
+		if (rewind != null) {
+			safely("telling the abilities of time", () -> RewindAppliedEvent.post(online(place.label().owner()), level,
+					rewind.gameTime(), place.shape().bounds(), place.label().source(), rewind.staying(), rewind.staying()));
+		}
+		List<Entity> placed = beings.restored();
 		placed.addAll(room.moved());
+		Set<UUID> toSave = new LinkedHashSet<>(gifts.players());
 		for (AreaChange.PlayerChange player : playersReloaded) {
-			placed.add(runtime.server.getPlayerList().getPlayer(player.uuid()));
+			placed.add(online(player.uuid()));
+			toSave.add(player.uuid());
 		}
 		for (Entity entity : placed) {
 			if (entity != null && !entity.isRemoved()) {
 				safely("holding a body in stopped time", () -> TimeStopState.repinOrReleaseOnServer(entity));
 			}
 		}
+		// after a crash the place is finished from the write's file, which says nothing of players and of the record of discs
+		for (UUID uuid : toSave) {
+			safely("saving a player", () ->
+					((PlayerListHistoryInvoker) runtime.server.getPlayerList()).jojo_ripples$save(requirePlayer(uuid)));
+		}
+		if (discs != null && discs.hasMoved()) {
+			safely("saving the record of discs", () -> runtime.server.overworld().getDataStorage().save());
+		}
+	}
+
+	@Nullable
+	private ServerPlayer online(@Nullable UUID player) {
+		return player != null ? runtime.server.getPlayerList().getPlayer(player) : null;
 	}
 
 	private static boolean safely(String what, Runnable step) {

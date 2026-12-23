@@ -2,6 +2,7 @@ package rotp.core.subsystems.history.apply;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
@@ -30,13 +31,18 @@ public final class HeldByTimeStop {
 	}
 
 	public static HeldByTimeStop of(ServerLevel level, long point, AABB region) {
+		return of(level, point, region, stopper -> false);
+	}
+
+	/** @param spared the users of time whom the rewind does not reach: their stops go on, whenever they began */
+	public static HeldByTimeStop of(ServerLevel level, long point, AABB region, Predicate<Entity> spared) {
 		if (!level.hasData(ModDataAttachmentTypes.TIME_STOP.get())) {
 			return NONE;
 		}
 		TimeStopState state = level.getData(ModDataAttachmentTypes.TIME_STOP.get());
 		List<TimeStopState.Instance> continuing = new ArrayList<>();
 		for (TimeStopState.Instance instance : state.getInstances()) {
-			if (instance.isActive() && !state.endsOnRewind(instance, point, region)) {
+			if (instance.isActive() && !state.endsOnRewind(instance, point, region, spared)) {
 				continuing.add(instance);
 			}
 		}

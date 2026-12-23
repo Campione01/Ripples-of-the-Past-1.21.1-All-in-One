@@ -5,6 +5,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -40,9 +41,11 @@ import rotp.core.subsystems.history.world.LoadedChunks;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -79,6 +82,7 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.ticks.LevelChunkTicks;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -204,36 +208,68 @@ public final class AreaHistoryGameTests {
 		return level.getEntities((Entity) null, box, entity -> entity.getUUID().equals(uuid) && entity.isAlive()).size();
 	}
 
-	/** Everything a write could touch in and around the scene's cell, at one moment. */
-	record Picture(Map<BlockPos, BlockState> blocks, Map<BlockPos, CompoundTag> data, Set<BlockPos> ticking,
-			Set<BlockPos> claimable, Map<UUID, CompoundTag> entities, Map<UUID, Vec3> players) {
+	/**
+	 * Everything a write could touch in and around the scene's cell, at one moment.
+	 *
+	 * @param ticks what blocks are about to do and when, as a chunk saves it
+	 */
+	record Picture(Map<BlockPos, BlockState> blocks, Map<BlockPos, CompoundTag> data, Map<BlockPos, CompoundTag> ticks,
+			Set<BlockPos> claimable, Map<UUID, CompoundTag> entities, Map<UUID, CompoundTag> players) {
+		private static final List<String> OF_PLAYERS = List.of("Pos", "Health", "foodLevel", "XpLevel", "XpP", "XpTotal",
+				"Inventory", "EnderItems");
+
 		static Picture of(WorldHistoryScene scene) {
 			ServerLevel level = scene.level;
-			Picture picture = new Picture(new HashMap<>(), new HashMap<>(), new HashSet<>(), new HashSet<>(), new HashMap<>(),
+			Picture picture = new Picture(new HashMap<>(), new HashMap<>(), new HashMap<>(), new HashSet<>(), new HashMap<>(),
 					new HashMap<>());
+			Set<ChunkPos> chunks = new HashSet<>();
 			for (BlockPos cell : BlockPos.betweenClosed(scene.at(-1, 0, -1), scene.at(5, 5, 5))) {
 				BlockPos pos = cell.immutable();
-				BlockState state = level.getBlockState(pos);
-				picture.blocks.put(pos, state);
+				chunks.add(new ChunkPos(pos));
+				picture.blocks.put(pos, level.getBlockState(pos));
 				if (level.getBlockEntity(pos) != null) {
 					picture.data.put(pos, level.getBlockEntity(pos).saveWithFullMetadata(level.registryAccess()));
-				}
-				if (level.getBlockTicks().hasScheduledTick(pos, Blocks.STONE_BUTTON)) {
-					picture.ticking.add(pos);
 				}
 				if (level.getPoiManager().getType(pos).isPresent()) {
 					picture.claimable.add(pos);
 				}
 			}
+			for (ChunkPos chunk : chunks) {
+				for (Tag tag : ((LevelChunkTicks<Block>) level.getChunk(chunk.x, chunk.z).getBlockTicks())
+						.save(level.getGameTime(), block -> BuiltInRegistries.BLOCK.getKey(block).toString())) {
+					CompoundTag tick = (CompoundTag) tag;
+					BlockPos pos = new BlockPos(tick.getInt("x"), tick.getInt("y"), tick.getInt("z"));
+					if (picture.blocks.containsKey(pos)) {
+						picture.ticks.put(pos, tick);
+					}
+				}
+			}
 			for (Entity entity : level.getEntities((Entity) null, area(scene), entity -> true)) {
-				if (entity instanceof Player) {
-					picture.players.put(entity.getUUID(), entity.position());
+				if (entity instanceof ServerPlayer player) {
+					CompoundTag saved = EntityImages.savePlayer(player);
+					CompoundTag chosen = new CompoundTag();
+					OF_PLAYERS.forEach(key -> chosen.put(key, saved.get(key)));
+					picture.players.put(entity.getUUID(), chosen);
 				}
 				else {
-					picture.entities.put(entity.getUUID(), EntityImages.save(entity));
+					picture.entities.put(entity.getUUID(), comparable(EntityImages.save(entity)));
 				}
 			}
 			return picture;
+		}
+
+		/** Without the stamp of the rewind that made it, and with the attributes in one order: neither is part of its state. */
+		private static CompoundTag comparable(@Nullable CompoundTag saved) {
+			if (saved != null) {
+				CompoundTag persistent = saved.getCompound("NeoForgeData");
+				persistent.remove(EntityImages.STAMP);
+				if (persistent.isEmpty()) {
+					saved.remove("NeoForgeData");
+				}
+				saved.getList("attributes", Tag.TAG_COMPOUND)
+						.sort(Comparator.comparing(attribute -> ((CompoundTag) attribute).getString("id")));
+			}
+			return saved;
 		}
 
 		static AABB area(WorldHistoryScene scene) {
@@ -244,11 +280,11 @@ public final class AreaHistoryGameTests {
 			StringBuilder found = new StringBuilder();
 			differences("block", blocks, now.blocks, found);
 			differences("data", data, now.data, found);
+			differences("tick", ticks, now.ticks, found);
 			differences("entity", entities, now.entities, found);
 			differences("player", players, now.players, found);
-			if (!ticking.equals(now.ticking) || !claimable.equals(now.claimable)) {
-				found.append(" ticks ").append(ticking).append(" -> ").append(now.ticking).append(" claimable ")
-						.append(claimable).append(" -> ").append(now.claimable);
+			if (!claimable.equals(now.claimable)) {
+				found.append(" claimable ").append(claimable).append(" -> ").append(now.claimable);
 			}
 			helper.assertTrue(found.isEmpty(), when + " nothing may be different, but:" + found);
 		}
@@ -365,8 +401,8 @@ public final class AreaHistoryGameTests {
 		atSafePoint(scene, () -> {
 			AreaPlan plan = AreaHistory.planNote(scene.server, note, AreaRules.NONE);
 			helper.assertTrue(plan.ready() && plan.counts().blocksChanged() == 10 && plan.counts().blocksTakenAway() == 1
-					&& plan.counts().blocksLeft() == 0 && plan.counts().creatures() == 2,
-					"nine cells, the bed's head outside, and who is gone: " + plan.refusal() + " " + plan.counts());
+					&& plan.counts().blocksLeft() == 0 && plan.counts().creatures() == 3,
+					"nine cells, the bed's head outside, and who is gone or lies dying: " + plan.refusal() + " " + plan.counts());
 			Picture before = Picture.of(scene);
 
 			BreakingJournal journal = new BreakingJournal(5);
@@ -461,11 +497,11 @@ public final class AreaHistoryGameTests {
 	}
 
 	@FunctionalInterface
-	private interface FileStep {
+	interface FileStep {
 		void run() throws IOException;
 	}
 
-	private static void io(FileStep step) {
+	static void io(FileStep step) {
 		try {
 			step.run();
 		}

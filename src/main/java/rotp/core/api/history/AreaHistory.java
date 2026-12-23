@@ -7,17 +7,25 @@ import java.util.UUID;
 import rotp.core.subsystems.history.HistoryRuntime;
 import rotp.core.subsystems.history.area.AreaRuntime;
 
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 
 /**
- * Places that are remembered and written back: an ability notes a place, and any time later, after a restart too, the
- * place can be made what it was then, in one tick, wholly or not at all.
+ * Places that are remembered and written back, in one tick, wholly or not at all. Two ways lead there:
  *
- * <p>What a write changes: blocks with their contents and what they were about to do, and the creatures and things that
- * lived there and are gone since. What is still there is left alone. It never touches Stand-proof things, what a
- * {@link rotp.core.api.time.TimeImmunities} rule exempts from a rewind, or a container with something in it; players are
- * moved out of blocks that come back where they stand and otherwise not changed.</p>
+ * <ul>
+ * <li>A <b>note</b>: an ability notes a place, and any time later, after a restart too, the place can be made what it
+ * was then. Blocks come back with their contents and what they were about to do, and so do the creatures and things
+ * that lived there and are gone since. What is still there is left alone, and so is every container with something in
+ * it; players are moved out of blocks that come back where they stand and otherwise not changed.</li>
+ * <li>A <b>moment</b>: for players an ability names, the recent past of the place around them is kept in memory, and
+ * the place can go back to it with everything that was in it then and has not left it since: contents, creatures,
+ * things on their way, and players with all they carry.</li>
+ * </ul>
+ *
+ * <p>Neither ever touches Stand-proof things or what a {@link rotp.core.api.time.TimeImmunities} rule exempts from a
+ * rewind.</p>
  *
  * <p>What there is only once is not brought a second time: a disc with somebody's Stand on it, in whatever it lay, and
  * the Stand of a creature that comes back while a disc or a player has it. What the game or another mod does not take
@@ -25,8 +33,9 @@ import net.minecraft.server.level.ServerLevel;
  *
  * <p>Notes and writes are saved with the world, each in a file of its own, with the {@link AreaLabel} the add-on gave
  * them. A write that a crash interrupts before the world is saved is finished at the next start, but for containers the
- * crash has brought back with something in them. A whole-world rewind to a moment before a write forgets that write;
- * notes stay.</p>
+ * crash has brought back with something in them where the write had changed none. A whole-world rewind to a moment before
+ * a write forgets that write; notes stay. The recent past lives in this server process only, and a whole-world rewind or
+ * a {@link WorldHistory#barrier} ends it.</p>
  *
  * <p>Every method must be called on the server thread; on another thread, or for a server that is not running, a request
  * is refused, a list is empty and a question is answered with false. Advertised as
@@ -116,6 +125,46 @@ public final class AreaHistory {
 		Objects.requireNonNull(id, "id");
 		HistoryRuntime runtime = runtime(server);
 		return runtime != null ? runtime.areas.fetch(id) : refusalWithoutRuntime(server);
+	}
+
+	/**
+	 * From now on the recent past of the place around some players is kept, for {@link #planMoment}. Register once,
+	 * during mod initialization. For everybody else, and while the need names nobody, nothing is kept and it costs
+	 * nothing. The past begins when a player is first named; what comes near them as they walk is known from then on.
+	 *
+	 * @param source the ability that asks; one need for each
+	 */
+	public static void remember(ResourceLocation source, AreaMemory.Need need) {
+		AreaRuntime.remember(Objects.requireNonNull(source, "source"), Objects.requireNonNull(need, "need"));
+	}
+
+	/** How far back a place can go now, in server ticks; 0 if not at all. It is asked cheaply enough for every tick. */
+	public static int rememberedTicks(ServerLevel level, AreaShape shape) {
+		Objects.requireNonNull(shape, "shape");
+		HistoryRuntime runtime = runtime(level.getServer());
+		return runtime != null ? runtime.areas.rememberedTicks(level, shape) : 0;
+	}
+
+	/**
+	 * What making a place what it was a while ago would change now. It lands on the last moment at or before the asked
+	 * one that is known of the whole place, usually less than a second earlier. Everybody and everything that is in the
+	 * place now and was in it then goes back; what is gone since comes back, what was not there yet goes. Who has left
+	 * the place stays where they are, and who came in stays where they stand.
+	 *
+	 * <p>After the write a {@link rotp.core.api.time.event.RewindAppliedEvent} ends the time abilities that began in the
+	 * place after that moment. Its rewinder is the owner of the label the plan is written with.</p>
+	 *
+	 * @param ticksAgo in server ticks, from now; the moment is fixed when this returns, however much later it is written
+	 */
+	public static AreaPlan planMoment(ServerLevel level, AreaShape shape, int ticksAgo, AreaRules rules) {
+		Objects.requireNonNull(shape, "shape");
+		Objects.requireNonNull(rules, "rules");
+		if (ticksAgo < 0) {
+			throw new IllegalArgumentException("ticksAgo must not be negative: " + ticksAgo);
+		}
+		HistoryRuntime runtime = runtime(level.getServer());
+		return runtime != null ? runtime.areas.planMoment(level, shape, ticksAgo, rules)
+				: AreaRuntime.refused(refusalWithoutRuntime(level.getServer()));
 	}
 
 	private static HistoryRuntime runtime(MinecraftServer server) {

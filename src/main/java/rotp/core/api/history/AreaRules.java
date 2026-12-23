@@ -2,15 +2,16 @@ package rotp.core.api.history;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
  * What an area write leaves as it is, on top of what the core leaves alone by itself: whatever a
- * {@link rotp.core.api.time.TimeImmunities} rule exempts from a rewind, Stand-proof things, and every container with
- * something in it.
+ * {@link rotp.core.api.time.TimeImmunities} rule exempts from a rewind, Stand-proof things, and, unless the place goes
+ * back to a moment of its recent past, every container with something in it.
  *
- * <p>Asked on the server thread while a write is planned, for each block it would change; a rule must not change the
- * world. A rule that throws makes the plan fail, and nothing is written.</p>
+ * <p>Asked on the server thread while a write is planned, for each block and each creature it would change; a rule must
+ * not change the world. A rule that throws makes the plan fail, and nothing is written.</p>
  */
 public interface AreaRules {
 	/** Nothing beyond the core's own exemptions. */
@@ -18,6 +19,14 @@ public interface AreaRules {
 
 	/** Whether the block at this position, with what it holds, stays as it is now. */
 	default boolean leavesBlock(ServerLevel level, BlockPos pos) {
+		return false;
+	}
+
+	/**
+	 * For {@link AreaHistory#planMoment}, which puts back everybody and everything in the place: whether this player,
+	 * creature or thing stays as it is now. What carries them stays with them.
+	 */
+	default boolean leavesEntity(Entity entity) {
 		return false;
 	}
 

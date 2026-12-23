@@ -13,6 +13,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 import javax.annotation.Nullable;
@@ -112,11 +113,11 @@ public final class StandUniqueness {
 	/** Another player whose Stand of this family keeps it from others; null when there is none. */
 	@Nullable
 	public static UUID otherHolder(MinecraftServer server, ResourceLocation standId, @Nullable UUID except) {
-		return otherHolder(server, standId, except, false);
+		return otherHolder(server, standId, except != null ? Set.of(except) : Set.of(), false);
 	}
 
 	@Nullable
-	private static UUID otherHolder(MinecraftServer server, ResourceLocation standId, @Nullable UUID except, boolean exact) {
+	private static UUID otherHolder(MinecraftServer server, ResourceLocation standId, Set<UUID> except, boolean exact) {
 		if (StandFamilies.isExempt(standId)) {
 			return null;
 		}
@@ -125,7 +126,7 @@ public final class StandUniqueness {
 		boolean reservations = config().reservationsCountAsHeld.get();
 		long now = System.currentTimeMillis();
 		for (Map.Entry<UUID, Holding> entry : snapshot.holdings().entrySet()) {
-			if (entry.getKey().equals(except) || !blocks(entry.getKey(), entry.getValue(), snapshot, now)) {
+			if (except.contains(entry.getKey()) || !blocks(entry.getKey(), entry.getValue(), snapshot, now)) {
 				continue;
 			}
 			if (entry.getValue().heldIds(reservations).anyMatch(id -> !StandFamilies.isExempt(id)
@@ -172,7 +173,7 @@ public final class StandUniqueness {
 		if (!isMultiplayer(server) || (!exact && holdsFamily(server, player.getUUID(), standId))) {
 			return null;
 		}
-		return otherHolder(server, standId, player.getUUID(), exact);
+		return otherHolder(server, standId, Set.of(player.getUUID()), exact);
 	}
 
 	public static boolean canPlayerGain(ServerPlayer player, ResourceLocation standId) {
@@ -393,36 +394,62 @@ public final class StandUniqueness {
 	}
 
 	/**
-	 * For a creature that is about to be made again from saved data: takes out every Stand that a disc or a player has by
-	 * now, or it would be there twice. A form of the same Stand counts as that Stand.
+	 * Takes Stands out of the saved data of a creature or a player.
 	 *
-	 * @param saved the creature's saved data, which is changed
+	 * @param saved   the data, which is changed
+	 * @param present what they are now, as saved: a Stand they still have is not asked about. Null for one who is gone
+	 * @param which   asked with the id of each Stand
 	 * @return whether a Stand was taken out
 	 */
-	public static boolean takeOutStandsHeldElsewhere(MinecraftServer server, CompoundTag saved) {
-		CompoundTag attachments = saved.getCompound(AttachmentHolder.ATTACHMENTS_NBT_KEY);
-		CompoundTag power = attachments.getCompound(savedKey(ModDataAttachmentTypes.STAND_POWER.get()));
-		boolean own = isHeldElsewhere(server, standId(power.getCompound("StandInstance")));
+	public static boolean takeStandsOut(CompoundTag saved, @Nullable CompoundTag present,
+			Predicate<ResourceLocation> which) {
+		Set<ResourceLocation> kept = present != null ? savedStands(present) : Set.of();
+		Predicate<CompoundTag> goes = power -> {
+			ResourceLocation standId = standId(power.getCompound("StandInstance"));
+			return standId != null && !kept.contains(standId) && which.test(standId);
+		};
+		CompoundTag power = savedAttachment(saved, ModDataAttachmentTypes.STAND_POWER.get());
+		boolean own = goes.test(power);
 		if (own) {
 			StandPower.takeStandOut(power);
 		}
-		boolean extra = StandSlotHolder.takeStandsOut(
-				attachments.getCompound(savedKey(ModDataAttachmentTypes.STAND_SLOTS.get())),
-				slot -> isHeldElsewhere(server, standId(slot.getCompound("StandInstance"))));
+		boolean extra = StandSlotHolder.takeStandsOut(savedAttachment(saved, ModDataAttachmentTypes.STAND_SLOTS.get()), goes);
 		return own || extra;
+	}
+
+	private static Set<ResourceLocation> savedStands(CompoundTag saved) {
+		Set<ResourceLocation> stands = new LinkedHashSet<>();
+		List<CompoundTag> powers = new ArrayList<>(
+				StandSlotHolder.savedPowers(savedAttachment(saved, ModDataAttachmentTypes.STAND_SLOTS.get())));
+		powers.add(savedAttachment(saved, ModDataAttachmentTypes.STAND_POWER.get()));
+		for (CompoundTag power : powers) {
+			ResourceLocation standId = standId(power.getCompound("StandInstance"));
+			if (standId != null) {
+				stands.add(standId);
+			}
+		}
+		return stands;
+	}
+
+	private static CompoundTag savedAttachment(CompoundTag saved, AttachmentType<?> attachment) {
+		return saved.getCompound(AttachmentHolder.ATTACHMENTS_NBT_KEY).getCompound(savedKey(attachment));
 	}
 
 	private static String savedKey(AttachmentType<?> attachment) {
 		return String.valueOf(NeoForgeRegistries.ATTACHMENT_TYPES.getKey(attachment));
 	}
 
-	private static boolean isHeldElsewhere(MinecraftServer server, @Nullable ResourceLocation standId) {
-		if (standId == null) {
-			return false;
-		}
+	/**
+	 * Whether a disc or a player has this Stand or a form of it, so that nobody else can be given it again.
+	 *
+	 * @param leaving discs and players, by id, that do not count: they will have it no more once what the caller is about
+	 *                to do is done
+	 */
+	public static boolean isHeldElsewhere(MinecraftServer server, ResourceLocation standId, Set<UUID> leaving) {
 		ResourceLocation identity = StandFamilies.identityOf(standId);
-		return StandHolders.get(server).standsOnDiscs().stream().anyMatch(id -> StandFamilies.identityOf(id).equals(identity))
-				|| otherHolder(server, standId, null) != null;
+		return StandHolders.get(server).standsOnDiscs(leaving).stream()
+				.anyMatch(id -> StandFamilies.identityOf(id).equals(identity))
+				|| otherHolder(server, standId, leaving, false) != null;
 	}
 
 	/**

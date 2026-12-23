@@ -1,31 +1,63 @@
 package rotp.core.subsystems.history.area;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
 
+import javax.annotation.Nullable;
+
 import rotp.core.api.history.AreaCounts;
 import rotp.core.subsystems.history.image.EntityImage;
+import rotp.core.subsystems.history.image.TagBytes;
 
 import net.minecraft.core.BlockPos;
 
 /**
  * A finished plan: what differs, on loaded chunks. True only for the moment it was made in.
  *
- * @param fills     what the blocks that come will hold, made and ready to be put
- * @param players   players who are put back together with the place
- * @param standsOut those of the creatures and players who come or are put back, whose Stand is out then
- * @param written   whether a cell is written: whatever it was about to do goes with it
- * @param settled   whether a cell will belong to the same state of the place as the cells written; between two such
- *                  cells nothing has to be asked whether it can stand like this
+ * @param fills   what blocks will hold, made and ready to be put
+ * @param written whether a cell is written: whatever it was about to do goes with it
+ * @param settled whether a cell will belong to the same state of the place as the cells written; between two such cells
+ *                nothing has to be asked whether it can stand like this
+ * @param rewind  what comes with it if the place goes back to a moment of its recent past; null for any other write
  */
-record AreaChange(AreaChunks chunks, AreaDelta delta, List<AreaCopies.Made> fills, List<PlayerChange> players,
-		Set<UUID> standsOut, Predicate<BlockPos> written, Predicate<BlockPos> settled, AreaCounts counts) {
+record AreaChange(AreaChunks chunks, AreaDelta delta, List<AreaCopies.Made> fills, Predicate<BlockPos> written,
+		Predicate<BlockPos> settled, AreaCounts counts, @Nullable Rewind rewind) {
 
 	record PlayerChange(UUID uuid, EntityImage before, EntityImage after) {}
 
+	/**
+	 * @param gameTime  when the moment was
+	 * @param players   the players who are put back together with the place
+	 * @param standsOut those of the creatures and players who come or are put back, whose Stand was out then
+	 * @param kept      of those who come back, the data attachments a rewind leaves alone, as they were when they ended
+	 * @param gifts     what players are handed at the end
+	 * @param staying   everybody around who does not go back
+	 */
+	record Rewind(long gameTime, List<PlayerChange> players, Set<UUID> standsOut, Map<UUID, TagBytes> kept,
+			List<AreaGifts.Gift> gifts, Set<UUID> staying) {}
+
 	boolean isEmpty() {
-		return delta.isEmpty() && players.isEmpty();
+		return delta.isEmpty() && players().isEmpty();
+	}
+
+	List<PlayerChange> players() {
+		return rewind != null ? rewind.players() : List.of();
+	}
+
+	Set<UUID> standsOut() {
+		return rewind != null ? rewind.standsOut() : Set.of();
+	}
+
+	/** Null if nothing is known of them. */
+	@Nullable
+	TagBytes keptOf(UUID being) {
+		return rewind != null ? rewind.kept().get(being) : null;
+	}
+
+	List<AreaGifts.Gift> gifts() {
+		return rewind != null ? rewind.gifts() : List.of();
 	}
 }

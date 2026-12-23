@@ -199,7 +199,8 @@ public final class HistoryEvents {
 	// last, and not for a join another listener stopped
 	@SubscribeEvent(priority = EventPriority.LOWEST)
 	public static void onEntityJoined(EntityJoinLevelEvent event) {
-		if ((HistoryRuntime.anySession || NotedBeings.any()) && event.getLevel() instanceof ServerLevel level) {
+		if ((HistoryRuntime.anySession || NotedBeings.any() || AreaRuntime.remembering())
+				&& event.getLevel() instanceof ServerLevel level) {
 			HistoryRuntime runtime = runtimeOf(level);
 			if (runtime == null) {
 				return;
@@ -210,12 +211,16 @@ public final class HistoryEvents {
 			if (NotedBeings.any()) {
 				NotedBeings.joined(runtime.server, event.getEntity());
 			}
+			if (AreaRuntime.remembering()) {
+				runtime.areas.entityJoined(event.getEntity(), event.loadedFromDisk());
+			}
 		}
 	}
 
 	@SubscribeEvent
 	public static void onEntityLeft(EntityLeaveLevelEvent event) {
-		if ((HistoryRuntime.anySession || NotedBeings.any()) && event.getLevel() instanceof ServerLevel level) {
+		if ((HistoryRuntime.anySession || NotedBeings.any() || AreaRuntime.remembering())
+				&& event.getLevel() instanceof ServerLevel level) {
 			HistoryRuntime runtime = runtimeOf(level);
 			if (runtime == null) {
 				return;
@@ -225,6 +230,9 @@ public final class HistoryEvents {
 			}
 			if (NotedBeings.any()) {
 				NotedBeings.left(runtime.server, event.getEntity(), runtime.isOwnWork(event.getEntity()));
+			}
+			if (AreaRuntime.remembering()) {
+				runtime.areas.entityLeft(event.getEntity());
 			}
 		}
 	}

@@ -20,10 +20,10 @@ import net.minecraft.world.inventory.AbstractContainerMenu;
  * A menu may go on showing a block entity that was replaced, and give out once more what that one held. The game's own
  * menus ask whether their block entity still stands there; not every other one does, so these are closed.
  */
-final class OpenMenus {
+public final class OpenMenus {
 	private static final Logger LOGGER = LogUtils.getLogger();
 	/** As far as a player reaches, with room for a mod that lets them reach farther. */
-	private static final double REACH_BLOCKS = 16.0;
+	public static final double REACH_BLOCKS = 16.0;
 
 	private OpenMenus() {}
 
@@ -52,7 +52,7 @@ final class OpenMenus {
 	}
 
 	/** Closes whatever the player has open; what lies in it goes to the inventory. */
-	static void close(ServerPlayer player) {
+	public static void close(ServerPlayer player) {
 		Class<?> menu = player.containerMenu.getClass();
 		if (!ForeignCode.run(player::closeContainer, failure -> LogOnce.warn(LOGGER, menu,
 				"World history: the menu {} failed as it was closed", menu.getName(), failure))) {

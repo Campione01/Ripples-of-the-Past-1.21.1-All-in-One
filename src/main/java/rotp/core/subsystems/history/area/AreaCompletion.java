@@ -99,7 +99,9 @@ final class AreaCompletion {
 				continue;
 			}
 			Set<ChunkPos> behind = stored.header.chunks().stream()
-					.filter(chunk -> stamps.get(new Place(level.dimension(), chunk)).join() < stored.header.number())
+					// its dimension may have come up only after the start
+					.filter(chunk -> stamps.computeIfAbsent(new Place(level.dimension(), chunk), place -> stampOf(level, chunk))
+							.join() < stored.header.number())
 					.collect(Collectors.toCollection(LinkedHashSet::new));
 			if (behind.isEmpty()) {
 				records.foundSaved(stored);
@@ -179,7 +181,8 @@ final class AreaCompletion {
 			NotTaken without = new NotTaken();
 			AreaWrite write;
 			do {
-				AreaChange change = RecordPlans.completion(chunks, written, behind::contains, stored.late(), without);
+				AreaChange change = RecordPlans.completion(chunks, written, header.whole(), behind::contains, stored.late(),
+						without);
 				counts = change.counts();
 				write = new AreaWrite(runtime, change, null);
 				result = write.apply();
@@ -187,7 +190,7 @@ final class AreaCompletion {
 			if (result == AreaRefusal.NONE) {
 				areas.stamp(chunks, behind, header.number());
 				records.finished(stored);
-				write.keep();
+				write.keep(header.entry());
 			}
 		}
 		catch (RuntimeException | Error failure) {
