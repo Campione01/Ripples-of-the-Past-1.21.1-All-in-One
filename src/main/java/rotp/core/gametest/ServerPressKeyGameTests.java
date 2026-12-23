@@ -60,6 +60,10 @@ public final class ServerPressKeyGameTests {
 			helper.assertTrue(scene.action() != null && scene.action().ability == scene.power.getAbility("punch"),
 					"Fixture: the server's press threw no punch: " + scene.action());
 			scene.idle();
+			helper.assertTrue(scene.pressesThatAreOver() == 1, "Fixture: a click is over with its action, but " + scene.pressesThatAreOver() + " are");
+			AbilityInput.keyPressMob(scene.power.getAbility("punch"), scene.user, null, InputMethod.CLICK);
+			helper.assertTrue(scene.pressesThatAreOver() == 0, "The server's next click left the one before it, long over, with its user");
+			scene.idle();
 
 			scene.client(InputEventType.PRESS_HOLD, 2);
 			helper.assertTrue(scene.guards(), "The user's next press of their own left button was dropped after the server"
@@ -78,6 +82,11 @@ public final class ServerPressKeyGameTests {
 			scene.client(InputEventType.RELEASE, held.generation);
 			helper.assertTrue(scene.guards() && scene.held() == held,
 					"The user's own click let go of the guard the server holds: " + scene.action());
+			// no key has the server's id, but a changed client could name it
+			scene.client(held.keyId, InputEventType.RELEASE, held.generation);
+			scene.client(held.keyId, InputEventType.PRESS_HOLD, held.generation + 1);
+			helper.assertTrue(scene.guards() && scene.held() == held,
+					"A packet that named the server's own press reached the guard the server holds: " + scene.action());
 			AbilityInput.keyRelease(held.keyId, scene.user);
 			helper.assertTrue(!scene.guards() && scene.held() == null, "The server could not let go of its own hold: " + scene.action());
 			helper.assertTrue(scene.user.getData(ModDataAttachmentTypes.ENTITY_ABILITY_INPUT.get()).latestInputGeneration(held.keyId) == 0L,
@@ -122,11 +131,15 @@ public final class ServerPressKeyGameTests {
 
 		// what the user's client sends for its left button, the guard bound to it, in a tick of its own
 		void client(InputEventType event, long generation) {
+			client(LEFT_BUTTON, event, generation);
+		}
+
+		void client(short keyId, InputEventType event, long generation) {
 			power.recomputeAvailableMoves();
 			Ability guard = power.getAbility("guard");
 			GameTestClientPackets.send(user, event == InputEventType.RELEASE
-					? ClAbilityInputPacket.releaseHold(LEFT_BUTTON, generation)
-					: ClAbilityInputPacket.keyPress(LEFT_BUTTON, generation, user, guard, event, 0), ClAbilityInputPacket.Handler::new);
+					? ClAbilityInputPacket.releaseHold(keyId, generation)
+					: ClAbilityInputPacket.keyPress(keyId, generation, user, guard, event, 0), ClAbilityInputPacket.Handler::new);
 		}
 
 		void idle() {
@@ -144,6 +157,11 @@ public final class ServerPressKeyGameTests {
 		HeldInputEntry held() {
 			var keys = user.getData(ModDataAttachmentTypes.ENTITY_ABILITY_INPUT.get()).heldKeys;
 			return keys.isEmpty() ? null : keys.values().iterator().next();
+		}
+
+		long pressesThatAreOver() {
+			return user.getData(ModDataAttachmentTypes.ENTITY_ABILITY_INPUT.get()).heldKeys.values().stream()
+					.filter(held -> held.action instanceof EntityActionInstance action && action.isOver()).count();
 		}
 
 		private static AtomicInteger counter() {
