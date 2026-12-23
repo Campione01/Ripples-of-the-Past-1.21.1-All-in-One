@@ -16,6 +16,7 @@ import rotp.core.api.history.WholeWorldSession;
 import rotp.core.api.history.WorldHistory;
 import rotp.core.api.power.PowerSkillUnlocks;
 import rotp.core.api.rollback.AtomicRollbackJournal;
+import rotp.core.api.time.TimeImmunities;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.ModDataAttachmentTypes;
@@ -67,6 +68,13 @@ public final class WorldHistoryRuleGameTests {
 	private static final PowerSkillUnlocks.Owner UNLOCKS = PowerSkillUnlocks.register(JojoMod.resLoc("world_history_gametest"));
 	// apart from the ids the core's other time stop tests use
 	private static int nextStopId = -8_410_000;
+	private static final String EXEMPT_STOPPER = "jojo_ripples.gametest.world_history_exempt_stopper";
+
+	static {
+		TimeImmunities.register(JojoMod.resLoc("gametest_world_history_stopper"), (entity, question, point, rewinder) ->
+				question == TimeImmunities.Question.EXEMPT_FROM_REWIND && entity.getTags().contains(EXEMPT_STOPPER)
+						&& rewinder.source().equals(JojoMod.resLoc("gametest_kept_up_stop")));
+	}
 
 	private WorldHistoryRuleGameTests() {}
 
@@ -208,7 +216,7 @@ public final class WorldHistoryRuleGameTests {
 
 	// Who keeps a stop up that goes on over the rewind is left as he is: the stop knows him by his entity, and one
 	// created from the mark's data would be another. What the rewind brings back into that stop is frozen at once and
-	// has its own AI again when the stop ends.
+	// has its own AI again when the stop ends. A stop begun after the mark goes on too if its user is exempt from the rewind.
 	@GameTest(template = "empty", timeoutTicks = 60, batch = GameTestBatches.KEPT_UP_TIME_STOP_WORLD_HISTORY)
 	public static void whoKeepsAStopUpIsLeftAndWhatReturnsIntoItIsFrozen(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
@@ -217,6 +225,7 @@ public final class WorldHistoryRuleGameTests {
 		TimeStopState state = level.getData(ModDataAttachmentTypes.TIME_STOP.get());
 		Cow keeper = helper.spawnWithNoFreeWill(EntityType.COW, new BlockPos(1, 2, 1));
 		keeper.setNoGravity(true);
+		keeper.addTag(EXEMPT_STOPPER);
 		StandPower power = give(helper, keeper, standType(helper, "the_world"));
 		power.setResolveLevel(power.getMaxResolveLevel());
 		UNLOCKS.forceUnlock(power, TimeStopLearning.TIME_STOP);
@@ -227,7 +236,9 @@ public final class WorldHistoryRuleGameTests {
 		victim.setNoGravity(true);
 		UUID victimId = victim.getUUID();
 		int stop = nextStopId--;
-		keepUpStop(helper, state, stop, new ChunkPos(scene.at(2, 2, 2)), keeper);
+		int later = nextStopId--;
+		ChunkPos cell = new ChunkPos(scene.at(2, 2, 2));
+		keepUpStop(helper, state, stop, cell, keeper);
 		helper.assertTrue(!state.shouldFreeze(keeper) && state.shouldFreeze(victim),
 				"Fixture: the keeper moves in the stop and the pig is frozen by it");
 		WholeWorldSession[] session = new WholeWorldSession[1];
@@ -257,6 +268,16 @@ public final class WorldHistoryRuleGameTests {
 			state.removeInstance(stop);
 			helper.assertTrue(!((Pig) back[0]).isNoAi() && !back[0].hasData(ModDataAttachmentTypes.TIME_STOP_PREV_NO_AI),
 					"when the stop ends the pig has the AI it had before the stop");
+			keepUpStop(helper, state, later, cell, keeper);
+			back[0].setCustomName(Component.literal("after"));
+			scene.rewind(session[0], RewindRequest.EVERYTHING);
+		});
+		helper.runAfterDelay(9, () -> {
+			scene.rewound();
+			helper.assertTrue(runs(state, later), "the stop that somebody exempt began after the mark ended with the rewind");
+			helper.assertTrue(level.getEntity(victimId) == back[0] && back[0].hasCustomName(),
+					"the rewind did not leave what that stop holds as it is");
+			state.removeInstance(later);
 			helper.succeed();
 		});
 	}

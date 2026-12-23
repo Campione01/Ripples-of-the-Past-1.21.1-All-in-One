@@ -26,6 +26,7 @@ import rotp.core.api.history.WorldHistory;
 import rotp.core.api.time.TimeImmunities;
 import rotp.core.core.JojoMod;
 import rotp.core.subsystems.ServerDuplicateCounter.StandHolders;
+import rotp.core.subsystems.history.HistoryRuntime;
 import rotp.core.subsystems.uniqueness.StandUniqueness;
 
 import net.minecraft.core.BlockPos;
@@ -105,10 +106,12 @@ final class WorldHistoryScene implements GameTestListener {
 
 	void exemptBlocksAtMark(WholeWorldSession session, BlockPos... positions) {
 		if (!blockRuleRegistered) {
-			TimeImmunities.registerRewindBlocks(JojoMod.resLoc("gametest_world_history"), (level, pos, point) -> {
+			TimeImmunities.registerRewindBlocks(JojoMod.resLoc("gametest_world_history"), (level, pos, point, rewinder) -> {
 				BlockExemption active = blockExemption;
 				return active != null && active.level() == level && active.positions().contains(pos)
-						&& point == active.session().markGameTime();
+						&& point == active.session().markGameTime()
+						&& rewinder.source().equals(active.session().source())
+						&& HistoryRuntime.of(level.getServer()).rewindingWorld();
 			});
 			blockRuleRegistered = true;
 		}

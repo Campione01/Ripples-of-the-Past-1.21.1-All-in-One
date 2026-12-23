@@ -12,7 +12,8 @@ import javax.annotation.Nullable;
  *
  * @param untouched  players and entities, by UUID, the rewind leaves exactly as they are: not moved, not restored, not
  *                   removed. The core gives this no meaning of its own; the add-on that rewinds decides who is in it.
- * @param rewinder   who rewinds, for the {@link rotp.core.api.time.event.RewindAppliedEvent} of each level
+ * @param rewinder   who rewinds, for the {@link rotp.core.api.time.event.RewindAppliedEvent} of each level and, with the
+ *                   session's source, for the rules of {@link rotp.core.api.time.TimeImmunities}
  * @param respectsTimeImmunities whether to also leave out entities and blocks exempt at the selected mark
  */
 public record RewindRequest(Set<UUID> untouched, @Nullable UUID rewinder, boolean respectsTimeImmunities) {

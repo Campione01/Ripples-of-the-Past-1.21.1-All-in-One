@@ -21,6 +21,7 @@ import rotp.core.entityattachment.TickingEntityData;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.history.apply.HeldByTimeStop;
 import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.util.functions.MathUtil;
 import rotp.core.util.functions.UtilFunctions;
@@ -492,10 +493,17 @@ public class LivingComponentGrab implements TickingEntityData {
 			GrabContext context = target.stoppedGrabContext();
 			if (context != null && context.level() == event.getLevel()
 					&& (region.intersects(target.thisEntity.getBoundingBox()) || region.intersects(context.grabber().getBoundingBox())
-							|| region.intersects(context.carrier().getBoundingBox()))) {
+							|| region.intersects(context.carrier().getBoundingBox()))
+					&& !target.wasLeftInGrip(event, context.carrier())) {
 				target.cancelStoppedGrab();
 			}
 		}
+	}
+
+	// A stop that goes on holds the target where the grip had it; any other target the rewind may have put elsewhere.
+	private boolean wasLeftInGrip(RewindAppliedEvent event, LivingEntity carrier) {
+		return event.sparesTimeAbilityOf(carrier) && HeldByTimeStop.of(event.getLevel(), event.getRewindPoint(),
+				event.getRegion(), event::sparesTimeAbilityOf).holds(thisEntity);
 	}
 
 	@SubscribeEvent(priority = EventPriority.LOWEST)

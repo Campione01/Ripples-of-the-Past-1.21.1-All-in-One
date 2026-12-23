@@ -62,6 +62,8 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public final class WorldHistoryGameTests {
 	private static final String BATCH = "jojo_ripples_world_history_";
+	/** Whom the rewinds beside the exemptions name as their user. */
+	private static final UUID REWINDER = UUID.randomUUID();
 	private record AbsentExemption(ServerLevel level, UUID uuid, WholeWorldSession session) {}
 	@Nullable private static AbsentExemption absentExemption;
 	private static boolean absentRuleRegistered;
@@ -452,7 +454,7 @@ public final class WorldHistoryGameTests {
 		WholeWorldSession session = scene.open("block_immunity");
 		scene.exemptBlocksAtMark(session, replaced, contents);
 		exemptAbsentAtMark(scene, session, removedId);
-		RewindRequest request = RewindRequest.EVERYTHING.respectingTimeImmunities();
+		RewindRequest request = RewindRequest.by(REWINDER).respectingTimeImmunities();
 
 		helper.runAfterDelay(1, () -> {
 			removed.discard();
@@ -488,6 +490,9 @@ public final class WorldHistoryGameTests {
 				helper.assertTrue(level.getEntity(removedId) == null, "the rewind recreated an exempt absent entity");
 				helper.assertTrue(level.getBlockState(ordinary).is(Blocks.STONE), "the ordinary block returned to the mark");
 				assertExemptContainers(helper, level, replaced, contents, replacement, keptContents);
+				helper.assertTrue(!TimeImmunities.exemptFromRewind(level, replaced, session.markGameTime(),
+								new TimeImmunities.Rewinder(session.source(), REWINDER)),
+						"a rule still hears of the whole-world rewind after it is over");
 				scene.rewind(session, RewindRequest.EVERYTHING);
 			});
 			helper.runAfterDelay(3, () -> {
@@ -506,10 +511,11 @@ public final class WorldHistoryGameTests {
 
 	private static void exemptAbsentAtMark(WorldHistoryScene scene, WholeWorldSession session, UUID uuid) {
 		if (!absentRuleRegistered) {
-			TimeImmunities.registerRewindEntities(JojoMod.resLoc("gametest_world_history_absent"), (level, id, point) -> {
+			TimeImmunities.registerRewindEntities(JojoMod.resLoc("gametest_world_history_absent"), (level, id, point, rewinder) -> {
 				AbsentExemption active = absentExemption;
 				return active != null && active.level() == level && active.uuid().equals(id)
-						&& point == active.session().markGameTime();
+						&& point == active.session().markGameTime()
+						&& rewinder.equals(new TimeImmunities.Rewinder(active.session().source(), REWINDER));
 			});
 			absentRuleRegistered = true;
 		}

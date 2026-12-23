@@ -12,6 +12,8 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.bus.api.Event;
 import net.neoforged.neoforge.common.NeoForge;
+import rotp.core.api.time.TimeImmunities;
+import rotp.core.api.time.TimeImmunities.Rewinder;
 
 /**
  * Posted on the game bus by a rewind (Gold Experience Requiem's Return to Zero, Bites the Dust, Mandom) on the server
@@ -91,6 +93,11 @@ public class RewindAppliedEvent extends Event {
 		return source;
 	}
 
+	/** This rewind as the one who asks {@link TimeImmunities}. */
+	public Rewinder asRewinder() {
+		return new Rewinder(source, rewinder != null ? rewinder.getUUID() : null);
+	}
+
 	/** Whether the rewind explicitly left this entity outside its restore. */
 	public boolean isExcluded(Entity entity) {
 		return excluded.contains(entity.getUUID());
@@ -98,9 +105,11 @@ public class RewindAppliedEvent extends Event {
 
 	/**
 	 * Whether the rewind did not reach this entity's time ability: a time stop it holds, begun after the rewind's point
-	 * inside the region, goes on all the same. Return to Zero reaches only the stopper within its Requiem's range.
+	 * inside the region, goes on all the same. Return to Zero reaches only the stopper within its Requiem's range, and
+	 * no rewind reaches somebody whom {@link TimeImmunities} exempts from it.
 	 */
 	public boolean sparesTimeAbilityOf(Entity user) {
-		return sparedTimeUsers.contains(user.getUUID());
+		return sparedTimeUsers.contains(user.getUUID())
+				|| TimeImmunities.exemptFromRewind(user, rewindPoint, asRewinder());
 	}
 }

@@ -32,6 +32,8 @@ import rotp.core.api.history.AreaRefusal;
 import rotp.core.api.history.AreaRules;
 import rotp.core.api.history.AreaShape;
 import rotp.core.api.history.AreaWritten;
+import rotp.core.api.history.RewindRequest;
+import rotp.core.api.time.TimeImmunities.Rewinder;
 import rotp.core.mixin.history.PersistentEntitySectionManagerHistoryAccessor;
 import rotp.core.mixin.history.ServerLevelHistoryAccessor;
 import rotp.core.subsystems.history.HistoryRuntime;
@@ -212,6 +214,12 @@ public final class AreaRuntime {
 		}
 		records.dropAfter(session.applySerialAtMark(), reached);
 	}
+
+	/**
+	 * A whole-world rewind is over, everything is as at its mark and everybody was told: here what is held over it is
+	 * written once more. Nothing holds a write yet.
+	 */
+	public void worldRewound(WholeWorldSessionImpl session, RewindRequest request, Rewinder rewinder) {}
 
 	// ---- the recent past
 
