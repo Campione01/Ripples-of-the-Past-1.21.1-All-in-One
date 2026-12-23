@@ -143,7 +143,7 @@ public final class SkillBarFramesSmokeTest {
 		require(line.hasTextLine(), "the classic bar keeps the line of its switch hint");
 		line.isSelectingAbility = true;
 		line.textOverSlots = true;
-		require(!line.hasTextLine(), "the R775 bar has its number keys and hint over its slots: no line is kept under it");
+		require(!line.hasTextLine(), "the R775 bar has its number keys over its slots: no line is kept under it");
 		PowerHudControlsElement.ExtraRowUI row = new PowerHudControlsElement.ExtraRowUI();
 		require(row.showsTitle(), "an add-on's row shows its title");
 		row.selecting = true;
@@ -201,7 +201,7 @@ public final class SkillBarFramesSmokeTest {
 				"the bar is laid out by its look");
 		require(hud.contains("y+=hotbar.textOverSlots?-LINE_GAP:SLOT_HEIGHT+4;if(hotbar.isSelectingAbility){")
 				&& hud.contains("row.textOverSlots?y-LINE_GAP:underY,textColor);"),
-				"the number keys and the hint stand in the gap over the slots, or on the line under them, by the look");
+				"the number keys stand in the gap over the slots, or on the line under them, by the look");
 		String controls = body(hud, "publicvoidrenderControls(");
 		require(controls.contains("booleansteel=!UiLook.classic();")
 				&& controls.contains("if(!steel){renderClassicBindRow(guiGraphics,bind,x,y,mc,alpha);}else{"

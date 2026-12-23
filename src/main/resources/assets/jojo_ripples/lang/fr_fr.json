@@ -1000,8 +1000,6 @@
   "ripples_hud.hotbar_switch": "(Maintenir %s, puis un chiffre)",
   "ripples_hud.hotbar_switch.scroll": "(Maintenir %s, puis un chiffre ou molette)",
   "ripples_hud.hotbar_switch.wheel": "(Maintenir %s pour choisir)",
-  "ripples_hud.temporal.cancels_left": "%1$s : %2$s (reste %3$s)",
-  "ripples_hud.temporal.stored": "%1$s : %2$s (%3$s s gardées)",
   "jojo_ripples.class.stand": "Stand : %s",
   "jojo_ripples.class.player_power": "Pouvoir de personnage : %s",
   "power.jojo_ripples.hamon": "Onde",
