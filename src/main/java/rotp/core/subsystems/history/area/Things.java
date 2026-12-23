@@ -6,13 +6,17 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.function.ObjLongConsumer;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import javax.annotation.Nullable;
 
 import rotp.core.api.history.MadeOf;
+import rotp.core.init.ModItemDataComponents;
 import rotp.core.mechanics.standdisc.StandDiscItem;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.subsystems.history.copy.BlockCopies;
@@ -25,7 +29,9 @@ import rotp.core.subsystems.uniqueness.StandFamilies;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -50,6 +56,13 @@ final class Things {
 	private static final List<DataComponentType<?>> CONTENTS = List.of(DataComponents.CONTAINER, DataComponents.BUNDLE_CONTENTS,
 			DataComponents.CHARGED_PROJECTILES);
 
+	/** What is no longer the same about an item that was used or filled, as saved data names it. */
+	private static final Set<String> CHANGED_BY_USE = Stream.concat(CONTENTS.stream(), Stream.of(DataComponents.DAMAGE,
+			ModItemDataComponents.BUBBLE_GLOVES_AMMO.get(), ModItemDataComponents.TOMMY_GUN_AMMO.get(),
+			ModItemDataComponents.TOMMY_GUN_GUNSHOT_TICKS.get(), ModItemDataComponents.HAMON_OILED_USES.get(),
+			ModItemDataComponents.WALKMAN_DATA.get(), ModItemDataComponents.TRACKER_ID.get()))
+			.map(type -> BuiltInRegistries.DATA_COMPONENT_TYPE.getKey(type).toString()).collect(Collectors.toUnmodifiableSet());
+
 	/** Whose a number in the books is. */
 	enum Holder {
 		/** A player who goes back. */
@@ -63,7 +76,10 @@ final class Things {
 	/** What is followed through the time: all things of a kind together, or those of one form. */
 	sealed interface Counted permits Kind, Thing {}
 
-	/** Things that may stand for each other: those of one form, or any of an item that does not stack, for use changes them. */
+	/**
+	 * Things that may stand for each other: those of one form; and of an item that does not stack, for use changes it, all
+	 * that differ only in how far they were used and in what is in them. A sword with another enchantment is another kind.
+	 */
 	static final class Kind implements Counted {
 		final Item item;
 		/** Whether it is nothing but one {@link Thing}. */
@@ -99,6 +115,11 @@ final class Things {
 		/** How many of those must not vanish; the others belong to the place. */
 		long openGoods() {
 			return Math.min(Math.max(0L, goods), open());
+		}
+
+		/** Those others: blocks, and what was set down. */
+		long openFixtures() {
+			return open() - openGoods();
 		}
 
 		/** How many come back that nobody has now. */
@@ -238,7 +259,8 @@ final class Things {
 
 	private final HolderLookup.Provider registries;
 	private final Map<CompoundTag, Thing> byForm = new HashMap<>();
-	private final Map<Item, Kind> ofItem = new HashMap<>();
+	/** The kinds of what does not stack, by what all of a kind have in common. */
+	private final Map<CompoundTag, Kind> bySameness = new HashMap<>();
 	private final Map<BlockState, Placed> placed = new IdentityHashMap<>();
 
 	Things(HolderLookup.Provider registries) {
@@ -289,13 +311,40 @@ final class Things {
 		if (one.isEmpty() || counted != one) {
 			return of(counted);
 		}
-		CompoundTag holder = new CompoundTag();
-		holder.put("inside", form.getCompound(SavedStack.COMPONENTS));
 		boolean isTakenOut = StandDiscItem.isPutOut(one);
 		StandInstance stand = isTakenOut ? StandDiscItem.getStandInstance(one) : null;
 		Kind kind = one.getMaxStackSize() > 1 || isTakenOut ? new Kind(one.getItem(), true)
-				: ofItem.computeIfAbsent(one.getItem(), item -> new Kind(item, false));
-		return new Thing(form, one, kind, in(holder), stand != null ? StandFamilies.identityOf(stand.getStandId()) : null);
+				: bySameness.computeIfAbsent(samenessOf(form), same -> new Kind(one.getItem(), false));
+		return new Thing(form, one, kind, inside(form.getCompound(SavedStack.COMPONENTS)),
+				stand != null ? StandFamilies.identityOf(stand.getStandId()) : null);
+	}
+
+	/** An item without what use changes on it, and without what is in it, for that is in the books by itself. */
+	private CompoundTag samenessOf(CompoundTag form) {
+		CompoundTag components = form.getCompound(SavedStack.COMPONENTS);
+		CompoundTag same = new CompoundTag();
+		for (String name : components.getAllKeys()) {
+			if (!CHANGED_BY_USE.contains(name) && !holdsSomething(name, components.get(name))) {
+				same.put(name, components.get(name));
+			}
+		}
+		CompoundTag sameness = new CompoundTag();
+		sameness.putString(SavedStack.ID, form.getString(SavedStack.ID));
+		sameness.put(SavedStack.COMPONENTS, same);
+		return sameness;
+	}
+
+	private boolean holdsSomething(String name, Tag component) {
+		CompoundTag alone = new CompoundTag();
+		alone.put(name, component);
+		return !inside(alone).isEmpty();
+	}
+
+	/** What an item holds, by all it says of itself or by a part of that. */
+	private Map<Thing, Long> inside(CompoundTag components) {
+		CompoundTag holder = new CompoundTag();
+		holder.put("inside", components);
+		return in(holder);
 	}
 
 	/** The same item as it is new: a block that was placed keeps no name and no pattern its item had. */

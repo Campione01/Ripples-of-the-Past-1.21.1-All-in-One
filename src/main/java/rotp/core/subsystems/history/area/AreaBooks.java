@@ -356,8 +356,9 @@ final class AreaBooks {
 		handBackToEach(all);
 		explainByDrops(all);
 		explainByRecipes();
-		// somebody may have taken as many again as they had put in, but then there would be fewer of them in the world
-		handBack(all, claims(PlayerLosses::dueAtMost, (losses, there) -> there.kind.open()));
+		// somebody may have taken as many again as they had put in, but then there would be fewer of them in the world; only
+		// of blocks and what was set down, for everything else stays with whoever has it
+		handBack(all, claims(PlayerLosses::dueAtMost, (losses, there) -> there.kind.openFixtures()));
 		keepTheRest();
 	}
 
