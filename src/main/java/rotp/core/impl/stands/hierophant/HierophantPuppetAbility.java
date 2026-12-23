@@ -284,7 +284,7 @@ public class HierophantPuppetAbility extends StandEntityAbility {
 	@Override
 	public Component getName(Power<?> context) {
 		if (hasPuppetUnderControl(PowerClass.STAND.cast(context))) {
-			return abilityName(context, ".release");
+			return abilityName(context, StandManualInput.isShiftHeld(context.getUser()) ? ".tear" : ".release");
 		}
 		return super.getName(context);
 	}

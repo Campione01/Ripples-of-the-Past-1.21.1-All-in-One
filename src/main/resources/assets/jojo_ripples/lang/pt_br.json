@@ -2394,6 +2394,7 @@
   "jojo.ge_item_marked.2": "(Você pode rastrear a localização deste item e transformá-lo em uma forma de vida à distância)",
   "jojo_ripples.skill.puppet": "Puppet",
   "jojo_ripples.skill.puppet.desc": "Hierophant Green uncoils its body and slides inside an entity, letting you mechanically control the target's movements.",
+  "jojo_ripples.skill.puppet.stats": "",
   "jojo_ripples.skill.puppet.controls": "Special ability",
   "jojo_ripples.ability.puppet": "Puppet",
   "jojo_ripples.ability.puppet.release": "Release Puppet",

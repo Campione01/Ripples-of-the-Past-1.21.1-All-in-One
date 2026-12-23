@@ -77,7 +77,7 @@ public class StandInitHierophantGreen {
 
 				.addSkill(StandUnlockableSkill.startingAbility("guard"))
 				.addSkill(StandUnlockableSkill.unlockableAbility("emerald_splash", 150))
-				.addSkill(StandUnlockableSkill.unlockableAbility("puppet", 500).setIncomplete())
+				.addSkill(StandUnlockableSkill.unlockableAbility("puppet", 500))
 				.addSkill(new StandUnlockableSkill("emerald_splash_concentrated")
 						.setUnlockedByTraining()
 						.withAbility("emerald_splash_concentrated")
