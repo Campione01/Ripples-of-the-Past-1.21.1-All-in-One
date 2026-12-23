@@ -52,7 +52,7 @@ final class RecordPlans {
 	 * stays as it is, and so does a container with something in it. A container that comes back is empty, for what it held
 	 * has gone elsewhere with the write; so does anything that was set down. Creatures the write brought or changed stay as
 	 * they are, and so do players. What {@link NotUndone} names stays away, unless whoever made the write was handed it and
-	 * still has it: then it goes out of their bag and back to where it stood.
+	 * still has it: then it goes out of their bag and back to where it stood, if the rules do not leave that bag alone.
 	 *
 	 * @param header      of the write that is undone
 	 * @param older       earlier writes that share cells with it, the newest first: where one of them was undone since, the
@@ -66,7 +66,7 @@ final class RecordPlans {
 		HolderLookup.Provider registries = level.registryAccess();
 		long gameTime = header.entry().gameTime();
 		NotUndone notUndone = written.notUndone();
-		OwnersBag bag = new OwnersBag(level, header.entry().label().owner());
+		OwnersBag bag = new OwnersBag(level, rules.leavesOwnersBag() ? null : header.entry().label().owner());
 		Long2ObjectMap<CompoundTag> data = new Long2ObjectOpenHashMap<>();
 		Rewinder writer = header.writer();
 		AreaPlanner planner = new AreaPlanner(chunks, rules, writer, gameTime, pos -> false,

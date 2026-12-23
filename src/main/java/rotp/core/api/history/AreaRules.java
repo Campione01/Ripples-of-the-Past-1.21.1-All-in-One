@@ -51,4 +51,12 @@ public interface AreaRules {
 	default boolean changedByItself(ServerLevel level, BlockPos pos, BlockState written, BlockState now) {
 		return false;
 	}
+
+	/**
+	 * For the undo of a write: whether the owner of its label keeps what the write had handed them. Such a block or thing
+	 * then stays as the write has made it. For an undo that they have not asked for themselves.
+	 */
+	default boolean leavesOwnersBag() {
+		return false;
+	}
 }

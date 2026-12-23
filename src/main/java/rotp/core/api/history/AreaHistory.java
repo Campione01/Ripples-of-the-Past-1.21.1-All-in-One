@@ -99,7 +99,8 @@ public final class AreaHistory {
 	 *
 	 * <p>After a write of {@link #planMoment} nothing comes back that has been handed to a player, and what somebody who
 	 * went back had broken stays whole. Only the owner of the write's label pays such a block or thing out of their bag
-	 * again: it stands where it stood as far as they are online and still have it. Whatever was set down comes back empty.</p>
+	 * again: it stands where it stood as far as they are online and still have it, and not at all if
+	 * {@link AreaRules#leavesOwnersBag} says so. Whatever was set down comes back empty.</p>
 	 */
 	public static AreaPlan planUndo(MinecraftServer server, UUID id, AreaRules rules) {
 		Objects.requireNonNull(id, "id");
