@@ -17,6 +17,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntityAttachment;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.WalkAnimationState;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
@@ -66,7 +67,7 @@ public final class PlayerFormRenderer {
         var renderer = Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(body);
         if (renderer == null) return;
         float partialTick = event.getPartialTick();
-        copyPose(player, body, partialTick);
+        copyPose(player, body);
         Style style = STYLES.get(form.source());
         if (style != null) style.prepare.accept(player, body);
 
@@ -149,7 +150,8 @@ public final class PlayerFormRenderer {
         return proxy.body;
     }
 
-    private static void copyPose(Player player, LivingEntity body, float partialTick) {
+    // Runs on every drawn frame: it takes the player's values at both ends of the tick, and the renderer goes between them.
+    private static void copyPose(Player player, LivingEntity body) {
         body.setPos(player.getX(), player.getY(), player.getZ());
         body.xo = player.xo;
         body.yo = player.yo;
@@ -166,13 +168,22 @@ public final class PlayerFormRenderer {
         body.tickCount = player.tickCount;
         body.swinging = player.swinging;
         body.swingTime = player.swingTime;
+        body.attackAnim = player.attackAnim;
+        body.oAttackAnim = player.oAttackAnim;
         body.hurtTime = player.hurtTime;
         body.deathTime = player.deathTime;
-        // Both interpolation endpoints take the player's walk speed.
-        float speed = player.walkAnimation.speed(partialTick);
-        body.walkAnimation.update(speed, 1.0F);
-        body.walkAnimation.update(speed, 1.0F);
+        copyWalk(player.walkAnimation, body.walkAnimation);
         body.setInvisible(player.isInvisible());
+    }
+
+    /** Gives the target the source's walk speed, the speed a tick before and the position; a second call changes nothing. */
+    static void copyWalk(WalkAnimationState source, WalkAnimationState target) {
+        // the fields are private: an update adds the new speed to the position and keeps the speed before it as the old one
+        target.setSpeed(0.0F);
+        target.update(source.position() - target.position(), 1.0F);
+        target.setSpeed(source.speed(0.0F));
+        target.update(0.0F, 1.0F);
+        target.setSpeed(source.speed());
     }
 
     private record Proxy(Form form, LivingEntity body) {}
