@@ -78,6 +78,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -1074,6 +1075,47 @@ public final class WorldHistoryDataGameTests {
 					"the player who logged in is at the mark after his login's tick");
 			PendingStore store = PendingStore.existingGlobal(scene.server);
 			helper.assertTrue(store.players().isEmpty() && !PendingStore.anyPlayer, "nothing waits any more");
+			helper.succeed();
+		});
+	}
+
+	// Another mod fails in the middle of putting a player back at the login: they go on with what their file held, and what
+	// waited for them is not written over that by a later save.
+	@GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "login_failed")
+	public static void aPlayerWhoCannotBePutBackAtTheLoginGoesOnWithTheirOwn(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.floor(2);
+		ServerPlayer player = scene.player(1.5, 2.0, 1.5);
+		UUID uuid = player.getUUID();
+		player.getInventory().setItem(0, new ItemStack(Items.DIAMOND, 7));
+		WholeWorldSession session = scene.open("login_failed");
+		int[] respawns = { 0 };
+		Consumer<PlayerEvent.PlayerRespawnEvent> failsOnce = event -> {
+			if (event.getEntity().getUUID().equals(uuid) && ++respawns[0] == 1) {
+				throw new IllegalStateException("Injected respawn failure");
+			}
+		};
+		helper.runAfterDelay(1, () -> {
+			player.getInventory().setItem(0, new ItemStack(Items.DIRT));
+			scene.server.getPlayerList().remove(player);
+			scene.rewind(session, RewindRequest.EVERYTHING);
+		});
+		helper.runAfterDelay(2, () -> {
+			scene.rewound();
+			helper.assertTrue(PendingStore.global(scene.server).player(uuid) != null, "Fixture: the player's data waits");
+			scene.login(player.getGameProfile());
+			NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerRespawnEvent.class, failsOnce);
+			scene.afterTest(() -> NeoForge.EVENT_BUS.unregister(failsOnce));
+		});
+		helper.runAfterDelay(3, () -> {
+			ServerPlayer now = scene.online(uuid);
+			helper.assertTrue(respawns[0] == 2 && now != null && now.getInventory().getItem(0).is(Items.DIRT)
+					&& now.connection.player == now, "after " + respawns[0] + " respawns the player holds "
+							+ (now != null ? now.getInventory().getItem(0) : "nothing and is gone"));
+			scene.server.getPlayerList().remove(now);
+			PendingWork.worldSaved(scene.server);
+			helper.assertTrue(itemInFile(scene, uuid).equals("minecraft:dirt"),
+					"a later save writes over the player's file: " + itemInFile(scene, uuid));
 			helper.succeed();
 		});
 	}

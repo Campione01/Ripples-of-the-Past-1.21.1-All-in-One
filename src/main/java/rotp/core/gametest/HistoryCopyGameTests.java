@@ -68,6 +68,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -85,7 +86,9 @@ import net.minecraft.world.level.block.state.properties.BedPart;
 import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.level.portal.DimensionTransition;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.energy.IEnergyStorage;
@@ -725,6 +728,78 @@ public final class HistoryCopyGameTests {
 				&& made.getItem(0).getCount() == 4, "the boat came back without what lay in it");
 		helper.assertTrue(wrong.isEmpty(), wrong.toString());
 		helper.succeed();
+	}
+
+	// A creature that only went through a portal is still there: it is found, and no second one is made for its copy.
+	@GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "single_creatures")
+	public static void aCreatureInAnotherDimensionIsNotMadeAgain(GameTestHelper helper) {
+		ServerLevel level = helper.getLevel();
+		ServerLevel nether = level.getServer().getLevel(Level.NETHER);
+		Pig pig = helper.spawnWithNoFreeWill(EntityType.PIG, new BlockPos(2, 2, 2));
+		EntityCopy copy = WorldCopies.takeEntity(pig);
+		Entity there = pig.changeDimension(new DimensionTransition(nether, new Vec3(0.5, 100.0, 0.5), Vec3.ZERO, 0.0F, 0.0F,
+				DimensionTransition.DO_NOTHING));
+		try {
+			helper.assertTrue(pig.isRemoved() && WorldCopies.findEntity(level.getServer(), copy) == there,
+					"the pig in the Nether is not found: " + WorldCopies.findEntity(level.getServer(), copy));
+			helper.assertTrue(WorldCopies.makeEntity(level, copy, ProofItems.STAY) == null && WorldCopies.canMake(level, copy),
+					"a second pig is made while the first lives, or none could be made after it");
+			for (Runnable elsewhere : List.<Runnable>of(() -> WorldCopies.load(there, copy, ProofItems.STAY),
+					() -> WorldCopies.putBack(there, copy, ProofItems.STAY),
+					() -> WorldCopies.makeEntity(nether, copy, ProofItems.STAY), () -> WorldCopies.canMake(nether, copy))) {
+				boolean refused = false;
+				try {
+					elsewhere.run();
+				}
+				catch (IllegalArgumentException expected) {
+					refused = true;
+				}
+				helper.assertTrue(refused, "the pig of the copy is put at its old place in the wrong dimension");
+			}
+		}
+		finally {
+			there.discard();
+		}
+		helper.succeed();
+	}
+
+	// A creature that left with its chunk is still stored there. If one that was made for its copy stays, that is the only one
+	// from then on, whatever becomes of it. If the step is taken back in the same tick, the stored one is.
+	@NoGameTestChunkMargin
+	@GameTest(template = "empty", timeoutTicks = 600, batch = BATCH + "stored_creatures")
+	public static void aStoredCreatureDoesNotComeBackBesideTheOneMadeForIt(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ServerLevel level = scene.level;
+		GameTestChunkTickets tickets = new GameTestChunkTickets(helper);
+		ChunkPos chunk = new ChunkPos(GameTestChunkTickets.offGridCell(helper, 36));
+		tickets.holdChunk(chunk);
+		scene.afterTest(() -> WorldHistoryDataGameTests.clearFarPlace(level, chunk));
+		int y = scene.at(0, 2, 0).getY();
+		Pig replaced = helper.spawnWithNoFreeWill(EntityType.PIG, new BlockPos(1, 2, 1));
+		Pig stored = helper.spawnWithNoFreeWill(EntityType.PIG, new BlockPos(3, 2, 3));
+		EntityCopy ofReplaced = WorldCopies.takeEntity(replaced);
+		EntityCopy ofStored = WorldCopies.takeEntity(stored);
+		replaced.setPos(chunk.getBlockAt(4, y, 8).getBottomCenter());
+		stored.setPos(chunk.getBlockAt(10, y, 8).getBottomCenter());
+		helper.runAfterDelay(1, () -> {
+			tickets.release();
+			scene.when(() -> replaced.isRemoved() && stored.isRemoved(), 300, "the far chunk and the pigs in it unload", () -> {
+				Entity takenBack = WorldCopies.makeEntity(level, ofStored, ProofItems.STAY).entity();
+				Entity made = WorldCopies.makeEntity(level, ofReplaced, ProofItems.STAY).entity();
+				helper.assertTrue(WorldCopies.addEntity(takenBack) && WorldCopies.addEntity(made), "the pigs are not back");
+				WorldCopies.takeOut(takenBack);
+				helper.runAfterDelay(1, () -> {
+					made.discard();
+					tickets.holdChunk(chunk);
+					scene.when(() -> level.getEntity(stored.getUUID()) != null, 200,
+							"the pig whose copy was taken back loads with its chunk", () -> {
+								helper.assertTrue(level.getEntity(replaced.getUUID()) == null,
+										"the stored pig is back although the one made for it was there since");
+								helper.succeed();
+							});
+				});
+			});
+		});
 	}
 
 	// The table for whoever puts a pack together, through the command that writes it.
