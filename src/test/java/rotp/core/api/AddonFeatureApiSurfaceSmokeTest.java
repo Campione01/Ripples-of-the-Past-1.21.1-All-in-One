@@ -329,6 +329,7 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 					method.getDeclaringClass().getName() + "#" + method.getName() + " must stay public static");
 		}
 		requirePublic("rotp.core.api.history.AreaPlan", "write", "rotp.core.api.history.AreaLabel");
+		requirePublic("rotp.core.api.history.AreaPlan", "visitBlocks", "rotp.core.api.history.AreaPlan$BlockVisitor");
 
 		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_FATE_LEDGER_V1), "the fate ledger is not advertised");
 		String ledger = "rotp.core.api.fate.FateLedger";

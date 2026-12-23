@@ -50,6 +50,11 @@ final class PlannedWrite implements AreaPlan {
 		}
 
 		@Override
+		public AreaRefusal visitBlocks(BlockVisitor visitor) {
+			return refusal;
+		}
+
+		@Override
 		public AreaWritten write(AreaLabel label) {
 			return AreaWritten.refused(refusal);
 		}
@@ -85,6 +90,23 @@ final class PlannedWrite implements AreaPlan {
 	@Override
 	public AreaCounts counts() {
 		return counts;
+	}
+
+	@Override
+	public AreaRefusal visitBlocks(BlockVisitor visitor) {
+		Objects.requireNonNull(visitor, "visitor");
+		if (refusal != AreaRefusal.NONE) {
+			return refusal;
+		}
+		Planned now = planner.look();
+		if (now.change() != null) {
+			for (ChunkDelta chunk : now.change().delta().cells()) {
+				for (int index = 0; index < chunk.size(); index++) {
+					visitor.visit(chunk.pos(index), chunk.before(index), chunk.after(index));
+				}
+			}
+		}
+		return now.refusal();
 	}
 
 	@Override

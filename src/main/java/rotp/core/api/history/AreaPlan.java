@@ -1,10 +1,23 @@
 package rotp.core.api.history;
 
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.state.BlockState;
+
 /**
  * What writing a place would do now. Making a plan changes nothing and may be done at any time on the server thread; it
  * describes the moment it was made in.
  */
 public interface AreaPlan {
+	/** Is told of one block that would change. */
+	@FunctionalInterface
+	interface BlockVisitor {
+		/**
+		 * @param now  what is there
+		 * @param then what would be there after the write
+		 */
+		void visit(BlockPos pos, BlockState now, BlockState then);
+	}
+
 	/** {@link AreaRefusal#NONE}, or why this cannot be written now. */
 	AreaRefusal refusal();
 
@@ -14,6 +27,15 @@ public interface AreaPlan {
 	default boolean ready() {
 		return refusal() == AreaRefusal.NONE;
 	}
+
+	/**
+	 * Goes through every block that would change now, chunk by chunk, for an ability that shows what is about to happen.
+	 * A block that stays and would hold something else is not one of them. The place is looked at again for it, which
+	 * takes as long as making the plan did.
+	 *
+	 * @return {@link AreaRefusal#NONE}, or why the place could not be written now; then nothing was visited
+	 */
+	AreaRefusal visitBlocks(BlockVisitor visitor);
 
 	/**
 	 * Writes the place in this tick, wholly or not at all. Runs only from {@link WorldHistory#runAtSafePoint}. Open

@@ -489,6 +489,13 @@ public final class AreaMomentGameTests {
 				AreaPlan plan = AreaHistory.planMoment(level, shape, ago, AreaRules.NONE);
 				helper.assertTrue(plan.ready(), "the place can go back " + ago + " ticks: " + plan.refusal());
 				seen[0] = Picture.of(scene);
+				Map<BlockPos, BlockState> told = new HashMap<>();
+				AreaRefusal refusal = plan.visitBlocks((pos, now, becomes) -> {
+					helper.assertTrue(level.getBlockState(pos) == now, "it is told what stands at " + pos + ": " + now);
+					told.put(pos, becomes);
+				});
+				helper.assertTrue(refusal == AreaRefusal.NONE && told.size() == plan.counts().blocksChanged(),
+						"it is told of every block that would change: " + told.size() + ", " + refusal + ", " + plan.counts());
 				if (failFirst) {
 					failAtTheLastStep(plan, write);
 					seen[0].requireSame(helper, Picture.of(scene), "after a fault at the last step");
@@ -499,6 +506,8 @@ public final class AreaMomentGameTests {
 						&& written.counts().creaturesReturned().containsKey(EntityType.ARMOR_STAND)
 						&& written.counts().creaturesGone().containsKey(EntityType.ARMOR_STAND),
 						"the place goes back with all that was in it: " + written);
+				told.forEach((pos, becomes) -> helper.assertTrue(level.getBlockState(pos) == becomes,
+						"and it becomes what was told at " + pos + ": " + becomes));
 				seen[1] = Picture.of(scene);
 			}, () -> {
 				helper.assertTrue(rewinds.size() == known + 1, "the time abilities hear of the one write that stands: "
