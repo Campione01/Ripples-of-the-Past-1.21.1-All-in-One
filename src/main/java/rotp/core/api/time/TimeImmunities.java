@@ -13,6 +13,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import rotp.core.core.JojoMod;
+import rotp.core.util.mod.LogOnce;
 
 /**
  * Owner-keyed rules for add-ons that share a time acceleration or leave a target out of a slowdown or rewind.
@@ -125,7 +126,9 @@ public final class TimeImmunities {
 				}
 			}
 			catch (RuntimeException failure) {
-				JojoMod.getLogger().error("Time immunity rule {} failed.", entry.owner(), failure);
+				// a rewind asks for every block and creature
+				LogOnce.error(JojoMod.getLogger(), entry.rule().getClass(),
+						"Time immunity rule {} failed; this is logged once", entry.owner(), failure);
 			}
 		}
 		return false;

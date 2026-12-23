@@ -114,6 +114,12 @@ public final class TimeStopScheduledTickHold<T> {
 		chunk.setUnsaved(true);
 	}
 
+	/** Ticks of its place's own time left until this queued tick is due; the queue itself shows only a projection. */
+	public double leftTicks(ScheduledTick<T> tick, long now) {
+		Balance balance = balances.get(new Key(tick.pos(), tick.type()));
+		return balance == null ? Math.max(0, tick.triggerTick() - now) : balance.remaining(now);
+	}
+
 	public ScheduledTick<T> schedule(ScheduledTick<T> tick) {
 		if (level == null || ticks.hasScheduledTick(tick.pos(), tick.type())) return tick;
 		// Empty queues do not participate in the index walk when a field changes.

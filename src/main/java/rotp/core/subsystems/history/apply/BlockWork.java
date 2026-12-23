@@ -15,6 +15,7 @@ import rotp.core.subsystems.history.image.TagBytes;
 import rotp.core.subsystems.history.journal.BlockJournal;
 import rotp.core.subsystems.history.journal.ChunkPage;
 import rotp.core.subsystems.history.journal.HistoryChunk;
+import rotp.core.subsystems.history.journal.SilentWriteListeners;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -70,6 +71,9 @@ public final class BlockWork {
 			undo.add(new Undo(level, chunk, pos, old, oldBlockEntity));
 		}
 		BlockJournal.recordSilentWrite(chunk, level, pos, old, writer);
+		if (toClient) {
+			SilentWriteListeners.beforeWrite(level, pos);
+		}
 		if (((HistoryChunk) chunk).jojo_ripples$setBlockStateSilently(pos, target) == null
 				|| chunk.getBlockState(pos) != target) {
 			if (undo != null || !toClient) {
@@ -166,10 +170,11 @@ public final class BlockWork {
 	/**
 	 * Puts back every block entity of a loaded chunk whose saved data differs from the image.
 	 *
-	 * @param counts adds to [0] the block entities replaced and to [1] those whose marked data could not be used
+	 * @param counts  adds to [0] the block entities replaced and to [1] those whose marked data could not be used
+	 * @param loading whether the chunk is still being loaded: nobody outside may look at it then
 	 */
 	public static void restoreBlockEntities(ServerLevel level, LevelChunk chunk, ChunkImage image,
-			List<BlockEntityUndo> undo, int[] counts) {
+			List<BlockEntityUndo> undo, int[] counts, boolean loading) {
 		HolderLookup.Provider registries = level.registryAccess();
 		for (Long2ObjectMap.Entry<TagBytes> entry : image.blockEntities.long2ObjectEntrySet()) {
 			BlockPos pos = BlockPos.of(entry.getLongKey());
@@ -179,8 +184,12 @@ public final class BlockWork {
 			if (marked.equals(now)) {
 				continue;
 			}
-			if (!replaceBlockEntity(chunk, pos, marked, registries,
-					() -> undo.add(new BlockEntityUndo(level, chunk, pos, now)))) {
+			if (!replaceBlockEntity(chunk, pos, marked, registries, () -> {
+				undo.add(new BlockEntityUndo(level, chunk, pos, now));
+				if (!loading) {
+					SilentWriteListeners.beforeWrite(level, pos);
+				}
+			})) {
 				counts[1]++;
 				throw new IllegalStateException("History block entity replacement failed at " + pos);
 			}

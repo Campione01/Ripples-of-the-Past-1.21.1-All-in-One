@@ -38,7 +38,9 @@ import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.StandUtil.AwakeningRoll;
+import rotp.core.powersystem.standpower.slots.StandSlotHolder;
 import rotp.core.powersystem.standpower.type.StandType;
+import rotp.core.subsystems.ServerDuplicateCounter.StandHolders;
 import rotp.core.subsystems.uniqueness.PlayerStandRegistry.Holding;
 import rotp.core.subsystems.uniqueness.PlayerStandRegistry.Reservation;
 import rotp.core.subsystems.uniqueness.PlayerStandRegistry.Snapshot;
@@ -65,6 +67,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.attachment.AttachmentHolder;
+import net.neoforged.neoforge.attachment.AttachmentType;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.event.AddReloadListenerEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
@@ -384,10 +387,42 @@ public final class StandUniqueness {
 	 * yet. His name and his last-seen time stay.
 	 */
 	public static void syncOffline(MinecraftServer server, UUID player, CompoundTag saved) {
-		ResourceLocation attachment = NeoForgeRegistries.ATTACHMENT_TYPES.getKey(ModDataAttachmentTypes.STAND_POWER.get());
-		if (!HistoryPreservation.isPlayerAttachmentKept(String.valueOf(attachment))) {
+		if (!HistoryPreservation.isPlayerAttachmentKept(savedKey(ModDataAttachmentTypes.STAND_POWER.get()))) {
 			rederive(server, PlayerStandRegistry.get(server), player, saved, System.currentTimeMillis());
 		}
+	}
+
+	/**
+	 * For a creature that is about to be made again from saved data: takes out every Stand that a disc or a player has by
+	 * now, or it would be there twice. A form of the same Stand counts as that Stand.
+	 *
+	 * @param saved the creature's saved data, which is changed
+	 * @return whether a Stand was taken out
+	 */
+	public static boolean takeOutStandsHeldElsewhere(MinecraftServer server, CompoundTag saved) {
+		CompoundTag attachments = saved.getCompound(AttachmentHolder.ATTACHMENTS_NBT_KEY);
+		CompoundTag power = attachments.getCompound(savedKey(ModDataAttachmentTypes.STAND_POWER.get()));
+		boolean own = isHeldElsewhere(server, standId(power.getCompound("StandInstance")));
+		if (own) {
+			StandPower.takeStandOut(power);
+		}
+		boolean extra = StandSlotHolder.takeStandsOut(
+				attachments.getCompound(savedKey(ModDataAttachmentTypes.STAND_SLOTS.get())),
+				slot -> isHeldElsewhere(server, standId(slot.getCompound("StandInstance"))));
+		return own || extra;
+	}
+
+	private static String savedKey(AttachmentType<?> attachment) {
+		return String.valueOf(NeoForgeRegistries.ATTACHMENT_TYPES.getKey(attachment));
+	}
+
+	private static boolean isHeldElsewhere(MinecraftServer server, @Nullable ResourceLocation standId) {
+		if (standId == null) {
+			return false;
+		}
+		ResourceLocation identity = StandFamilies.identityOf(standId);
+		return StandHolders.get(server).standsOnDiscs().stream().anyMatch(id -> StandFamilies.identityOf(id).equals(identity))
+				|| otherHolder(server, standId, null) != null;
 	}
 
 	/**
@@ -451,8 +486,8 @@ public final class StandUniqueness {
 
 	/** The Stands a saved player file holds, as sync reads them from a live power. */
 	private static void rederive(MinecraftServer server, PlayerStandRegistry registry, UUID player, CompoundTag saved, long fileTime) {
-		ResourceLocation attachment = NeoForgeRegistries.ATTACHMENT_TYPES.getKey(ModDataAttachmentTypes.STAND_POWER.get());
-		CompoundTag power = saved.getCompound(AttachmentHolder.ATTACHMENTS_NBT_KEY).getCompound(String.valueOf(attachment));
+		CompoundTag power = saved.getCompound(AttachmentHolder.ATTACHMENTS_NBT_KEY)
+				.getCompound(savedKey(ModDataAttachmentTypes.STAND_POWER.get()));
 		ResourceLocation equipped = standId(power.getCompound("StandInstance"));
 		ResourceLocation loanReserved = standId(power.getCompound("TemporaryStandLoan").getCompound("OriginalStand"));
 		// saved on the death screen with a Stand that does not stay: it is gone at the respawn

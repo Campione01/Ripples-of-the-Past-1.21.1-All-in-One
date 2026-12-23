@@ -161,14 +161,14 @@ public final class ChunkPatch {
 					}
 				}, () -> BlockWork.undo(blocks, writer)),
 				AtomicRollbackJournal.entry("patch.machines",
-						() -> BlockWork.restoreBlockEntities(level, chunk, image, machines, new int[2]),
+						() -> BlockWork.restoreBlockEntities(level, chunk, image, machines, new int[2], true),
 						() -> BlockWork.undoBlockEntities(machines)),
 				AtomicRollbackJournal.entry("patch.attachments", () -> {
 					if (attachmentsKnown) AttachmentRestore.restore(chunk, before, attachments,
-							saved -> chunk.readAttachmentsFromNBT(registries, saved), Sampler.PATCH_STAMP_ID::equals);
+							saved -> chunk.readAttachmentsFromNBT(registries, saved), Sampler::isOwnStamp);
 				}, () -> {
 					if (attachmentsKnown) AttachmentRestore.restore(chunk, attachments, before,
-							saved -> chunk.readAttachmentsFromNBT(registries, saved), Sampler.PATCH_STAMP_ID::equals);
+							saved -> chunk.readAttachmentsFromNBT(registries, saved), Sampler::isOwnStamp);
 				})));
 		if (!outcome.applied()) {
 			var failure = new IllegalStateException("History patch " + sequence + " " + outcome.status(), outcome.failure());

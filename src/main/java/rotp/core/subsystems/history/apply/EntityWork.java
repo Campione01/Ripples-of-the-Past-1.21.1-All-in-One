@@ -5,6 +5,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -61,6 +62,16 @@ public final class EntityWork {
 		public int unchanged;
 		public int left;
 		public int failed;
+		/**
+		 * Whether somebody the game does not take, or a mod that has a say, keeps the rest from being tried. If not, the
+		 * exchange fails all the same, but only once everybody was tried, and a rider who is not let on stays beside
+		 * what they rode.
+		 */
+		public boolean stopsAtFirst = true;
+		/** Who was not taken, and why. */
+		public final Map<UUID, RuntimeException> notTaken = new LinkedHashMap<>();
+		/** Riders who were not let on, and why. */
+		public final Map<UUID, RuntimeException> notSeated = new LinkedHashMap<>();
 
 		private int discarded;
 		private final Map<UUID, UUID> transientMounts = new HashMap<>();
@@ -281,11 +292,25 @@ public final class EntityWork {
 			}
 			catch (RuntimeException failure) {
 				plan.failed++;
-				throw failure;
+				if (plan.stopsAtFirst) {
+					throw failure;
+				}
+				plan.notTaken.put(creation.uuid(), failure);
 			}
 		}
+		if (!plan.notTaken.isEmpty()) {
+			throw new IllegalStateException("Not taken: " + plan.notTaken.keySet());
+		}
 		for (Creation creation : plan.creations) {
-			mount(made, made.get(creation.uuid()), creation.image().vehicle());
+			try {
+				mount(made, made.get(creation.uuid()), creation.image().vehicle());
+			}
+			catch (RuntimeException failure) {
+				if (plan.stopsAtFirst) {
+					throw failure;
+				}
+				plan.notSeated.put(creation.uuid(), failure);
+			}
 		}
 	}
 
