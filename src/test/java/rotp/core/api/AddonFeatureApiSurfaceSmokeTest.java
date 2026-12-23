@@ -242,6 +242,13 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 		requireOverridable("rotp.core.powersystem.standpower.effect.StandEffectInstance", "endsOnNullification");
 		requirePublicStaticField("rotp.core.init.ModEntityTypeTags", "NULLIFICATION_EXEMPT");
 
+		String zeroingStart = "rotp.core.api.stand.ZeroingStartEvent";
+		requirePublicStatic(zeroingStart, "post", living, "net.minecraft.server.level.ServerLevel",
+				"net.minecraft.world.phys.AABB", long.class);
+		for (String getter : new String[] { "getUser", "getLevel", "getRegion", "getRewindPoint" }) {
+			requirePublic(zeroingStart, getter);
+		}
+
 		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_PHANTOM_MOMENTS_V1),
 				"the phantom moments are not advertised");
 		String moments = "rotp.core.api.phantom.PhantomMoments";
