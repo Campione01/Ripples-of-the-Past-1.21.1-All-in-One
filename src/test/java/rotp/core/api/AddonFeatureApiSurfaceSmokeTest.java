@@ -307,6 +307,15 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 		String registries = "net.minecraft.core.HolderLookup$Provider";
 		requirePublic("rotp.core.api.history.BlockCopy", "itemsBeyond", "rotp.core.api.history.BlockCopy", registries, proofItems);
 		requirePublic(copyOfBeing, "dimension");
+		String itemForm = "rotp.core.api.history.ItemForm";
+		requirePublicStatic(itemForm, "forEach", "net.minecraft.world.item.ItemStack", registries,
+				java.util.function.ObjLongConsumer.class);
+		requirePublic(itemForm, "stack", int.class);
+		requirePublic(itemForm, "standsFor", itemForm);
+		for (String copy : new String[] { "rotp.core.api.history.BlockCopy", copyOfBeing }) {
+			requirePublic(copy, "forEachForm", registries, java.util.function.ObjLongConsumer.class);
+			requirePublic(copy, "without", java.util.Map.class, registries, java.util.List.class);
+		}
 		requirePublicStatic(copyOfBeing, "of", "net.minecraft.nbt.CompoundTag", "net.minecraft.resources.ResourceKey", being);
 		String standHands = "rotp.core.api.history.StandHands";
 		String stand = "rotp.core.powersystem.standpower.entity.StandEntity";
