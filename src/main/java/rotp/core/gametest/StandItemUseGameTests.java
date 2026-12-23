@@ -648,9 +648,9 @@ public final class StandItemUseGameTests {
 
 	@GameTest(template = "empty", timeoutTicks = 40)
 	public static void aWeaponThatLeavesTheRightClickCountsAsEmptyHands(GameTestHelper helper) {
+		BlockPos trapdoor = new BlockPos(2, 2, 3);
 		try (Scene scene = new Scene(helper, "StandWeapon")) {
 			scene.lockInMainHand(new ItemStack(Items.IRON_SWORD));
-			BlockPos trapdoor = new BlockPos(2, 2, 3);
 			helper.setBlock(trapdoor, Blocks.OAK_TRAPDOOR);
 			BlockPos at = helper.absolutePos(trapdoor);
 			BlockHitResult aimed = new BlockHitResult(Vec3.atCenterOf(at), Direction.UP, at, false);
@@ -668,6 +668,9 @@ public final class StandItemUseGameTests {
 			helper.assertTrue(helper.getBlockState(trapdoor).getValue(TrapDoorBlock.OPEN),
 					"Without the tag the same locked sword no longer takes the click");
 		}
+		finally {
+			helper.setBlock(trapdoor, Blocks.AIR);
+		}
 		helper.succeed();
 	}
 
@@ -678,16 +681,11 @@ public final class StandItemUseGameTests {
 			ItemStack sword = scene.lockInMainHand(new ItemStack(Items.IRON_SWORD));
 			ItemStack blocks = new ItemStack(Items.COBBLESTONE, 4);
 			scene.stand.setItemInHand(InteractionHand.OFF_HAND, blocks);
-			try {
-				helper.assertTrue(StandItemUse.itemForRightClick(scene.stand) == blocks,
-						"The button does not belong to the blocks beside the tagged weapon: " + StandItemUse.itemForRightClick(scene.stand));
-				scene.place(1, 1);
-				helper.assertTrue(scene.stand.getMainHandItem() == sword && scene.stand.getOffhandItem().getCount() == 3,
-						"The blocks beside the tagged weapon were not used: " + scene.stand.getOffhandItem());
-			}
-			finally {
-				scene.clearBlocks();
-			}
+			helper.assertTrue(StandItemUse.itemForRightClick(scene.stand) == blocks,
+					"The button does not belong to the blocks beside the tagged weapon: " + StandItemUse.itemForRightClick(scene.stand));
+			scene.place(1, 1);
+			helper.assertTrue(scene.stand.getMainHandItem() == sword && scene.stand.getOffhandItem().getCount() == 3,
+					"The blocks beside the tagged weapon were not used: " + scene.stand.getOffhandItem());
 		}
 		finally {
 			restoreTags.run();
@@ -980,10 +978,6 @@ public final class StandItemUseGameTests {
 			closed = true;
 			entities.resume();
 			if (stand != null && stand.isUsingItem()) stand.stopUsingItem();
-			// what it still held would drop here and lie in reach of the next cells' tests
-			for (InteractionHand hand : InteractionHand.values()) {
-				stand.setItemInHand(hand, ItemStack.EMPTY);
-			}
 			if (power.isSummoned()) power.getPowerType().forceUnsummon(user, power);
 			user.discard();
 			entities.discard();
