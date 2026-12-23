@@ -44,17 +44,17 @@ public final class StructureRarityGameTests {
 
 	@GameTest(template = "empty", timeoutTicks = 40)
 	public static void hamonTempleRarityFollowsItsSettings(GameTestHelper helper) {
-		check(helper, "hamon_temple", "hamonTemple", 20, 8, 139567129);
+		check(helper, "hamon_temple", "hamonTemple", 64, 32, 139567129);
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 40)
 	public static void meteoriteRarityFollowsItsSettings(GameTestHelper helper) {
-		check(helper, "meteorite", "meteorite", 40, 12, 286704381);
+		check(helper, "meteorite", "meteorite", 96, 48, 286704381);
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 40)
 	public static void pillarManTempleRarityFollowsItsSettings(GameTestHelper helper) {
-		check(helper, "pillarman_temple", "pillarManTemple", 64, 20, 64023956);
+		check(helper, "pillarman_temple", "pillarManTemple", 112, 56, 64023956);
 	}
 
 	private static void check(GameTestHelper helper, String set, String name, int spacing, int separation, int salt) {
@@ -89,7 +89,7 @@ public final class StructureRarityGameTests {
 	// what a data pack writes into a set of this type: every field of vanilla's random spread, with numbers of its own
 	@GameTest(template = "empty", timeoutTicks = 40)
 	public static void aPacksOwnNumbersCountUntilASettingIsChanged(GameTestHelper helper) {
-		ModConfigSpec.ConfigValue<Integer> spacingSetting = setting(helper, "meteoriteSpacingChunks", "meteoriteSpawn", 40);
+		ModConfigSpec.ConfigValue<Integer> spacingSetting = setting(helper, "meteoriteSpacingChunks", "meteoriteSpawn", 96);
 		JsonObject pack = JsonParser.parseString("""
 				{"spacing": 55, "separation": 10, "spread_type": "triangular", "salt": 7, "locate_offset": [9, 0, 9],
 				"frequency": 0.5, "frequency_reduction_method": "legacy_type_2",
@@ -97,15 +97,15 @@ public final class StructureRarityGameTests {
 		try {
 			expectSame(helper, "at the defaults", configured(helper, pack, "meteorite"), random(helper, pack));
 			expectSame(helper, "unknown settings", configured(helper, pack, "no_such_settings"), random(helper, pack));
-			spacingSetting.set(30);
+			spacingSetting.set(120);
 			JsonObject changed = pack.deepCopy();
-			changed.addProperty("spacing", 30);
-			changed.addProperty("separation", 12);
+			changed.addProperty("spacing", 120);
+			changed.addProperty("separation", 48);
 			expectSame(helper, "spacing changed", configured(helper, pack, "meteorite"), random(helper, changed));
 			expectSame(helper, "other structure's setting changed", configured(helper, pack, "hamon_temple"), random(helper, pack));
 		}
 		finally {
-			spacingSetting.set(40);
+			spacingSetting.set(96);
 		}
 		helper.succeed();
 	}

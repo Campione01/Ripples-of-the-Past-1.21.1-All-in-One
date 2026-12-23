@@ -8,8 +8,8 @@
   "placement": {
     "type": "jojo_ripples:configured_spread",
     "settings": "jojo_ripples:meteorite",
-    "spacing": 40,
-    "separation": 12,
+    "spacing": 96,
+    "separation": 48,
     "salt": 286704381
   }
 }
