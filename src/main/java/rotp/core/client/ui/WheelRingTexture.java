@@ -16,13 +16,14 @@ import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.ResourceLocation;
 
 /**
- * The R775 wheel's sectors as WheelRingArt paints them, a texel for a GUI pixel at the wheel's scale. Painted again only when
- * what they show or the scale changes.
+ * The R775 wheel's sectors as WheelRingArt paints them, a texel for a GUI pixel at the wheel's scale. A sector is painted and
+ * uploaded again when it looks different, all of them when their number or the scale changes.
  */
 final class WheelRingTexture {
 	private static final ResourceLocation ART = JojoMod.resLoc("dynamic/ability_wheel_ring_art");
 	@Nullable private static DynamicTexture art;
 	@Nullable private static WheelRingArt.Ring painted;
+	private static int[] pixels = {};
 	private static int[] paintedTime = {};
 	private static float paintedScale = Float.NaN;
 
@@ -38,8 +39,19 @@ final class WheelRingTexture {
 			mc.getTextureManager().register(ART, art);
 			painted = null;
 		}
-		if (!ring.equals(painted) || !Arrays.equals(timeSteps, paintedTime) || scale != paintedScale) {
-			upload(art, WheelRingArt.paint(ring, timeSteps, scale), side);
+		boolean whole = painted == null || !ring.sameShape(painted) || scale != paintedScale;
+		if (whole || !ring.equals(painted) || !Arrays.equals(timeSteps, paintedTime)) {
+			if (whole) {
+				pixels = WheelRingArt.paint(ring, timeSteps, scale);
+				upload(art, side, new WheelRingArt.Box(0, 0, side, side));
+			}
+			else {
+				for (int i = 0; i < ring.sectors(); i++) {
+					if (!WheelRingArt.looksAlike(painted, paintedTime, ring, timeSteps, i)) {
+						upload(art, side, WheelRingArt.paintSector(pixels, ring, timeSteps, scale, i));
+					}
+				}
+			}
 			painted = ring;
 			paintedTime = timeSteps.clone();
 			paintedScale = scale;
@@ -49,18 +61,19 @@ final class WheelRingTexture {
 		BlitFloat.blit(pose, mc, ART, centreX - side / 2, centreY - side / 2, side, side, 0, BlitFloat.NO_TINT);
 	}
 
-	private static void upload(DynamicTexture texture, int[] argb, int side) {
+	private static void upload(DynamicTexture texture, int side, WheelRingArt.Box box) {
 		NativeImage image = texture.getPixels();
 		if (image == null) {
 			return;
 		}
-		for (int y = 0; y < side; y++) {
-			for (int x = 0; x < side; x++) {
-				int c = argb[y * side + x];
+		for (int y = box.y(); y < box.y() + box.height(); y++) {
+			for (int x = box.x(); x < box.x() + box.width(); x++) {
+				int c = pixels[y * side + x];
 				// NativeImage keeps 0xAABBGGRR
 				image.setPixelRGBA(x, y, c & 0xFF00FF00 | (c & 0xFF) << 16 | c >> 16 & 0xFF);
 			}
 		}
-		texture.upload();
+		texture.bind();
+		image.upload(0, box.x(), box.y(), box.x(), box.y(), box.width(), box.height(), false, false);
 	}
 }
