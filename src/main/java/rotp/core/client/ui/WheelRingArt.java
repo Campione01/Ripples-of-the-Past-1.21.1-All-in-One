@@ -263,7 +263,7 @@ public final class WheelRingArt {
 			return share * TIME_STEPS > timeSteps[place] ? WheelRingStyle.TIME_GONE_BODY
 					: timeSteps[place] <= timeSteps(SkillSprite.LOW_TIME_SHARE)
 							? hovered ? WheelRingStyle.TIME_LEFT_LOW_HOVERED_BODY : WheelRingStyle.TIME_LEFT_LOW_BODY
-					: hovered ? WheelRingStyle.OUTER_HOVERED_BODY : WheelRingStyle.TIME_LEFT_BODY;
+					: hovered ? WheelRingStyle.TIME_LEFT_HOVERED_BODY : WheelRingStyle.TIME_LEFT_BODY;
 		}
 		if (hovered) {
 			return outer ? WheelRingStyle.OUTER_HOVERED_BODY : WheelRingStyle.INNER_HOVERED_BODY;

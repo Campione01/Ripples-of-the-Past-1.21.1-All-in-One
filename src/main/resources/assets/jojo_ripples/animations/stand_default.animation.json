@@ -17350,14 +17350,14 @@
 							"vector": [
 								0,
 								0,
-								"-query.head_x_rotation"
+								"query.head_x_rotation"
 							]
 						},
 						"3.3333": {
 							"vector": [
 								0,
 								0,
-								"-query.head_x_rotation"
+								"query.head_x_rotation"
 							]
 						},
 						"3.75": {

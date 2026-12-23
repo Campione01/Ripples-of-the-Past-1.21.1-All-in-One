@@ -302,7 +302,7 @@ public final class WheelFramesSmokeTest {
 		int[] half = NO_TIMES.clone();
 		half[5] = WheelRingArt.timeSteps(0.5F);
 		require(colours(WheelRingArt.paint(ring(new int[] {7, 0, 11}, 7 + 5, -1, 0), half, 1))
-						.containsAll(Set.of(WheelRingStyle.OUTER_HOVERED_BODY, WheelRingStyle.TIME_GONE_BODY)),
+						.containsAll(Set.of(WheelRingStyle.TIME_LEFT_HOVERED_BODY, WheelRingStyle.TIME_GONE_BODY)),
 				"pointed at, a sector still shows how much of its time is gone");
 		half[5] = WheelRingArt.timeSteps(0.25F);
 		require(colours(WheelRingArt.paint(ring(new int[] {7, 0, 11}, 7 + 5, -1, 0), half, 1))
@@ -619,8 +619,8 @@ public final class WheelFramesSmokeTest {
 				"a locked ability pointed at is named in grey, its sector and a closed place of an add-on's ring are the grey ones");
 		require(body(wheel, "privatestaticintnumberColor(").contains(
 						"returnhighlight?WheelRingStyle.NUMBER_HOVERED:usable?WheelRingStyle.NUMBER:WheelRingStyle.NUMBER_CLOSED;")
-						&& body(wheel, "privatevoidrenderSteelNumber(").contains("guiGraphics.drawCenteredString("),
-				"the numbers of both rings have the same three tones, with the font's shadow");
+						&& body(wheel, "privatevoidrenderSteelNumber(").contains("DarkShadowText.draw("),
+				"the numbers of both rings have the same three tones, with the shadow of the numbers beside the bars");
 		require(body(wheel, "privatevoidrenderSecondRing(").contains("Stringdigit=entry.isEmpty()?null:InputHandler.getInstance().hotbarNumberKeyLabel(entry.number()-1);"),
 				"an empty place has no number in the classic look either");
 		require(body(wheel, "privatevoidrenderSecondRing(").contains("entry.isLocked()?CLASSIC_CLOSED_ICON_TINT:BlitFloat.NO_TINT);"

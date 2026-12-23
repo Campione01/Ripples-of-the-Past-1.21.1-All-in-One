@@ -114,6 +114,7 @@ public final class StandWeaponDrawingSmokeTest {
 		verifyASlashBladeSwordLiesAsAVanillaOne();
 		verifyWeaponsInAfterimages();
 		verifyAnItemClipAimsWhatIsHeld();
+		verifyTheRotatedCubesOfTheTrunk();
 		System.out.println("Stand weapon drawing checks passed; the picture itself is for the in-game pass");
 	}
 
@@ -482,6 +483,14 @@ public final class StandWeaponDrawingSmokeTest {
 	private static JsonElement json(String stand, String folder, String kind) throws IOException {
 		return JsonParser.parseString(Files.readString(SKINS.resolve(stand).resolve("assets/jojo_ripples").resolve(folder)
 				.resolve(stand + "." + kind + ".json")));
+	}
+
+	// Boy II Man's trunk has four cubes with a rotation of their own on the bone that carries the shown parts
+	private static void verifyTheRotatedCubesOfTheTrunk() throws IOException {
+		Recorder whole = new Recorder();
+		rig("boy_ii_man").render(new PoseStack(), whole, 0, 0, -1);
+		Map<String, Integer> missing = without(whole.corners(), drawn(new TestModel(rig("boy_ii_man")), state -> {}).corners());
+		check(missing.isEmpty(), count(missing) + " corners of Boy II Man's model are never drawn");
 	}
 
 	private static ModelPart rig(String stand) throws IOException {

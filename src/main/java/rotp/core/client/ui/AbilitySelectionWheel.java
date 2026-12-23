@@ -39,6 +39,7 @@ import rotp.core.client.ui.hud_power.SkillBarFrames;
 import rotp.core.client.ui.hud_power.SkillSprite;
 import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.client.ui.utils.CoolingIcon;
+import rotp.core.client.ui.utils.DarkShadowText;
 import rotp.core.client.ui.utils.GuiSprites;
 import rotp.core.client.ui.utils.tooltip.TooltipParams;
 import rotp.core.client.util.ClientCursorUtil;
@@ -906,7 +907,8 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 		int[] middle = WheelPlacementRules.pointAt(centreX, centreY, wheelScale, angle, distance);
 		float scale = WheelPlacementRules.numberScale(wheelScale);
 		pushScaleAt(pose, middle[0], middle[1], scale);
-		guiGraphics.drawCenteredString(minecraft.font, label, middle[0], middle[1] - minecraft.font.lineHeight / 2, color);
+		DarkShadowText.draw(guiGraphics, minecraft.font, Component.literal(label), middle[0] - minecraft.font.width(label) / 2,
+				middle[1] - minecraft.font.lineHeight / 2, color, 1);
 		popScale(pose, scale);
 	}
 

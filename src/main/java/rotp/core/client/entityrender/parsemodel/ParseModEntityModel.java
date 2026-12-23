@@ -123,11 +123,19 @@ public class ParseModEntityModel {
 		 * but why would it be the case in the first place, just rename the f-ing model parts then
 		 */ 
 		public static class RotatedCubeCounter {
+			private static final String SUFFIX = "_r";
 			private final Object2IntMap<String> rotatedCubesConvertedCount = new Object2IntArrayMap<>();
 			
 			public String incMakeNewPartName(String modelPartName) {
 				int number = rotatedCubesConvertedCount.computeInt(modelPartName, (__, prev) -> prev == null ? 1 : prev + 1);
-				return modelPartName + "_r" + number;
+				return modelPartName + SUFFIX + number;
+			}
+
+			/** Whether the child is a cube of that model part which only its own rotation made a part of its own. */
+			public static boolean isRotatedCubeOf(String modelPartName, String childName) {
+				String prefix = modelPartName + SUFFIX;
+				return childName.length() > prefix.length() && childName.startsWith(prefix)
+						&& childName.chars().skip(prefix.length()).allMatch(c -> c >= '0' && c <= '9');
 			}
 		}
 		
