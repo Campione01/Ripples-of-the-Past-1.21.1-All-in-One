@@ -2541,7 +2541,7 @@
   "jojo.config.limitMeleeStandReach.hover": "The 8 blocks grow and shrink with body size.\nChases and skills with their own range are not affected.\nOn in the PvP preset.",
   "jojo.config.puppetOnPlayers": "Puppet works on players",
   "jojo.config.puppetOnPlayers.tooltip": "Hierophant Green can also enter other players' bodies where PvP is on.",
-  "jojo.config.puppetOnPlayers.hover": "10 seconds at most, then 30 seconds of peace for the same player.\nWalking against it for 3 seconds throws it out.\nNever friends, team mates or creative players.",
+  "jojo.config.puppetOnPlayers.hover": "10 seconds at most, then 30 seconds of peace for the same player.\nWalking against it for 3 seconds throws it out.\nNever friends, teammates or creative players.",
   "jojo.config.hamonPointsMultiplier": "Hamon stat training multiplier",
   "jojo.config.hamonPointsMultiplier.tooltip": "Growth multiplier for Hamon Strength and Control.",
   "jojo.config.breathingTrainingMultiplier": "Hamon breathing training multiplier",
