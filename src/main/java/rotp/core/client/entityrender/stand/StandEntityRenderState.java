@@ -3,6 +3,9 @@ package rotp.core.client.entityrender.stand;
 import java.util.ArrayList;
 import java.util.List;
 
+import javax.annotation.Nullable;
+
+import rotp.core.api.stand.StandWeaponProfiles;
 import rotp.core.client.entityrender.EntityActionRenderState;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
@@ -15,6 +18,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 
 public class StandEntityRenderState extends HumanoidRenderState {
 	public StandSkin skin;
@@ -35,6 +39,15 @@ public class StandEntityRenderState extends HumanoidRenderState {
 	public boolean silverChariotArmorVisible = true;
 	public boolean silverChariotRapierVisible = true;
 	public boolean silverChariotRapierOnFire;
+	/** Silver Chariot's rapier has made room for a second sword ({@link StandEntity#getSilverChariotRapierHand}). */
+	public boolean silverChariotRapierInLeftHand;
+	/** That arm's hand holds a weapon the Stand knows how to fight with ({@link StandWeaponProfiles}). */
+	public boolean weaponInLeftHand;
+	public boolean weaponInRightHand;
+	// where each hand has its item, null for right at its item bone
+	@Nullable private StandWeaponHold.InHand leftHold;
+	@Nullable private StandWeaponHold.InHand rightHold;
+	final AfterimageWeapons afterimageWeapons = new AfterimageWeapons();
 	public boolean visibleForSpectator;
 
     public static void extractStandRenderState(StandEntity entity, StandEntityRenderState reusedState, float partialTick) {
@@ -50,8 +63,48 @@ public class StandEntityRenderState extends HumanoidRenderState {
 		reusedState.silverChariotArmorVisible = entity.isSilverChariotArmorVisible();
 		reusedState.silverChariotRapierVisible = entity.isSilverChariotRapierVisible();
 		reusedState.silverChariotRapierOnFire = entity.isSilverChariotRapierOnFire();
+		reusedState.extractWeapons(entity);
 		reusedState.visibleParts = filterMissingParts(entity, reusedState.visibleParts);
     }
+
+	private void extractWeapons(StandEntity entity) {
+		silverChariotRapierInLeftHand = entity.getSilverChariotRapierHand() == InteractionHand.OFF_HAND;
+		boolean rightHanded = entity.getMainArm() == HumanoidArm.RIGHT;
+		boolean mainHand = StandWeaponProfiles.held(entity, InteractionHand.MAIN_HAND) != null;
+		boolean offHand = StandWeaponProfiles.held(entity, InteractionHand.OFF_HAND) != null;
+		weaponInRightHand = rightHanded ? mainHand : offHand;
+		weaponInLeftHand = rightHanded ? offHand : mainHand;
+	}
+
+	/** After the items and the skin. */
+	void extractHolds(StandEntity entity) {
+		rightHold = extractHold(entity, rightHandItem, HumanoidArm.RIGHT);
+		leftHold = extractHold(entity, leftHandItem, HumanoidArm.LEFT);
+	}
+
+	@Nullable
+	private StandWeaponHold.InHand extractHold(StandEntity entity, ItemStack stack, HumanoidArm arm) {
+		return StandWeaponHolds.getInstance().inHand(stack, arm, holdsWeapon(arm), entity.getStandType(), skin != null ? skin.skinId : null,
+				() -> StandItemInHandLayer.hasNoPlaceInHand(
+						Minecraft.getInstance().getItemRenderer().getModel(stack, entity.level(), entity, 0), arm));
+	}
+
+	void resetWeapons() {
+		silverChariotRapierInLeftHand = false;
+		weaponInRightHand = false;
+		weaponInLeftHand = false;
+		rightHold = null;
+		leftHold = null;
+	}
+
+	boolean holdsWeapon(HumanoidArm arm) {
+		return arm == HumanoidArm.RIGHT ? weaponInRightHand : weaponInLeftHand;
+	}
+
+	@Nullable
+	StandWeaponHold.InHand hold(HumanoidArm arm) {
+		return arm == HumanoidArm.RIGHT ? rightHold : leftHold;
+	}
 
 	static HumanoidPart[] filterMissingParts(StandEntity entity, HumanoidPart[] parts) {
 		StandPower power = entity.getUserPower();

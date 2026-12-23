@@ -12,6 +12,7 @@ import javax.annotation.Nullable;
 import rotp.core.JojoModConfig;
 import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.stand.StandBlockBreaking;
+import rotp.core.api.stand.StandBlow;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.client.sound.sounds.EntityLingeringSoundInstance;
@@ -55,6 +56,7 @@ import rotp.core.util.functions_network.StreamCodecs;
 import rotp.core.impl.stands.crazydiamond.CrazyDBlockBulletAbility;
 import rotp.core.impl.stands.crazydiamond.brokenblocks.BrokenBlocksChunkData;
 import rotp.core.impl.stands.crazydiamond.brokenblocks.PrevBlockInfo;
+import rotp.core.powersystem.standpower.entity.StandWeaponHands;
 
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.core.BlockPos;
@@ -66,6 +68,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -248,7 +251,12 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 			if (performer instanceof StandEntity stand) {
 				// a failed input that puts this punch back keeps the hand it took
 				if (!isRestoringInputLifecycle()) {
-					stand.alternateHands();
+					if (isGrabVariation()) {
+						stand.alternateHands();
+					}
+					else {
+						stand.alternateHands(StandBlow.HEAVY);
+					}
 				}
 				double minOffset = Math.min(0.5, stand.getEffectiveRange());
 				double maxOffset = Math.min(2, stand.getMaxRange());
@@ -283,6 +291,14 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 					}
 				}
 			}
+		}
+
+		// not sent with the punch: a client reads it from the Stand's synced data. A kick is made of this class too
+		@Override
+		@Nullable
+		public InteractionHand getStrikingHand() {
+			boolean kicks = ability instanceof Ability heavy && heavy.isPartRequired(StandPart.LEGS);
+			return !kicks && !isGrabVariation() && performer instanceof StandEntity stand ? stand.getCurrentPunchingHand() : null;
 		}
 
 		protected boolean usesHeavyFinisherSetup() {
@@ -375,7 +391,8 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 					&& performer instanceof StandEntity stand && ClientGlobals.canHearStand(stand)) {
 				if (heavySwingSoundDue()) {
 					level.playLocalSound(stand.getX(), stand.getEyeY(), stand.getZ(), ClientsideSoundsHelper.withStandSkin(
-							ModSoundEvents.STAND_PUNCH_HEAVY_SWING.get(), stand), 
+							StandWeaponHands.swingSound(stand, StandBlow.HEAVY, getStrikingHand(),
+									ModSoundEvents.STAND_PUNCH_HEAVY_SWING.get()), stand),
 							stand.getSoundSource(), 1, getHeavySwingPitch(stand), false);
 					playedSwingSound = true;
 				}
@@ -457,7 +474,8 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 					if (impactSoundPos != null && (target.getType() == TargetType.BLOCK
 							|| entityTarget && (impactSoundDue == null || impactSoundDue))) {
 						StandUtil.broadcastSound((ServerLevel) level, impactSoundPos, 
-								getHeavyPunchImpactSound(target), true, standPower,
+								StandWeaponHands.hitSound(stand, StandBlow.HEAVY, getStrikingHand(),
+										getHeavyPunchImpactSound(target)), true, standPower,
 								stand.getSoundSource(), 1, 1);
 					}
 

@@ -34,7 +34,7 @@ public class SilverChariotLightAttackAbility extends StandEntityPunchAbility {
 		if (isNoRapierVariation()) {
 			return this;
 		}
-		if (abilities != null && lacksRapier(context)) {
+		if (abilities != null && lacksBlade(context)) {
 			Ability noRapier = abilities.getContextVariation(NO_RAPIER_ABILITY);
 			if (noRapier != null) {
 				return noRapier;
@@ -50,7 +50,7 @@ public class SilverChariotLightAttackAbility extends StandEntityPunchAbility {
 			return check;
 		}
 
-		boolean noRapier = lacksRapier(context);
+		boolean noRapier = lacksBlade(context);
 		if (isNoRapierVariation()) {
 			return noRapier ? ConditionCheck.POSITIVE : ConditionCheck.NEGATIVE;
 		}
@@ -64,9 +64,9 @@ public class SilverChariotLightAttackAbility extends StandEntityPunchAbility {
 		return NO_RAPIER_ABILITY.equals(name());
 	}
 
-	private static boolean lacksRapier(Power<?> context) {
+	private static boolean lacksBlade(Power<?> context) {
 		// The user attachment is server-owned; the client reads the Stand's synced flag.
-		return !SilverChariotState.hasRapier(PowerClass.STAND.cast(context));
+		return !SilverChariotState.hasBlade(PowerClass.STAND.cast(context));
 	}
 
 	public static class SilverChariotLightAttack extends StandEntityPunchAbility.StandEntityPunch {

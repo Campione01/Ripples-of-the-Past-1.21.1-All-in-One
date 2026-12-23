@@ -792,6 +792,7 @@
   "commands.jojoconfig.folder": "JoJo-Konfigurationsdatenpaket: %s",
   "commands.jojo_ripples.stand_surface.optimized": "Durchscheinende Stands: optimiertes Zeichnen ab dem nächsten Frame",
   "commands.jojo_ripples.stand_surface.earlier": "Durchscheinende Stands: früheres Zeichnen ab dem nächsten Frame",
+  "commands.jojo_ripples.stand_hold.none": "Rufe zuerst deinen Stand mit einem Gegenstand in der Hand",
   "commands.jojoconfig.reload_hint": "JSON-Dateien bearbeiten, speichern und /reload ausführen. Nutze force nur zum Wiederherstellen der Standardvorlagen.",
   "commands.jojoconfig.open_folder": "Erzeugte Datei oder Ordner öffnen",
   "commands.jojoconfig.failed": "Stand-Wertedateien konnten nicht erstellt werden: %s",
