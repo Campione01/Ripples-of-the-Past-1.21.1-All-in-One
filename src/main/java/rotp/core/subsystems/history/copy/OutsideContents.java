@@ -12,6 +12,7 @@ import java.util.TreeMap;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.ObjIntConsumer;
+import java.util.function.Supplier;
 import java.util.stream.IntStream;
 
 import javax.annotation.Nullable;
@@ -396,6 +397,29 @@ public final class OutsideContents {
 		}
 		most.forEach((stack, count) -> visit.accept((CompoundTag) stack, count));
 		return !most.isEmpty();
+	}
+
+	public static boolean showsStacks(CompoundTag parts) {
+		return forEachStack(parts, (stack, count) -> {});
+	}
+
+	/** Gets a stack and how many there are of it, and tells how many are left. */
+	public interface Taker {
+		int left(CompoundTag stack, int count);
+	}
+
+	/** Takes out some of what the parts show. Two sides may show the same slot, so each view has a taker of its own. */
+	public static void lower(CompoundTag parts, Supplier<Taker> takers) {
+		for (Tag view : parts.getList(ITEMS, Tag.TAG_COMPOUND)) {
+			Taker taker = takers.get();
+			((CompoundTag) view).getList(STACKS, Tag.TAG_COMPOUND).removeIf(element -> {
+				CompoundTag entry = (CompoundTag) element;
+				int count = entry.getInt(COUNT);
+				int left = entry.contains(STACK, Tag.TAG_COMPOUND) ? taker.left(entry.getCompound(STACK), count) : count;
+				entry.putInt(COUNT, left);
+				return left < count && left == 0;
+			});
+		}
 	}
 
 	/** For a table: what the first parts show and the second do not. */

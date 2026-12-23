@@ -35,10 +35,14 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.ChiseledBookShelfBlock;
 import net.minecraft.world.level.block.EntityBlock;
+import net.minecraft.world.level.block.JukeboxBlock;
+import net.minecraft.world.level.block.LecternBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.neoforged.neoforge.attachment.AttachmentHolder;
 
@@ -497,7 +501,29 @@ public final class BlockCopies {
 		}
 	}
 
-	static void eachStack(Tag tag, ObjIntConsumer<CompoundTag> visit) {
+	/** The state of a block of the game that shows whether something is in it, for data in which that is another. */
+	public static BlockState stateFor(BlockState state, CompoundTag data) {
+		if (state.getBlock() instanceof JukeboxBlock) {
+			return state.setValue(JukeboxBlock.HAS_RECORD, data.contains("RecordItem"));
+		}
+		if (state.getBlock() instanceof LecternBlock) {
+			return state.setValue(LecternBlock.HAS_BOOK, data.contains("Book"));
+		}
+		if (state.getBlock() instanceof ChiseledBookShelfBlock) {
+			BlockState shown = state;
+			List<BooleanProperty> slots = ChiseledBookShelfBlock.SLOT_OCCUPIED_PROPERTIES;
+			for (int slot = 0; slot < slots.size(); slot++) {
+				int at = slot;
+				shown = shown.setValue(slots.get(slot), data.getList("Items", Tag.TAG_COMPOUND).stream()
+						.anyMatch(book -> ((CompoundTag) book).getByte("Slot") == at));
+			}
+			return shown;
+		}
+		return state;
+	}
+
+	/** {@link #forEachStack} for any saved data. */
+	public static void eachStack(Tag tag, ObjIntConsumer<CompoundTag> visit) {
 		if (tag instanceof CompoundTag compound) {
 			if (SavedStack.is(compound)) {
 				visit.accept(compound, SavedStack.count(compound));
