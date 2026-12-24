@@ -1,7 +1,9 @@
 package rotp.core.subsystems.history.area;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
@@ -14,6 +16,8 @@ import org.slf4j.Logger;
 
 import com.mojang.logging.LogUtils;
 
+import rotp.core.api.history.BlockCopy;
+import rotp.core.api.history.ItemForm;
 import rotp.core.api.history.StandHands;
 import rotp.core.subsystems.history.HistoryRuntime;
 import rotp.core.subsystems.history.apply.BlockWork;
@@ -270,6 +274,18 @@ final class AreaCopies {
 		}
 	}
 
+	/**
+	 * A block as its copy says, but without the items in it, for one that was broken with them inside: they are elsewhere now.
+	 * Bees, fluids, loot that nobody has looked at and the experience of a furnace stay in it, for nobody accounts for those.
+	 */
+	static BlockCopy withoutItems(BlockPos pos, BlockState state, CompoundTag copy, HolderLookup.Provider registries) {
+		BlockCopy block = BlockCopy.of(pos, state, withoutSingleStacks(copy, registries));
+		Map<ItemForm, Long> items = new HashMap<>();
+		block.forEachForm(registries, (form, count) -> items.merge(form, count, Long::sum));
+		CompoundTag data = block.without(items, registries, new ArrayList<>()).data();
+		return BlockCopy.of(pos, BlockCopies.stateFor(state, data), data);
+	}
+
 	// ---- creatures and things
 
 	/** Null if it cannot be copied. */
@@ -332,6 +348,14 @@ final class AreaCopies {
 	/** Null if they cannot be copied. */
 	@Nullable
 	static Present compare(Entity entity, TrailMoment.Being then) {
+		Present present = compare(entity, then.image());
+		return present == null || then.standOut() == isStandOut(entity) ? present
+				: new Present(present.image(), present.saved(), false);
+	}
+
+	/** {@link #compare(Entity, TrailMoment.Being)}, whether their Stand is out or not. */
+	@Nullable
+	static Present compare(Entity entity, EntityImage then) {
 		try {
 			CompoundTag saved = save(entity);
 			if (saved == null) {
@@ -339,8 +363,8 @@ final class AreaCopies {
 			}
 			EntityImage image = EntityImages.image(entity, saved);
 			CompoundTag comparable = withoutKept(entity, saved);
-			boolean same = then.standOut() == isStandOut(entity) && EntityImages.same(then.image(),
-					comparable == saved ? image : EntityImages.image(entity, comparable), comparable);
+			boolean same = EntityImages.same(then, comparable == saved ? image : EntityImages.image(entity, comparable),
+					comparable);
 			return new Present(image, saved, same);
 		}
 		catch (RuntimeException exception) {
@@ -372,10 +396,14 @@ final class AreaCopies {
 			return rider;
 		}
 		Entity vehicle = level.getEntity(rider.vehicle());
-		ListTag pos = rider.data().decode().getList("Pos", Tag.TAG_DOUBLE);
-		boolean isThere = vehicle != null && vehicle.isAlive()
-				&& vehicle.position().distanceToSqr(new Vec3(pos.getDouble(0), pos.getDouble(1), pos.getDouble(2))) < 4.0;
+		boolean isThere = vehicle != null && vehicle.isAlive() && vehicle.position().distanceToSqr(position(rider)) < 4.0;
 		return isThere ? rider : new EntityImage(rider.data(), rider.dimension(), null, rider.chunk());
+	}
+
+	/** Where somebody stood when they were copied. */
+	static Vec3 position(EntityImage copy) {
+		ListTag pos = copy.data().decode().getList("Pos", Tag.TAG_DOUBLE);
+		return new Vec3(pos.getDouble(0), pos.getDouble(1), pos.getDouble(2));
 	}
 
 	/** The copy after something was taken out of its data; the same one if nothing was. */
@@ -483,6 +511,11 @@ final class AreaCopies {
 	private static boolean isHungOver(ServerLevel level, Entity hanging, Predicate<Entity> goes) {
 		return !level.getEntities(hanging, hanging.getBoundingBox(),
 				other -> other instanceof HangingEntity && !goes.test(other)).isEmpty();
+	}
+
+	/** Whether a copy is that of a creature; a thing that was set up is none. */
+	static boolean isCreature(ServerLevel level, EntityImage copy) {
+		return onTrial(level, copy, made -> made instanceof LivingEntity && !(made instanceof ArmorStand));
 	}
 
 	/** Whether a copy is that of a creature or of a thing that was set up, and not of something loose or in flight. */

@@ -25,6 +25,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import io.netty.buffer.Unpooled;
 
@@ -56,14 +57,18 @@ import rotp.core.subsystems.target.ActionTarget;
 import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.Container;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -76,6 +81,8 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.ItemContainerContents;
+import net.minecraft.world.item.enchantment.Enchantment;
+import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.BlockHitResult;
@@ -86,8 +93,8 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 /**
  * Whose something is when a place goes back to a moment, where that is not plain to see: two who stay have parted with the
  * same, a box was half emptied, somebody's data still shows what they threw away, their Stand had it in its hand, whoever
- * goes back has brought it from elsewhere, its block does not come back, it was given life, or the write that gave it back
- * is undone.
+ * goes back has brought it from elsewhere, it is only like what somebody has lost, its block does not come back, it was
+ * given life, or the write that gave it back is undone.
  */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -96,7 +103,7 @@ public final class AreaOwnersGameTests {
 	/** An entry of a player's data that only shows an item. */
 	private static final String PICTURE = "jojo_ripples:gametest_thrown_away";
 	/** Up from the place, so that nobody can reach into it and it is still remembered around them. */
-	private static final double FAR_BLOCKS = 40.0;
+	static final double FAR_BLOCKS = 40.0;
 
 	static {
 		WorldCopies.nameShownItems(PICTURE);
@@ -236,7 +243,7 @@ public final class AreaOwnersGameTests {
 	}
 
 	/** What somebody throws from outside has come in from there and stays, so they step in for it and out again. */
-	private static void goInside(ServerPlayer player, BlockPos at, Runnable work) {
+	static void goInside(ServerPlayer player, BlockPos at, Runnable work) {
 		Vec3 outside = player.position();
 		player.moveTo(at.getBottomCenter());
 		work.run();
@@ -320,6 +327,79 @@ public final class AreaOwnersGameTests {
 	private static void makeRock(WorldHistoryScene scene, BlockPos at) {
 		PrevBlockInfo stone = new PrevBlockInfo(at, Blocks.STONE.defaultBlockState(), List.of(new ItemStack(Items.COBBLESTONE)));
 		AngeloRockEntity.turnIntoRock(scene.level, pig(scene.level, at.getBottomCenter()), at.getBottomCenter(), 0.0F, stone);
+	}
+
+	// Two go back with the place and were far away in between: one has left their pickaxe at home and taken another one, the
+	// other one has brought theirs and exchanged it for the plain one in the chest. Somebody who stays has put iron into the
+	// chest and taken it out again, and later as much came into it that nobody here has had. Whoever goes back has what they
+	// brought, and the plain pickaxe and the iron that came last are in the chest.
+	@GameTest(template = "empty", timeoutTicks = 3 * WAIT_TICKS, batch = BATCH + "alike")
+	public static void whatIsOnlyLikeSomethingIsNotTakenForIt(GameTestHelper helper) {
+		WorldHistoryScene scene = AreaHistoryGameTests.scene(helper);
+		AreaHistoryGameTests.whenLoaded(scene, shapeOf(scene), () -> bringLikeThings(scene));
+	}
+
+	private static void bringLikeThings(WorldHistoryScene scene) {
+		GameTestHelper helper = scene.helper;
+		ServerLevel level = scene.level;
+		scene.floor(2);
+		BlockPos chest = scene.at(2, 2, 1);
+		set(scene, chest, Blocks.CHEST.defaultBlockState());
+		fill(scene, chest, Items.DIAMOND_PICKAXE, 1);
+		ServerPlayer changes = stayer(scene, 2.5, 2.5, pickaxe(scene, Enchantments.FORTUNE));
+		ServerPlayer exchanges = stayer(scene, 3.5, 2.5);
+		ServerPlayer stays = stayer(scene, 0.5, 0.5, new ItemStack(Items.IRON_INGOT, 10));
+
+		whenRemembered(scene, stays, () -> {
+			Vec3 up = new Vec3(0.0, FAR_BLOCKS, 0.0);
+			List.of(changes, exchanges).forEach(player -> player.moveTo(player.position().add(up)));
+			move(stays.getInventory(), 0, 10, container(level, chest));
+			// the trail has looked at everybody in between
+			helper.runAfterDelay(LONGEST_BEAT_TICKS + 1, () -> {
+				changes.getInventory().setItem(0, pickaxe(scene, Enchantments.SILK_TOUCH));
+				exchanges.getInventory().setItem(0, pickaxe(scene, Enchantments.EFFICIENCY));
+				List.of(changes, exchanges).forEach(player -> player.moveTo(player.position().subtract(up)));
+				move(container(level, chest), 1, 10, stays.getInventory());
+
+				helper.runAfterDelay(LONGEST_BEAT_TICKS + 1, () -> {
+					move(exchanges.getInventory(), 0, 1, container(level, chest));
+					move(container(level, chest), 0, 1, exchanges.getInventory());
+					container(level, chest).setItem(5, new ItemStack(Items.IRON_INGOT, 10));
+					helper.assertTrue(pickaxesIn(exchanges.getInventory()).equals(List.of("[]"))
+							&& pickaxesIn(container(level, chest)).equals(List.of("[minecraft:efficiency]")),
+							"Fixture: two pickaxes are exchanged");
+
+					helper.runAfterDelay(1, () -> goBack(scene, label(), () -> {
+						List<String> both = pickaxesIn(scene.online(changes.getUUID()).getInventory());
+						helper.assertTrue(both.equals(List.of("[minecraft:fortune]", "[minecraft:silk_touch]")),
+								"whoever took another pickaxe at home has " + both);
+						List<String> brought = pickaxesIn(scene.online(exchanges.getUUID()).getInventory());
+						helper.assertTrue(brought.equals(List.of("[minecraft:efficiency]")),
+								"whoever put theirs into the chest has " + brought);
+						requireBag(scene, "whoever took their iron out again", stays, Map.of(Items.IRON_INGOT, 10));
+						helper.assertTrue(pickaxesIn(container(level, chest)).equals(List.of("[]"))
+								&& container(level, chest).countItem(Items.IRON_INGOT) == 10
+								&& looseIn(scene, ItemEntity.class).isEmpty(), "in the chest are " + pickaxesIn(container(level, chest))
+										+ " and " + container(level, chest).countItem(Items.IRON_INGOT) + " iron, there lies "
+										+ looseIn(scene, ItemEntity.class));
+						helper.succeed();
+					}));
+				});
+			});
+		});
+	}
+
+	private static ItemStack pickaxe(WorldHistoryScene scene, ResourceKey<Enchantment> enchantment) {
+		ItemStack pickaxe = new ItemStack(Items.DIAMOND_PICKAXE);
+		pickaxe.enchant(scene.level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(enchantment), 1);
+		return pickaxe;
+	}
+
+	/** By their enchantments. */
+	private static List<String> pickaxesIn(Container holder) {
+		return IntStream.range(0, holder.getContainerSize()).mapToObj(holder::getItem)
+				.filter(stack -> stack.is(Items.DIAMOND_PICKAXE)).map(stack -> stack.getEnchantments().keySet().stream()
+						.map(Holder::getRegisteredName).toList().toString()).sorted().toList();
 	}
 
 	// ---- what is left alone

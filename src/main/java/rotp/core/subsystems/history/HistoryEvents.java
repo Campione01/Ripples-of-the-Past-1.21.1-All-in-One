@@ -7,6 +7,7 @@ import java.util.List;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.time.event.RewindAppliedEvent;
 import rotp.core.core.JojoMod;
 import rotp.core.subsystems.fate.FateRuntime;
 import rotp.core.subsystems.history.apply.PlayerWork;
@@ -374,6 +375,15 @@ public final class HistoryEvents {
 			if (runtime != null) {
 				runtime.playerLoggedOut(player);
 			}
+		}
+	}
+
+	@SubscribeEvent
+	public static void onRewindApplied(RewindAppliedEvent event) {
+		HistoryRuntime runtime = runtimeOf(event.getLevel());
+		// a rewind of the whole world tells the area writes by itself
+		if (runtime != null && !runtime.rewindingWorld()) {
+			runtime.areas.rewoundElsewhere(event);
 		}
 	}
 

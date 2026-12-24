@@ -1,6 +1,5 @@
 package rotp.core.subsystems.history.area;
 
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -13,7 +12,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.LongPredicate;
-import java.util.function.ObjLongConsumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.function.ToLongBiFunction;
@@ -29,31 +27,20 @@ import org.slf4j.Logger;
 import com.google.common.base.Suppliers;
 import com.mojang.logging.LogUtils;
 
-import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
-import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
-import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
-import it.unimi.dsi.fastutil.longs.LongSet;
-
 import rotp.core.api.history.AreaShape;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.effect.StandEffectInstance;
 import rotp.core.subsystems.history.apply.OpenMenus;
 import rotp.core.subsystems.history.area.Things.Kind;
 import rotp.core.subsystems.history.area.Things.Thing;
-import rotp.core.subsystems.history.copy.Leftovers;
 import rotp.core.subsystems.history.image.AttachmentHistory;
 import rotp.core.subsystems.history.image.EntityImage;
 import rotp.core.subsystems.history.image.EntityImages;
-import rotp.core.subsystems.uniqueness.StandFamilies;
-import rotp.core.subsystems.uniqueness.StandUniqueness;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.Tag;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.RandomizableContainer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.decoration.ArmorStand;
@@ -83,14 +70,8 @@ import net.minecraft.world.phys.Vec3;
  */
 final class AreaBooks {
 	private static final Logger LOGGER = LogUtils.getLogger();
-
-	/**
-	 * Somebody or something that holds other things now than after the write.
-	 *
-	 * @param more      now minus after the write
-	 * @param keepOnTop lets it have so many of a thing after the write as well
-	 */
-	private record Account(Map<Thing, Long> more, ObjLongConsumer<Thing> keepOnTop) {}
+	/** In the saved data of a player, all points of experience they have earned. */
+	static final String EXPERIENCE_POINTS_TAG = "XpTotal";
 
 	/**
 	 * A way to find again what a player has parted with.
@@ -104,16 +85,15 @@ final class AreaBooks {
 
 	private final AreaChange change;
 	private final AreaDelta delta;
-	private final AreaChange.Rewind rewind;
 	private final AreaShape shape;
 	private final Trail trail;
 	private final List<Trail.Past> past;
 	private final long tick;
 	private final Map<UUID, ComingsAndGoings.Since> since;
-	private final NotTaken without;
 	private final Predicate<UUID> isBackAsBefore;
 	private final ServerLevel level;
 	private final AABB reach;
+	private final Accounts accounts;
 	private final Things things;
 	private final Map<UUID, List<Trail.Sighting>> seen;
 
@@ -122,22 +102,15 @@ final class AreaBooks {
 	private final Map<UUID, Map<Thing, Long>> ofRecords = new HashMap<>();
 	/** What those were made of. */
 	private final Map<Thing, Long> sources = new HashMap<>();
-	private final List<Account> accounts = new ArrayList<>();
-	/** The Stands on the discs that are there after the write. */
-	private final Set<ResourceLocation> standsOnDiscs = new HashSet<>();
 	/** How many the place has parted with since that no player has come by. */
 	private final Map<Kind, Long> goneOtherwise = new HashMap<>();
 	/** By what they make, the recipes that somebody can carry out at once and that no crafting table knows. */
 	private final Supplier<Map<Item, List<Recipe<?>>>> recipesByHand = Suppliers.memoize(this::recipesByHand);
 
-	private final List<AreaGifts.Gift> gifts;
-	/** Of those, what players have back that they had put into the place, with all that is in it. */
+	/** What players have back that they had put into the place, with all that is in it. */
 	private final Map<UUID, Map<Thing, Long>> handedBack = new LinkedHashMap<>();
 	/** Who goes and is there again as who they were, or as what they were made of. */
 	private final Set<UUID> backOtherwise = new HashSet<>();
-	/** What blocks keep on top, by packed position. */
-	private final Long2ObjectMap<List<ItemStack>> onTop = new Long2ObjectLinkedOpenHashMap<>();
-	private final Map<UUID, EntityImage> laidDown = new LinkedHashMap<>();
 	private long lost;
 
 	/**
@@ -151,19 +124,17 @@ final class AreaBooks {
 			Map<UUID, ComingsAndGoings.Since> since, NotTaken without, Predicate<UUID> isBackAsBefore) {
 		this.change = change;
 		this.delta = change.delta();
-		this.rewind = change.rewind();
 		this.shape = shape;
 		this.trail = trail;
 		this.past = past;
 		this.tick = past.getFirst().moment().tick;
 		this.since = since;
-		this.without = without;
 		this.isBackAsBefore = isBackAsBefore;
 		this.level = change.chunks().level;
 		this.reach = shape.bounds().inflate(OpenMenus.REACH_BLOCKS);
-		this.things = new Things(level.registryAccess());
+		this.accounts = new Accounts(change, without, trail.tickInProgress() + "/" + tick);
+		this.things = accounts.things;
 		this.seen = trail.seenSince(level, tick, true);
-		this.gifts = new ArrayList<>(change.handout().stacks());
 	}
 
 	/** @return a plan of its own; the given one is not changed */
@@ -173,13 +144,16 @@ final class AreaBooks {
 		bookContents();
 		bookBeings();
 		if (things.all().stream().anyMatch(thing -> thing.kind.gained() > 0L)) {
-			giveUpDiscs();
+			accounts.giveUpDiscs();
 			settle();
 		}
 		ComingsAndGoings comings = trail.comings();
-		NotUndone notUndone = new UndoBooks(things, delta, accounts.stream().map(Account::more).toList(), ofPlayers, handedBack)
-				.find(level, comings.buildersAfter(level.dimension(), tick), backOtherwise, made());
-		return balanced(new AreaGifts.Handout(List.of(), gifts, experienceFromElsewhere()), notUndone);
+		NotUndone notUndone = new UndoBooks(things, delta, accounts.all().stream().map(Accounts.Account::more).toList(),
+				ofPlayers, handedBack).find(level, comings.buildersAfter(level.dimension(), tick), backOtherwise, made());
+		Map<UUID, NotUndone.Held> beingsAway = new LinkedHashMap<>(notUndone.beings());
+		outOfWhatIsBack().stream().map(ComingsAndGoings.Event::uuid).filter(delta.beingsBefore()::containsKey)
+				.forEach(drop -> beingsAway.put(drop, NotUndone.Held.FOR_GOOD));
+		return accounts.balanced(experienceFromElsewhere(), new NotUndone(notUndone.cells(), beingsAway));
 	}
 
 	// ---- who holds more now than after the write
@@ -187,10 +161,10 @@ final class AreaBooks {
 	private void bookPlayers() {
 		for (AreaChange.PlayerChange player : change.players()) {
 			Map<Thing, Long> more = things.in(AttachmentHistory.playerSnapshot(player.before().data().decode()));
-			takeOff(more, things.in(player.after().data().decode()));
+			accounts.takeOff(more, things.in(player.after().data().decode()));
 			ofPlayers.put(player.uuid(), more);
 		}
-		for (AreaGifts.Gift gift : gifts) {
+		for (AreaGifts.Gift gift : change.handout().stacks()) {
 			things.add(ofPlayers.get(gift.player()), gift.stack(), -1);
 		}
 		// what they crafted or traded goes, and what they gave for it is theirs again
@@ -201,7 +175,8 @@ final class AreaBooks {
 				exchange.given().forEach(stack -> things.add(more, stack, 1));
 			}
 		}
-		ofPlayers.forEach((uuid, more) -> book(more, Things.Holder.PLAYER, (thing, count) -> give(uuid, thing, count)));
+		ofPlayers.forEach((uuid, more) ->
+				accounts.book(more, Things.Holder.PLAYER, (thing, count) -> accounts.give(uuid, thing, count)));
 	}
 
 	private void bookBlocks() {
@@ -214,40 +189,15 @@ final class AreaBooks {
 	}
 
 	private void bookContents() {
-		Map<BlockPos, AreaCopies.Made> fills = fills();
-		LongSet holders = new LongLinkedOpenHashSet(delta.dataBefore().keySet());
-		holders.addAll(delta.dataAfter().keySet());
-		for (long packed : holders) {
-			BlockPos pos = BlockPos.of(packed);
-			CompoundTag now = delta.dataBefore().get(packed);
-			CompoundTag then = delta.dataAfter().get(packed);
-			AreaCopies.Made fill = fills.get(pos);
-			Map<Thing, Long> more = things.in(now);
-			takeOff(more, things.in(then));
-			if (fill != null) {
-				fill.noRoom().forEach(stack -> things.add(more, stack, -1));
-			}
-			boolean stays = fill != null && now != null && now.getString("id").equals(then.getString("id"));
-			book(more, hadLoot(then) ? Things.Holder.PLACE : Things.Holder.CONTAINER, (thing, count) -> {
-				if (stays) {
-					onTop.computeIfAbsent(packed, key -> new ArrayList<>()).addAll(stacks(thing, count));
-				}
-				else {
-					layDown(pos.toShortString(), new Vec3(pos.getX() + 0.5, pos.getY() + 0.25, pos.getZ() + 0.5), thing, count);
-				}
-			});
+		for (long block : accounts.blocks()) {
+			accounts.book(accounts.moreIn(block), holderOf(delta.dataAfter().get(block)),
+					(thing, count) -> lost += accounts.keepIn(block, thing, count));
 		}
 	}
 
-	private Map<BlockPos, AreaCopies.Made> fills() {
-		Map<BlockPos, AreaCopies.Made> fills = new LinkedHashMap<>();
-		change.fills().forEach(fill -> fills.put(fill.pos(), fill));
-		return fills;
-	}
-
-	/** Nobody had looked into it then: what has come out of it since is no more anybody's than it was. */
-	private static boolean hadLoot(@Nullable CompoundTag then) {
-		return then != null && then.contains(RandomizableContainer.LOOT_TABLE_TAG, Tag.TAG_STRING);
+	/** If nobody had looked into it then, what has come out of it since is no more anybody's than it was. */
+	private static Things.Holder holderOf(@Nullable CompoundTag then) {
+		return Accounts.hasLoot(then) ? Things.Holder.PLACE : Things.Holder.CONTAINER;
 	}
 
 	private void bookBeings() {
@@ -262,15 +212,15 @@ final class AreaBooks {
 			Entity entity = before != null ? level.getEntity(uuid) : null;
 			boolean goesForGood = entity != null && then == null;
 			Map<Thing, Long> more = things.on(now != null && then != null ? AttachmentHistory.entitySnapshot(now) : now);
-			takeOff(more, things.on(then));
+			accounts.takeOff(more, things.on(then));
 			if (goesForGood && (entity instanceof Projectile
 					|| entity instanceof LivingEntity && !(entity instanceof ArmorStand))) {
 				Map<Thing, Long> own = things.ownOf(now);
 				own.forEach((thing, count) -> more.merge(thing, -count, Long::sum));
-				book(own, Things.Holder.PLACE, (thing, count) -> {});
+				accounts.book(own, Things.Holder.PLACE, (thing, count) -> {});
 			}
-			book(more, hadLoot(then) ? Things.Holder.PLACE : Things.Holder.CONTAINER,
-					(thing, count) -> layDown(uuid.toString(), level.getEntity(uuid).position(), thing, count));
+			accounts.book(more, holderOf(then), (thing, count) ->
+					lost += accounts.layDown(uuid.toString(), level.getEntity(uuid).position(), thing, count));
 			if (goesForGood) {
 				ItemStack item = AreaCopies.asItem(entity);
 				things.book(things.of(item), item.getCount(), Things.Holder.PLACE);
@@ -308,41 +258,9 @@ final class AreaBooks {
 			return uuid != null && delta.beingsAfter().containsKey(uuid) ? ItemStack.EMPTY : AreaCopies.asItem(level, saved);
 		});
 		source.forEach((thing, count) -> sources.merge(thing, count, Long::sum));
-		book(source, Things.Holder.CONTAINER, (thing, count) -> give(maker, thing, count));
+		accounts.book(source, Things.Holder.CONTAINER, (thing, count) -> accounts.give(maker, thing, count));
 		Map<Thing, Long> lost = ofRecords.computeIfAbsent(maker, uuid -> new HashMap<>());
 		things.in(record.toNBT()).forEach((thing, count) -> lost.merge(thing, count, Long::sum));
-	}
-
-	private void takeOff(Map<Thing, Long> now, Map<Thing, Long> then) {
-		then.forEach((thing, count) -> {
-			now.merge(thing, -count, Long::sum);
-			if (thing.stand != null) {
-				standsOnDiscs.add(thing.stand);
-			}
-		});
-	}
-
-	private void book(Map<Thing, Long> more, Things.Holder holder, ObjLongConsumer<Thing> keepOnTop) {
-		more.values().removeIf(count -> count == 0L);
-		more.forEach((thing, count) -> things.book(thing, count, holder));
-		if (holder != Things.Holder.PLACE) {
-			accounts.add(new Account(more, keepOnTop));
-		}
-	}
-
-	/** There is one of each Stand: a disc with one that somebody or another disc has again goes, whoever put it there. */
-	private void giveUpDiscs() {
-		List<Thing> discs = things.all().stream().filter(thing -> thing.stand != null && thing.kind.gained() > 0L).toList();
-		if (discs.isEmpty()) {
-			return;
-		}
-		Set<ResourceLocation> back = new HashSet<>(standsOnDiscs);
-		Stream.concat(delta.beingsAfter().values().stream(), change.players().stream().map(AreaChange.PlayerChange::after))
-				.forEach(image -> StandUniqueness.takeStandsOut(image.data().decode(), null, stand -> {
-					back.add(StandFamilies.identityOf(stand));
-					return false;
-				}));
-		discs.stream().filter(disc -> back.contains(disc.stand)).forEach(disc -> disc.kind.giveUp());
 	}
 
 	// ---- what becomes of it
@@ -356,9 +274,14 @@ final class AreaBooks {
 		handBackToEach(all);
 		explainByDrops(all);
 		explainByRecipes();
-		// somebody may have taken as many again as they had put in, but then there would be fewer of them in the world
-		handBack(all, claims(PlayerLosses::dueAtMost, (losses, there) -> there.kind.open()));
-		keepTheRest();
+		// somebody may have taken as many again as they had put in, but then there would be fewer of them in the world; only
+		// of blocks and what was set down, for everything else stays with whoever has it
+		handBack(all, claims(PlayerLosses::dueAtMost, (losses, there) -> there.kind.openFixtures()));
+		accounts.keepTheRest();
+		if (lost > 0L) {
+			LOGGER.error("Area history: {} items around {} in {} found no place and are gone", lost,
+					shape.centre().toShortString(), level.dimension().location());
+		}
 	}
 
 	/** @param goBack whether of the players who go back; else of those who stay */
@@ -444,14 +367,14 @@ final class AreaBooks {
 		List<Thing> all = new ArrayList<>(more.keySet());
 		// a box before what may be in it, and of a kind first what is theirs just as it is
 		all.sort(Comparator.comparing((Thing thing) -> !thing.isBox()).thenComparing(thing -> !isTheirsAsItIs(goer, thing, more)));
-		Account account = new Account(more, (thing, count) -> give(goer.player(), thing, count));
+		Accounts.Account account = new Accounts.Account(more, (thing, count) -> accounts.give(goer.player(), thing, count));
 		for (Thing thing : all) {
 			long count = Math.min(theirs.get(thing.kind), Math.min(more.get(thing), thing.gained()));
 			if (count > 0L) {
 				long full = Math.clamp(thing.inside.entrySet().stream()
 						.mapToLong(inner -> theirs.getOrDefault(inner.getKey().kind, 0L) / inner.getValue()).min().orElse(count), 0L, count);
-				keep(account, thing, full, true);
-				keep(account, thing, count - full, false);
+				accounts.keep(account, thing, full, true);
+				accounts.keep(account, thing, count - full, false);
 				theirs.merge(thing.kind, -count, Long::sum);
 				thing.inside.forEach((inner, each) -> theirs.merge(inner.kind, -full * each, Long::sum));
 			}
@@ -462,18 +385,6 @@ final class AreaBooks {
 	private static boolean isTheirsAsItIs(PlayerLosses goer, Thing thing, Map<Thing, Long> more) {
 		return more.get(thing) > goer.takenOut(thing) && more.entrySet().stream()
 				.noneMatch(other -> other.getValue() < 0L && other.getKey().differsInWearOnly(thing));
-	}
-
-	/** Some of what an account has stays on top; a box with all that is in it, or as the empty one it is. */
-	private void keep(Account account, Thing thing, long count, boolean isFull) {
-		if (count > 0L) {
-			account.more().merge(thing, -count, Long::sum);
-			if (isFull) {
-				thing.inside.forEach((inner, each) -> account.more().computeIfPresent(inner, (same, more) -> more - count * each));
-			}
-			thing.stay(count, isFull);
-			account.keepOnTop().accept(isFull ? thing : things.emptied(thing), count);
-		}
 	}
 
 	/** What two have put in at the same time may be either's: each claims it as if there were nobody else. */
@@ -527,7 +438,7 @@ final class AreaBooks {
 		if (count > 0L) {
 			comes.settle(Math.min(count, here.gained()), here);
 			losses.comesBack(was, comes, count, here);
-			give(losses.player(), comes, count);
+			accounts.give(losses.player(), comes, count);
 			Things.add(handedBack.computeIfAbsent(losses.player(), uuid -> new LinkedHashMap<>()), comes, count);
 		}
 	}
@@ -539,17 +450,10 @@ final class AreaBooks {
 	 * carried off some of them, or else took what the place now lacks.
 	 */
 	private void explainByDrops(List<PlayerLosses> players) {
-		Map<Long, Long> setByHand = new HashMap<>();
-		trail.comings().placedAfter(level.dimension(), tick).stream().filter(block -> !isUndone(block.at(), block.tick()))
-				.forEach(block -> setByHand.putIfAbsent(block.at(), block.tick()));
 		Map<Kind, Long> dropped = new HashMap<>();
-		for (ComingsAndGoings.Event event : made()) {
-			BlockPos at = BlockPos.of(event.at());
-			// a block that is left alone is not back, and what falls out of one somebody has set there since is that block
-			boolean isOfThePlace = shape.contains(at) && (event.from() != null ? isBack(event.from())
-					: change.settled().test(at) && event.tick() < setByHand.getOrDefault(event.at(), Long.MAX_VALUE));
+		for (ComingsAndGoings.Event event : outOfWhatIsBack()) {
 			boolean liesOutside = level.getEntity(event.uuid()) != null && !delta.beingsBefore().containsKey(event.uuid());
-			Thing thing = isOfThePlace && !liesOutside ? things.of(event.made()) : null;
+			Thing thing = !liesOutside ? things.of(event.made()) : null;
 			if (thing != null) {
 				dropped.merge(thing.kind, (long) event.made().getCount(), Long::sum);
 			}
@@ -565,6 +469,18 @@ final class AreaBooks {
 				kind.carriedOut(carriedOut - made);
 			}
 		});
+	}
+
+	private List<ComingsAndGoings.Event> outOfWhatIsBack() {
+		Map<Long, Long> setByHand = new HashMap<>();
+		trail.comings().placedAfter(level.dimension(), tick).stream().filter(block -> !isUndone(block.at(), block.tick()))
+				.forEach(block -> setByHand.putIfAbsent(block.at(), block.tick()));
+		return made().stream().filter(event -> {
+			BlockPos at = BlockPos.of(event.at());
+			// a block that is left alone is not back, and what falls out of one somebody has set there since is that block
+			return shape.contains(at) && (event.from() != null ? isBack(event.from())
+					: change.settled().test(at) && event.tick() < setByHand.getOrDefault(event.at(), Long.MAX_VALUE));
+		}).toList();
 	}
 
 	/** The loose items that came into being since the moment. Those an earlier write has undone are explained already. */
@@ -670,59 +586,6 @@ final class AreaBooks {
 		return recipes;
 	}
 
-	private void keepTheRest() {
-		for (boolean isBox : new boolean[] {true, false}) {
-			// of a kind rather what is in its very form nowhere else after the write
-			keepTheRest(isBox, Thing::openGoods);
-			keepTheRest(isBox, thing -> thing.kind.openGoods());
-		}
-		if (lost > 0L) {
-			LOGGER.error("Area history: {} items around {} in {} found no place and are gone", lost,
-					shape.centre().toShortString(), level.dimension().location());
-		}
-	}
-
-	private void keepTheRest(boolean isBox, ToLongFunction<Thing> most) {
-		for (Account account : accounts) {
-			for (Thing thing : List.copyOf(account.more().keySet())) {
-				if (thing.isBox() == isBox) {
-					keep(account, thing, Math.min(account.more().get(thing), most.applyAsLong(thing)), true);
-				}
-			}
-		}
-	}
-
-	// ---- where it goes
-
-	private static List<ItemStack> stacks(Thing thing, long count) {
-		List<ItemStack> stacks = new ArrayList<>();
-		for (long left = count; left > 0L; left -= thing.maxStackSize()) {
-			stacks.add(thing.stack((int) Math.min(left, thing.maxStackSize())));
-		}
-		return stacks;
-	}
-
-	private void give(UUID player, Thing thing, long count) {
-		stacks(thing, count).forEach(stack -> gifts.add(new AreaGifts.Gift(player, stack)));
-	}
-
-	/** @param holder what held it; the next try knows a stack that was refused by this */
-	private void layDown(String holder, Vec3 spot, Thing thing, long count) {
-		int number = 0;
-		for (ItemStack stack : stacks(thing, count)) {
-			String name = trail.tickInProgress() + "/" + tick + "/" + holder + "/" + thing.form + "/" + number++;
-			UUID uuid = UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8));
-			EntityImage image = without.contains(uuid) || laidDown.size() == Leftovers.MAX_LAID_STACKS ? null
-					: AreaCopies.lying(level, uuid, stack, spot);
-			if (image != null) {
-				laidDown.put(uuid, image);
-			}
-			else {
-				lost += stack.getCount();
-			}
-		}
-	}
-
 	// ---- experience
 
 	/** Points that players who go back have earned while they were not here. */
@@ -750,24 +613,6 @@ final class AreaBooks {
 	}
 
 	private static long pointsOf(EntityImage player) {
-		return player.data().decode().getInt("XpTotal");
-	}
-
-	// ---- the plan
-
-	private AreaChange balanced(AreaGifts.Handout handout, NotUndone notUndone) {
-		Long2ObjectMap<CompoundTag> dataAfter = new Long2ObjectLinkedOpenHashMap<>(delta.dataAfter());
-		Map<BlockPos, AreaCopies.Made> fills = new LinkedHashMap<>(fills());
-		onTop.forEach((packed, stacks) -> {
-			AreaCopies.Made with = AreaCopies.withMore(fills.get(BlockPos.of(packed)), delta.dataBefore().get(packed.longValue()),
-					stacks);
-			fills.put(with.pos(), with);
-			dataAfter.put(packed.longValue(), with.copy());
-		});
-		Map<UUID, EntityImage> beingsAfter = new LinkedHashMap<>(delta.beingsAfter());
-		beingsAfter.putAll(laidDown);
-		return new AreaChange(change.chunks(), new AreaDelta(delta.cells(), delta.dataBefore(), dataAfter, delta.ticksBefore(),
-				delta.ticksAfter(), delta.beingsBefore(), beingsAfter, notUndone), List.copyOf(fills.values()), change.written(),
-				change.settled(), change.counts(), handout, rewind);
+		return player.data().decode().getInt(EXPERIENCE_POINTS_TAG);
 	}
 }

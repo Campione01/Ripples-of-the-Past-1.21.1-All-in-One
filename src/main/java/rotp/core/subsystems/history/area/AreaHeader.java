@@ -9,6 +9,7 @@ import javax.annotation.Nullable;
 import rotp.core.api.history.AreaEntry;
 import rotp.core.api.history.AreaLabel;
 import rotp.core.api.history.AreaShape;
+import rotp.core.api.time.TimeImmunities.Rewinder;
 
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
@@ -38,6 +39,12 @@ record AreaHeader(AreaEntry entry, long number, @Nullable UUID undoes, boolean w
 
 	UUID id() {
 		return entry.label().id();
+	}
+
+	/** Whose it is, as the rules about rewinds are told. */
+	Rewinder writer() {
+		AreaLabel label = entry.label();
+		return new Rewinder(label.source(), label.owner());
 	}
 
 	static int currentDataVersion() {

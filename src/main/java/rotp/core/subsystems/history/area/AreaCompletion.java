@@ -43,7 +43,16 @@ final class AreaCompletion {
 
 	private record Place(ResourceKey<Level> dimension, ChunkPos chunk) {}
 
-	private record Asked(long millis, int tick) {}
+	/** Since when something is waited for, in ticks of whoever waits. */
+	record Asked(long millis, int tick) {
+		static Asked at(int tick) {
+			return new Asked(Util.getMillis(), tick);
+		}
+
+		boolean isTooLongAgo(int nowTick) {
+			return Util.getMillis() - millis >= LONGEST_WAIT_MILLIS && nowTick - tick >= LONGEST_WAIT_TICKS;
+		}
+	}
 
 	private final HistoryRuntime runtime;
 	private final AreaRuntime areas;
@@ -135,7 +144,6 @@ final class AreaCompletion {
 
 	/** Whether one of these chunks has had its time and is still not there with its creatures. */
 	private boolean isOneLost(ServerLevel level, Set<ChunkPos> wanted) {
-		long now = Util.getMillis();
 		boolean lost = false;
 		for (ChunkPos chunk : wanted) {
 			Place place = new Place(level.dimension(), chunk);
@@ -143,8 +151,7 @@ final class AreaCompletion {
 				waiting.remove(place);
 				continue;
 			}
-			Asked asked = waiting.computeIfAbsent(place, first -> new Asked(now, ticks));
-			lost |= now - asked.millis() >= LONGEST_WAIT_MILLIS && ticks - asked.tick() >= LONGEST_WAIT_TICKS;
+			lost |= waiting.computeIfAbsent(place, first -> Asked.at(ticks)).isTooLongAgo(ticks);
 		}
 		return lost;
 	}

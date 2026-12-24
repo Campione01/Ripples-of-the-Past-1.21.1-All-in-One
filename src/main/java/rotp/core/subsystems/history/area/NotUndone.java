@@ -17,10 +17,11 @@ import net.minecraft.nbt.Tag;
 /**
  * What the undo of a write leaves as the write has made it, or everything would be there twice or not at all: a player has
  * been handed what stood there, a creature is back as what it was before, or what fell out of a block is gone and the block
- * is whole.
+ * is whole. A {@link SecondWriting} reads from it that nobody misses these.
  *
  * @param cells  by packed position
- * @param beings creatures and things the write took away, by their id
+ * @param beings creatures and things the write took away, by their id; also the loose items that came out of what is back,
+ *               which no undo brings anyway
  */
 record NotUndone(Long2ObjectMap<Held> cells, Map<UUID, Held> beings) {
 	static final NotUndone NOTHING = new NotUndone(Long2ObjectMaps.emptyMap(), Map.of());

@@ -10,9 +10,10 @@ import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.core.BlockPos;
 
 /**
- * What a write has to do without: when it was tried, the game or a mod that has a say in it did not take it. That try
- * was taken back whole, and the place is planned and written once more with these left as they are, so that a plan still
- * says exactly what is written, and an inverse may count on everything it takes back.
+ * What a write has to do without: when it was tried, the game or a mod that has a say in it did not take it, or its plan
+ * found no place for what lies there now. A try was taken back whole, and the place is planned and written once more with
+ * these left as they are, so that a plan still says exactly what is written, and an inverse may count on everything it
+ * takes back.
  */
 final class NotTaken {
 	/** A try finds everything of one kind, the blocks or the creatures; a rule that changes its mind may ask for more. */
@@ -32,6 +33,16 @@ final class NotTaken {
 
 	boolean isEmpty() {
 		return beings.isEmpty() && cells.isEmpty();
+	}
+
+	/** @return whether that is new */
+	boolean leave(BlockPos pos) {
+		return cells.add(pos.asLong());
+	}
+
+	/** @return whether that is new */
+	boolean leave(UUID being) {
+		return beings.add(being);
 	}
 
 	/**

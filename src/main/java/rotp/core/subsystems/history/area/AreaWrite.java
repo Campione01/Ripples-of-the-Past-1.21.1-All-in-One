@@ -372,7 +372,7 @@ final class AreaWrite {
 
 	/** Whether somebody was put where they stood at a moment, in a place that is again all it was then. */
 	private boolean standsAsThen(Entity body) {
-		return change.rewind() != null && change.counts().blocksLeft() == 0
+		return change.rewind() != null && !change.rewind().isAgain() && change.counts().blocksLeft() == 0
 				&& (delta.beingsAfter().containsKey(body.getUUID()) && !change.rewind().letOut().contains(body.getUUID())
 						|| playersReloaded.stream().anyMatch(player -> player.uuid().equals(body.getUUID())));
 	}
@@ -441,7 +441,7 @@ final class AreaWrite {
 			});
 		}
 		AreaChange.Rewind rewind = change.rewind();
-		if (rewind != null) {
+		if (rewind != null && !rewind.isAgain()) {
 			safely("telling the abilities of time", () -> RewindAppliedEvent.post(online(place.label().owner()), level,
 					rewind.gameTime(), place.shape().bounds(), place.label().source(), rewind.staying(), rewind.staying()));
 		}

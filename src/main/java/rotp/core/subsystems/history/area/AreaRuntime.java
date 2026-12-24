@@ -25,6 +25,7 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 
 import rotp.core.api.history.AreaEntry;
+import rotp.core.api.history.AreaHold;
 import rotp.core.api.history.AreaLabel;
 import rotp.core.api.history.AreaMemory;
 import rotp.core.api.history.AreaPlan;
@@ -34,6 +35,7 @@ import rotp.core.api.history.AreaShape;
 import rotp.core.api.history.AreaWritten;
 import rotp.core.api.history.RewindRequest;
 import rotp.core.api.time.TimeImmunities.Rewinder;
+import rotp.core.api.time.event.RewindAppliedEvent;
 import rotp.core.mixin.history.PersistentEntitySectionManagerHistoryAccessor;
 import rotp.core.mixin.history.ServerLevelHistoryAccessor;
 import rotp.core.subsystems.history.HistoryRuntime;
@@ -80,6 +82,9 @@ public final class AreaRuntime {
 	private final AreaNotes notes;
 	private final AreaRecords records;
 	private final Trail trail;
+	final HeldWrites held;
+	private final WritesAgain again;
+	private final BrokenOut brokenOut;
 	private boolean loaded;
 	/** Not null until every write of earlier runs is known to be in the world. */
 	@Nullable private AreaCompletion completion;
@@ -98,6 +103,9 @@ public final class AreaRuntime {
 		this.notes = new AreaNotes(runtime.server, folder.resolve("notes"));
 		this.records = new AreaRecords(runtime.server, folder.resolve("writes"));
 		this.trail = new Trail(runtime.server);
+		this.held = new HeldWrites(runtime.server, records);
+		this.again = new WritesAgain(runtime, this, records);
+		this.brokenOut = new BrokenOut(runtime, records, held, trail);
 	}
 
 	// ---- life
@@ -135,6 +143,7 @@ public final class AreaRuntime {
 		if (completion != null && completion.tick()) {
 			completion = null;
 		}
+		again.tick();
 		if (!arrivals.isEmpty()) {
 			arrivals.removeIf(this::hasRoom);
 		}
@@ -142,6 +151,7 @@ public final class AreaRuntime {
 
 	/** The server has stopped and saved the world for the last time. */
 	public void stopped() {
+		again.stopped();
 		records.retryDeletes();
 		records.worldSaved((dimension, chunk) -> {
 			LongSet waiting = unsaved.get(dimension);
@@ -185,41 +195,74 @@ public final class AreaRuntime {
 			return;
 		}
 		open = null;
-		records.add(done.prepared(), done.write().applySerial());
-		AreaEntry entry = done.header().entry();
-		stamp(done.change().chunks(), done.header().chunks(), done.header().number());
-		trail.written(entry.dimension(), done.header().chunks());
-		AreaChange.Rewind rewind = done.change().rewind();
-		if (rewind != null) {
+		stand(done.change(), done.write(), done.prepared());
+		again.remember(done.prepared().stored(), done.change());
+	}
+
+	/** A write that was applied stands from here on: it is listed, and everybody hears of it. */
+	void stand(AreaChange change, AreaWrite write, AreaRecords.Prepared prepared) {
+		AreaHeader header = prepared.stored().header;
+		AreaEntry entry = header.entry();
+		records.add(prepared, write.applySerial());
+		records.noteRefilled(prepared, change.chunks());
+		stamp(change.chunks(), header.chunks(), header.number());
+		trail.written(entry.dimension(), header.chunks());
+		AreaChange.Rewind rewind = change.rewind();
+		if (rewind != null && !rewind.isAgain()) {
 			trail.comings().wentBack(trail.tickInProgress(), entry.dimension(), rewind.tick(), entry.shape(),
 					rewind.players().stream().map(AreaChange.PlayerChange::uuid).collect(Collectors.toSet()));
 		}
 		ownWork = true;
 		try {
-			done.write().keep(entry);
+			write.keep(entry);
 		}
 		finally {
 			ownWork = false;
 		}
 	}
 
-	/** A whole-world rewind was committed: a write it undid has not happened. */
+	/** A whole-world rewind was committed: a write it undid has not happened, unless its ability has it {@link #hold held}. */
 	public void rewoundTo(WholeWorldSessionImpl session) {
 		forgetRecentPast();
+		int mark = session.applySerialAtMark();
 		Predicate<AreaHeader> reached = header -> header.chunks().stream()
 				.allMatch(chunk -> session.reaches(header.entry().dimension(), chunk));
-		if (open != null && open.write().applySerial() > session.applySerialAtMark() && reached.test(open.header())) {
-			records.discard(open.prepared());
+		if (open != null && open.write().applySerial() > mark && reached.test(open.header())) {
+			if (HeldWrites.hasRule(open.header().entry())) {
+				records.add(open.prepared(), open.write().applySerial());
+			}
+			else {
+				records.discard(open.prepared());
+			}
 			open = null;
 		}
-		records.dropAfter(session.applySerialAtMark(), reached);
+		for (AreaRecords.Stored write : records.madeAfter(mark)) {
+			if (!HeldWrites.hasRule(write.header.entry()) && reached.test(write.header)) {
+				records.drop(write);
+			}
+		}
 	}
 
 	/**
 	 * A whole-world rewind is over, everything is as at its mark and everybody was told: here what is held over it is
-	 * written once more. Nothing holds a write yet.
+	 * written once more.
 	 */
-	public void worldRewound(WholeWorldSessionImpl session, RewindRequest request, Rewinder rewinder) {}
+	public void worldRewound(WholeWorldSessionImpl session, RewindRequest request, Rewinder rewinder) {
+		again.worldRewound(session, request, rewinder);
+	}
+
+	/** Somebody has taken a place or single beings back, by an ability with a history of its own or with ours. */
+	public void rewoundElsewhere(RewindAppliedEvent event) {
+		List<AreaRecords.Stored> stood = held.rewoundElsewhere(event, ownWork);
+		// an area write leaves what was mined with whoever has it
+		if (!ownWork && !stood.isEmpty()) {
+			runtime.runAtSafePoint(() -> brokenOut.putBack(event.getLevel(), event.getRewindPoint(), event.getRegion(), stood));
+		}
+	}
+
+	public static void hold(ResourceLocation source, AreaHold rule) {
+		HeldWrites.register(source, rule);
+	}
 
 	// ---- the recent past
 
@@ -397,7 +440,7 @@ public final class AreaRuntime {
 	// ---- chunks
 
 	/** What a plan looks at: the chunks of the place, those its edge touches, and those a write reached besides. */
-	private static Set<ChunkPos> needed(AreaHeader header) {
+	static Set<ChunkPos> needed(AreaHeader header) {
 		Set<ChunkPos> chunks = new LinkedHashSet<>(header.entry().shape().chunksWithEdge());
 		chunks.addAll(header.chunks());
 		return chunks;
@@ -487,8 +530,8 @@ public final class AreaRuntime {
 		requireLoaded();
 		return plan(id, records::undoable, id, (header, chunks, without, forWrite) -> {
 			AreaDelta written = records.body(id);
-			return written != null
-					? RecordPlans.undo(chunks, written, header, records.olderThan(header), rules, without, forWrite) : null;
+			return written != null ? RecordPlans.undo(chunks, written, header, records.olderThan(header),
+					records.keepsBlocks(id), rules, without, forWrite) : null;
 		});
 	}
 
@@ -546,11 +589,12 @@ public final class AreaRuntime {
 	}
 
 	private boolean isKnown(UUID id) {
-		return notes.header(id) != null || records.knows(id) || open != null && open.header().id().equals(id);
+		return notes.header(id) != null || records.knows(id) || again.knows(id)
+				|| open != null && open.header().id().equals(id);
 	}
 
 	private boolean isWriting() {
-		return completion != null || runtime.applying();
+		return completion != null || again.isWaiting() || runtime.applying();
 	}
 
 	private AreaRefusal refusalToWrite(UUID id) {

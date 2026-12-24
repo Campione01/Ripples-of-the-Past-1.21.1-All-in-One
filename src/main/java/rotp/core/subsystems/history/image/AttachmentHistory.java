@@ -110,6 +110,11 @@ public final class AttachmentHistory {
 				HistoryPreservation::isPlayerAttachmentKept);
 	}
 
+	/** Of these attachments, named by their IDs, the current values count, the absence of one included. */
+	public static void keepCurrent(CompoundTag historical, CompoundTag current, Set<String> ids) {
+		mergeKept(historical, current.getCompound(KEY), ids::contains);
+	}
+
 	/** Only kept values are written when an entity leaves memory. */
 	@Nullable
 	public static CompoundTag sampleKeptEntityData(Entity entity) {

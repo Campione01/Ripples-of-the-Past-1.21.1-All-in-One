@@ -18,6 +18,7 @@ import it.unimi.dsi.fastutil.longs.LongSet;
 import rotp.core.api.history.AreaRules;
 import rotp.core.api.history.AreaShape;
 import rotp.core.api.time.TimeImmunities;
+import rotp.core.api.time.TimeImmunities.Rewinder;
 import rotp.core.subsystems.history.image.EntityImage;
 import rotp.core.subsystems.history.image.EntityImages;
 import rotp.core.subsystems.history.image.TagBytes;
@@ -57,7 +58,8 @@ record NoteBody(AreaLayout layout, BlockState[] states, char[] cells, Long2Objec
 
 	// ---- noting
 
-	static NoteBody read(AreaChunks chunks, AreaShape shape) {
+	/** @param noter whose note it is, for the rules about what a rewind leaves alone */
+	static NoteBody read(AreaChunks chunks, AreaShape shape, Rewinder noter) {
 		ServerLevel level = chunks.level;
 		long now = level.getGameTime();
 		AreaLayout layout = new AreaLayout(shape, Math.max(shape.minY(), level.getMinBuildHeight()),
@@ -103,7 +105,7 @@ record NoteBody(AreaLayout layout, BlockState[] states, char[] cells, Long2Objec
 					}
 					BlockPos block = new BlockPos(pos.getBlockX(column & 15), y, pos.getBlockZ(column >> 4));
 					StateTraits.Traits known = traits.of(state);
-					if (known.untouchable() || TimeImmunities.exemptFromRewind(level, block, now)
+					if (known.untouchable() || TimeImmunities.exemptFromRewind(level, block, now, noter)
 							|| state.hasBlockEntity() && leftOut.contains(block.asLong())) {
 						leftOut.add(block.asLong());
 						blockData.remove(block.asLong());
@@ -122,7 +124,7 @@ record NoteBody(AreaLayout layout, BlockState[] states, char[] cells, Long2Objec
 		Map<UUID, EntityImage> beings = new LinkedHashMap<>();
 		chunks.forEachEntity(entity -> {
 			if (shape.contains(entity.blockPosition()) && belongsHere(entity)
-					&& !TimeImmunities.exemptFromRewind(entity, now)) {
+					&& !TimeImmunities.exemptFromRewind(entity, now, noter)) {
 				EntityImage image = AreaCopies.takeForNote(entity);
 				if (image != null) {
 					beings.put(entity.getUUID(), image);
@@ -162,7 +164,7 @@ record NoteBody(AreaLayout layout, BlockState[] states, char[] cells, Long2Objec
 		ServerLevel level = chunks.level;
 		StateTraits traits = new StateTraits();
 		LongSet unknown = new LongOpenHashSet();
-		AreaPlanner planner = new AreaPlanner(chunks, rules, gameTime,
+		AreaPlanner planner = new AreaPlanner(chunks, rules, rules.rewinder(), gameTime,
 				pos -> shape.contains(pos) && pos.getY() >= layout.minY && pos.getY() <= layout.maxY
 						&& !unknown.contains(pos.asLong()), (pos, noRoom) -> dataAt(pos), false, without, forWrite);
 		for (int index = 0; index < layout.chunks.size(); index++) {
@@ -196,7 +198,7 @@ record NoteBody(AreaLayout layout, BlockState[] states, char[] cells, Long2Objec
 				}
 			}
 		}
-		bringBack(chunks, gameTime, died, without, planner);
+		bringBack(chunks, gameTime, died, rules.rewinder(), without, planner);
 		return planner.finish(ticks);
 	}
 
@@ -207,7 +209,8 @@ record NoteBody(AreaLayout layout, BlockState[] states, char[] cells, Long2Objec
 		return data != null ? data.decode() : null;
 	}
 
-	private void bringBack(AreaChunks chunks, long gameTime, Predicate<UUID> died, NotTaken without, AreaPlanner planner) {
+	private void bringBack(AreaChunks chunks, long gameTime, Predicate<UUID> died, Rewinder rewinder, NotTaken without,
+			AreaPlanner planner) {
 		ServerLevel level = chunks.level;
 		Map<UUID, EntityImage> coming = new LinkedHashMap<>();
 		Map<UUID, EntityImage> dyingBodies = new HashMap<>();
@@ -215,7 +218,8 @@ record NoteBody(AreaLayout layout, BlockState[] states, char[] cells, Long2Objec
 			Entity present = NotedBeings.find(level.getServer(), uuid);
 			// a body that lies dying is not gone yet; it makes room for the one who comes back
 			boolean dying = present != null && !present.isAlive() && present.level() == level;
-			if (!dying && (present != null || !died.test(uuid)) || TimeImmunities.exemptFromRewind(level, uuid, gameTime)) {
+			if (!dying && (present != null || !died.test(uuid))
+					|| TimeImmunities.exemptFromRewind(level, uuid, gameTime, rewinder)) {
 				return;
 			}
 			// it may lie outside the place; its chunk is written too then

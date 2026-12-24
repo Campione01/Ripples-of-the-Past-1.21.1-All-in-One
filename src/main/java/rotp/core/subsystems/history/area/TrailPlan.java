@@ -112,8 +112,8 @@ final class TrailPlan {
 		this.without = without;
 		this.forWrite = forWrite;
 		this.gameTime = past.getFirst().moment().gameTime;
-		this.planner = new AreaPlanner(chunks, rules, gameTime, shape::contains, this::contentsAsThen, true, without,
-				forWrite);
+		this.planner = new AreaPlanner(chunks, rules, rules.rewinder(), gameTime, shape::contains, this::contentsAsThen, true,
+				without, forWrite);
 		this.stands = new AreaStands(level.getServer(), this::leaving);
 		this.lives = new Lives(trail.comings().changesAfter(level.dimension(), tick), this::belongsHere, this::goesAlong,
 				pos -> shape.contains(pos) && !planner.isLeftAlone(pos));
@@ -139,7 +139,7 @@ final class TrailPlan {
 		beings();
 		DueTicks ticks = ChunkTicks.together(past.stream().map(part -> part.moment().ticks).toList(), shape::contains);
 		AreaChange change = planner.finish(ticks, new AreaGifts.Handout(List.of(), gifts, Map.of()),
-				new AreaChange.Rewind(tick, gameTime, players, standsOut, kept, letOut, staying()));
+				new AreaChange.Rewind(tick, gameTime, players, standsOut, kept, letOut, staying(), false));
 		return forWrite ? new AreaBooks(change, shape, trail, past, since, without, isBackAsBefore(change)).balance() : change;
 	}
 
@@ -371,7 +371,7 @@ final class TrailPlan {
 
 	private boolean isLeftAlone(Entity entity) {
 		return entity.isSpectator() || !(entity instanceof ServerPlayer) && entity.getEncodeId() == null
-				|| StandProofHistory.isItself(entity) || TimeImmunities.exemptFromRewind(entity, gameTime)
+				|| StandProofHistory.isItself(entity) || TimeImmunities.exemptFromRewind(entity, gameTime, rules.rewinder())
 				|| rules.leavesEntity(entity);
 	}
 
@@ -446,7 +446,7 @@ final class TrailPlan {
 	/** Whether somebody who was in the place and is not there now has come to an end or went on as somebody who goes. */
 	private boolean comesBack(UUID uuid) {
 		if (now.containsKey(uuid) || NotedBeings.find(level.getServer(), uuid) != null
-				|| TimeImmunities.exemptFromRewind(level, uuid, gameTime)) {
+				|| TimeImmunities.exemptFromRewind(level, uuid, gameTime, rules.rewinder())) {
 			return false;
 		}
 		Lives.Life life = lives.startedAs(uuid);

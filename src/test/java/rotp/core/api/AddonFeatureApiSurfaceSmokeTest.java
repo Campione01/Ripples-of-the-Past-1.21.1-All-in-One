@@ -363,6 +363,7 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 				find(area, "takeBack", server, java.util.UUID.class),
 				find(area, "fetch", server, java.util.UUID.class),
 				find(area, "remember", resourceLocation, "rotp.core.api.history.AreaMemory$Need"),
+				find(area, "hold", resourceLocation, "rotp.core.api.history.AreaHold"),
 				find(area, "rememberedTicks", "net.minecraft.server.level.ServerLevel", "rotp.core.api.history.AreaShape"),
 				find(area, "planMoment", "net.minecraft.server.level.ServerLevel", "rotp.core.api.history.AreaShape",
 						int.class, areaRules),
@@ -371,6 +372,8 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 			check(Modifier.isPublic(method.getModifiers()) && Modifier.isStatic(method.getModifiers()),
 					method.getDeclaringClass().getName() + "#" + method.getName() + " must stay public static");
 		}
+		requirePublic(areaRules, "rewinder");
+		requirePublic(areaRules, "leavesOwnersBag");
 		requirePublic(area, "turnedInto", "net.minecraft.world.entity.Entity", "net.minecraft.world.entity.Entity");
 		requireOverridable("rotp.core.powersystem.standpower.effect.StandEffectInstance", "targetMadeOf");
 		find("rotp.core.api.history.MadeOf", "contents");

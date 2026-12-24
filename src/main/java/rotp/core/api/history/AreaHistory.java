@@ -36,8 +36,8 @@ import net.neoforged.neoforge.event.entity.living.LivingConversionEvent;
  * <p>Notes and writes are saved with the world, each in a file of its own, with the {@link AreaLabel} the add-on gave
  * them. A write that a crash interrupts before the world is saved is finished at the next start, but for containers the
  * crash has brought back with something in them where the write had changed none. A whole-world rewind to a moment before
- * a write forgets that write; notes stay. The recent past lives in this server process only, and a whole-world rewind or
- * a {@link WorldHistory#barrier} ends it.</p>
+ * a write forgets that write, unless its ability has it {@linkplain #hold held}; notes stay. The recent past lives in
+ * this server process only, and a whole-world rewind or a {@link WorldHistory#barrier} ends it.</p>
  *
  * <p>Every method must be called on the server thread; on another thread, or for a server that is not running, a request
  * is refused, a list is empty and a question is answered with false. Advertised as
@@ -99,7 +99,8 @@ public final class AreaHistory {
 	 *
 	 * <p>After a write of {@link #planMoment} nothing comes back that has been handed to a player, and what somebody who
 	 * went back had broken stays whole. Only the owner of the write's label pays such a block or thing out of their bag
-	 * again: it stands where it stood as far as they are online and still have it. Whatever was set down comes back empty.</p>
+	 * again: it stands where it stood as far as they are online and still have it, and not at all if
+	 * {@link AreaRules#leavesOwnersBag} says so. Whatever was set down comes back empty.</p>
 	 */
 	public static AreaPlan planUndo(MinecraftServer server, UUID id, AreaRules rules) {
 		Objects.requireNonNull(id, "id");
@@ -142,6 +143,30 @@ public final class AreaHistory {
 	 */
 	public static void remember(ResourceLocation source, AreaMemory.Need need) {
 		AreaRuntime.remember(Objects.requireNonNull(source, "source"), Objects.requireNonNull(need, "need"));
+	}
+
+	/**
+	 * What an ability writes stands when others rewind, as far as the rule says so. Register once, during mod
+	 * initialization. The writes of an ability without a rule go back like everything else.
+	 *
+	 * <p>A whole-world rewind to a moment before a held write takes the world back to that moment, and then the write is
+	 * made once more: the blocks, contents, creatures and things it had changed are as it had left them, and so are the
+	 * players who had gone back with it, if they go back now. What anybody has done to them since goes back with
+	 * everything else, and what somebody has in their bag again because of that is not taken from them. Nothing the held
+	 * places had at that moment is lost. The write keeps its label and can still be undone; that leads to the world as the
+	 * rewind has made it. Where a chunk it needs is not loaded, it follows as soon as that is there.</p>
+	 *
+	 * <p>Every other rewind that asks {@link rotp.core.api.time.TimeImmunities} leaves what a held write has changed as it
+	 * is now. But what was mined there goes with such a rewind, so at the end of that tick the blocks that were broken out
+	 * since are put back, where it is still empty and nothing else was written since, unless the block still lies there. A
+	 * container comes back without the items that were in it: whoever takes such items out of a bag or off the ground with
+	 * their rewind has to count what the places they leave alone have lost, and give it back. A write that the rule does not
+	 * hold against it is over as far as its region reaches: only what lies outside can still be undone.</p>
+	 *
+	 * @param source the ability, as its labels name it; one rule for each
+	 */
+	public static void hold(ResourceLocation source, AreaHold rule) {
+		AreaRuntime.hold(Objects.requireNonNull(source, "source"), Objects.requireNonNull(rule, "rule"));
 	}
 
 	/** How far back a place can go now, in server ticks; 0 if not at all. It is asked cheaply enough for every tick. */
