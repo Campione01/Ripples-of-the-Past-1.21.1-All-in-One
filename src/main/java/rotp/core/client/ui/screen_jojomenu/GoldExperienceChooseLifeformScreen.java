@@ -1207,7 +1207,7 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
     }
 
     // the gene's creature, its Stand and Resolve; points with the Stand's share; facts as the copy has them; its time;
-    // how Gold Experience weakens it; how it stands; the hints
+    // how Gold Experience weakens it; how it stands; the second click of a deletion
     private List<Component> geneTooltip(LifeformBudgetData.Gene gene) {
         List<Component> lines = new ArrayList<>();
         lines.add(geneName(gene).copy());
@@ -1237,7 +1237,6 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         if (deletePress.armed(gene.id(), Util.getMillis())) {
             lines.add(Component.translatable(POINTS + "genes.delete.confirm").withStyle(ChatFormatting.RED));
         }
-        lines.add(Component.translatable(POINTS + "gene.delete_hint").withStyle(ChatFormatting.DARK_GRAY, ChatFormatting.ITALIC));
         return lines;
     }
 

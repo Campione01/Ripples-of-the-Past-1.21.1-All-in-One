@@ -350,7 +350,7 @@ public final class ChooseLifeformSmokeTest {
 				Component.translatable(points + "genes.delete"),
 				Component.translatable(points + "genes.delete.confirm"), Component.translatable(points + "genes.delete.question"),
 				Component.translatable(points + "genes.count", 8, 16),
-				Component.translatable(points + "undead"), Component.translatable(points + "gene.delete_hint")));
+				Component.translatable(points + "undead")));
 		texts.addAll(LifeformBudgetSync.traits(LifeformPoints.FLYING | LifeformPoints.RANGED | LifeformPoints.EXPLOSIVE));
 		for (String locale : List.of("en_us", "zh_tw", "zh_cn")) {
 			com.google.gson.JsonObject lang = langFile(locale);

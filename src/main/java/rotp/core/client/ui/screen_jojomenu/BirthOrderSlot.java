@@ -24,7 +24,6 @@ import rotp.core.powersystem.standpower.StandPower;
 
 import org.lwjgl.glfw.GLFW;
 
-import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractButton;
@@ -248,7 +247,6 @@ final class BirthOrderSlot extends AbstractButton {
         if (chosen != null) {
             lines.add(typeOf(chosen).description());
         }
-        lines.add(Component.translatable(TEXT + "hint").withStyle(ChatFormatting.GRAY));
         hoverLines = List.copyOf(lines);
         // the chevron shows only for a stop with variants, and the slot gives it its room
         boolean grouped = chosen != null && grouped(chosen);
@@ -260,7 +258,7 @@ final class BirthOrderSlot extends AbstractButton {
                 typeOf(chosen).description()) : List.of();
     }
 
-    /** The slot and its chevron are their own items: what the order does and how to change it, in the hover box. */
+    /** The slot and its chevron are their own items: what the order does, in the hover box. */
     void offerHoverTips(HoverTip tip, int mouseX, int mouseY) {
         if (menu.isOpen()) {
             return;
