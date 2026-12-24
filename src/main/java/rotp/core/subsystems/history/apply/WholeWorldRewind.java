@@ -878,8 +878,8 @@ public final class WholeWorldRewind implements RewindTransaction {
 		}
 		// The records of who holds which Stand (the taken count and the uniqueness rules' registry) went back with the
 		// world's saved data, or stayed where a server leaves that data alone. Either way they must say what each
-		// player's data says now: a player the rewind left alone holds what he holds, and one who is offline gets the
-		// mark's data with the world's next save.
+		// player's data says now: a player the rewind left alone holds what he holds, online or not, and any other who
+		// is offline gets the mark's data with the world's next save.
 		safely("recording the players' Stands", () -> {
 			for (ServerPlayer player : server.getPlayerList().getPlayers()) {
 				StandPower power = StandPower.get(player);
@@ -889,6 +889,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 			for (Map.Entry<UUID, EntityImage> player : offline) {
 				StandUniqueness.syncOffline(server, player.getKey(), player.getValue().data().decode());
 			}
+			kept.recordThoseAway(request.untouched());
 		});
 		if (worldData.changesTime()) {
 			safely("sending the time", server::forceTimeSynchronization);

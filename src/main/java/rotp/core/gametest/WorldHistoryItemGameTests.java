@@ -26,6 +26,7 @@ import rotp.core.init.power.ModStands;
 import rotp.core.mechanics.standdisc.StandDiscItem;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandInstance;
+import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.ServerDuplicateCounter.StandHolders;
 
@@ -346,12 +347,7 @@ public final class WorldHistoryItemGameTests {
 			found.add("in the frame " + (inFrame.isEmpty() ? inFrame : nameOf(inFrame)));
 			scene.level.getEntitiesOfClass(ItemEntity.class, AABB.ofSize(taker.position(), 16.0, 16.0, 16.0))
 					.forEach(item -> found.add("on the ground " + nameOf(item.getItem())));
-			players.forEach((who, uuid) -> {
-				ServerPlayer player = scene.online(uuid);
-				discsIn(player.getInventory()).forEach(disc -> found.add(who + " has " + disc));
-				PowerClass.STAND.attachGet(player).getStandInstance()
-						.ifPresent(stand -> found.add(who + " uses " + stand.getStandId()));
-			});
+			found.addAll(standsWith(scene, players));
 			return found.stream().sorted().toList();
 		};
 		List<String> atMark = everyStand.get();
@@ -376,8 +372,7 @@ public final class WorldHistoryItemGameTests {
 			taker.getInventory().selected = 4;
 			taker.getInventory().setItem(4, framed.copy());
 			taker.gameMode.useItem(taker, scene.level, taker.getMainHandItem(), InteractionHand.MAIN_HAND);
-			taker.getInventory().add(disc(user, StandPowerTransitions.extract(PowerClass.STAND.get(user),
-					ModStands.HIEROPHANT_GREEN.getId()).previous().orElseThrow()));
+			taker.getInventory().add(standOf(user));
 			stored(scene, chest).clearContent();
 			user.getInventory().clearContent();
 			taken.addAll(everyStand.get());
@@ -395,6 +390,89 @@ public final class WorldHistoryItemGameTests {
 			scene.rewind(session, RewindRequest.EVERYTHING);
 		});
 		helper.runAfterDelay(5, () -> {
+			assertStands.accept(atMark);
+			helper.succeed();
+		});
+	}
+
+	// Four players' Stands went onto discs since the mark, and all four stay. Two of the discs go with the world, one
+	// in a chest and one in a bag: their users have them back, also the one who had it on another disc at the mark. The
+	// third was put back into its user, and the fourth is with somebody else who stays.
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "stands_taken")
+	public static void whoseStandWasTakenHasItOnceAgain(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.floor(2);
+		Supplier<List<String>> onRecord = newDiscsOnRecord(scene);
+		BlockPos chest = barrel(scene, 0, 0);
+		ServerPlayer robbed = survivor(scene, 1.5, 1.5);
+		ServerPlayer reader = survivor(scene, 2.5, 1.5);
+		ServerPlayer healed = survivor(scene, 3.5, 1.5);
+		ServerPlayer giver = survivor(scene, 2.5, 3.5);
+		ServerPlayer taker = survivor(scene, 3.5, 3.5);
+		ServerPlayer thief = survivor(scene, 1.5, 2.5);
+		Map<String, UUID> players = Map.of("robbed", robbed.getUUID(), "reader", reader.getUUID(), "healed",
+				healed.getUUID(), "giver", giver.getUUID(), "taker", taker.getUUID(), "thief", thief.getUUID());
+		PowerClass.STAND.attachGet(robbed).setStand(ModStands.HIEROPHANT_GREEN.get());
+		PowerClass.STAND.attachGet(healed).setStand(ModStands.THE_WORLD.get());
+		PowerClass.STAND.attachGet(giver).setStand(ModStands.SILVER_CHARIOT.get());
+		give(reader, disc(thief, ModStands.MAGICIANS_RED.get()));
+		Supplier<List<String>> everyStand = () -> {
+			List<String> found = new ArrayList<>(onRecord.get());
+			discsIn(stored(scene, chest)).forEach(disc -> found.add("in the chest " + disc));
+			found.addAll(standsWith(scene, players));
+			return found.stream().sorted().toList();
+		};
+		List<String> atMark = everyStand.get();
+		WholeWorldSession session = scene.open("items_stands_taken");
+		RewindRequest request = RewindRequest.EVERYTHING.leaving(robbed.getUUID(), reader.getUUID(), healed.getUUID(),
+				giver.getUUID(), taker.getUUID());
+		List<String> given = new ArrayList<>();
+		Consumer<List<String>> assertStands = right -> {
+			scene.rewound();
+			List<String> found = everyStand.get();
+			helper.assertTrue(found.equals(right) && scene.itemsAround() == 0, "there is " + found + ", not " + right
+					+ ", and " + scene.itemsAround() + " stacks lie around");
+			List<String> used = new ArrayList<>();
+			players.forEach((who, uuid) -> {
+				if (StandHolders.get(scene.server).getHeld(uuid) != null) {
+					used.add(who + " uses " + StandHolders.get(scene.server).getHeld(uuid));
+				}
+			});
+			helper.assertTrue(used.stream().sorted().toList()
+					.equals(found.stream().filter(one -> one.contains(" uses ")).toList()),
+					"the record says " + used + ", and there is " + found);
+		};
+
+		helper.runAfterDelay(1, () -> reader.gameMode.useItem(reader, scene.level, reader.getMainHandItem(),
+				InteractionHand.MAIN_HAND));
+		helper.runAfterDelay(2, () -> {
+			give(thief, standOf(robbed), standOf(reader), standOf(healed));
+			give(taker, standOf(giver));
+		});
+		helper.runAfterDelay(3, () -> {
+			carry(scene, thief, chest, ModItems.STAND_DISC.get());
+			ItemStack back = thief.getInventory().getItem(2);
+			helper.assertTrue(StandDiscItem.giveStandFromDisc(healed, back), "Fixture: the third is put back");
+			back.shrink(1);
+		});
+		helper.runAfterDelay(4, () -> {
+			List<String> before = everyStand.get();
+			helper.assertTrue(before.size() == 7 && discsIn(stored(scene, chest)).size() == 1
+					&& discsIn(thief.getInventory()).size() == 1 && discsIn(taker.getInventory()).size() == 1,
+					"Fixture: three discs, on record too, and one Stand in its user: " + before);
+			given.addAll(before.stream().map(one -> one.replace("in the chest", "robbed has")
+					.replace("thief has", "reader has")).sorted().toList());
+			scene.rewind(session, request);
+		});
+		helper.runAfterDelay(5, () -> {
+			assertStands.accept(given);
+			scene.rewind(session, request);
+		});
+		helper.runAfterDelay(6, () -> {
+			assertStands.accept(given);
+			scene.rewind(session, RewindRequest.EVERYTHING);
+		});
+		helper.runAfterDelay(7, () -> {
 			assertStands.accept(atMark);
 			helper.succeed();
 		});
@@ -499,6 +577,24 @@ public final class WorldHistoryItemGameTests {
 		ItemStack disc = StandDiscItem.withStand(stand);
 		StandDiscItem.markPutOut(takenFrom, disc);
 		return disc;
+	}
+
+	/** Somebody's Stand, taken out of them onto a disc. */
+	private static ItemStack standOf(ServerPlayer user) {
+		StandPower power = PowerClass.STAND.get(user);
+		return disc(user, StandPowerTransitions.extract(power, power.getPowerType().getId()).previous().orElseThrow());
+	}
+
+	/** The discs each of them has and the Stand they use. */
+	private static List<String> standsWith(WorldHistoryScene scene, Map<String, UUID> players) {
+		List<String> found = new ArrayList<>();
+		players.forEach((who, uuid) -> {
+			ServerPlayer player = scene.online(uuid);
+			discsIn(player.getInventory()).forEach(disc -> found.add(who + " has " + disc));
+			PowerClass.STAND.attachGet(player).getStandInstance()
+					.ifPresent(stand -> found.add(who + " uses " + stand.getStandId()));
+		});
+		return found;
 	}
 
 	private static List<String> discsIn(Container container) {

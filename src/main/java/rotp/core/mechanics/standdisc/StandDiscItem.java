@@ -22,6 +22,7 @@ import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.ServerDuplicateCounter;
 import rotp.core.subsystems.StoryPart;
 import rotp.core.subsystems.entity_playerwrapper.EntityAsPlayerWrapper;
+import rotp.core.subsystems.history.HistoryRuntime;
 import rotp.core.util.functions.ItemUtil;
 
 import net.minecraft.ChatFormatting;
@@ -301,6 +302,10 @@ public class StandDiscItem extends Item {
 		UUID discId = UUID.randomUUID();
 		CustomData.update(DataComponents.CUSTOM_DATA, disc, tag -> tag.putUUID(PUT_OUT_TAG, discId));
 		ServerDuplicateCounter.StandHolders.get(server).putOnDisc(discId, stand.getStandId());
+		HistoryRuntime history = HistoryRuntime.of(server);
+		if (history != null) {
+			history.items.putOnDisc(previousUser, disc);
+		}
 	}
 
 	public static boolean isPutOut(ItemStack disc) {

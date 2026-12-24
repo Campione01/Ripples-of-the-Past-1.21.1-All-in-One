@@ -255,6 +255,8 @@ public final class ItemWatcher {
 	private final List<Entity> gone = new ArrayList<>();
 	/** The creature that let an item fall as it died, by the item's UUID. */
 	private final Map<UUID, Holder> droppedBy = new HashMap<>();
+	/** Discs made out of somebody's Stand, by their form, with whoever had it. */
+	private final Map<ItemForm, Holder> putOut = new HashMap<>();
 
 	public ItemWatcher(MinecraftServer server) {
 		this.server = server;
@@ -305,6 +307,7 @@ public final class ItemWatcher {
 		arrived.clear();
 		gone.clear();
 		droppedBy.clear();
+		putOut.clear();
 	}
 
 	/** The level is gone, and with it what lies there. */
@@ -316,6 +319,7 @@ public final class ItemWatcher {
 		arrived.removeIf(entity -> entity.level() == level);
 		gone.removeIf(entity -> entity.level() == level);
 		droppedBy.values().removeIf(holder -> holder.level() == level);
+		putOut.values().removeIf(holder -> holder.level() == level);
 	}
 
 	/**
@@ -365,6 +369,13 @@ public final class ItemWatcher {
 	void dropped(LivingEntity creature, Collection<ItemEntity> items) {
 		Holder holder = holderOf(creature);
 		items.forEach(item -> droppedBy.put(item.getUUID(), holder));
+	}
+
+	/** Somebody's Stand was just put onto a disc: whoever has that at the next look has it from them. */
+	public void putOnDisc(LivingEntity user, ItemStack disc) {
+		if (moves.isKept()) {
+			HeldItems.counted(disc, server.registryAccess()).keySet().forEach(form -> putOut.put(form, holderOf(user)));
+		}
 	}
 
 	/** @param before what it was until the player took from it; one that is followed is known better than that */
@@ -535,6 +546,7 @@ public final class ItemWatcher {
 						null, thing));
 			}
 		}
+		bookPutOut(parties);
 		if (!parties.isEmpty()) {
 			booking.accept(parties);
 		}
@@ -560,6 +572,20 @@ public final class ItemWatcher {
 		if (difference != null) {
 			parties.add(new Party(holder, List.of(Vec3.atCenterOf(holder.pos())), reachedBy, difference, null, null));
 		}
+	}
+
+	/** Only the list of moves hears whose Stand is on a new disc: for an account there was no such item before. */
+	private void bookPutOut(List<Party> parties) {
+		putOut.forEach((form, user) -> {
+			Party taker = parties.stream().filter(party -> party.change().getOrDefault(form, 0L) > 0L).findFirst()
+					.orElse(null);
+			// where nobody looks it goes with the world
+			Holder to = taker != null ? taker.holder()
+					: new Holder(Kind.ITEM, UUID.randomUUID(), user.level(), user.pos());
+			if (moves.moved(user, to, form, 1L) && taker != null && taker.thing() != null) {
+				taker.thing().listed = true;
+			}
+		});
 	}
 
 	private void book(List<Party> parties, Rewound rewound) {

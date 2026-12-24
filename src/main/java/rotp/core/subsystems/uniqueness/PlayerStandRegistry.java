@@ -162,6 +162,11 @@ public final class PlayerStandRegistry extends SavedData {
 		return true;
 	}
 
+	/** Makes the player's entry the one they had at another time; null for none. */
+	void replace(UUID player, @Nullable Holding holding) {
+		put(player, holding != null ? holding : new Holding("", 0L, null, null, List.of()));
+	}
+
 	/** Drops the whole entry: an operator's release of an offline player's Stands. */
 	@Nullable
 	Holding remove(UUID player) {

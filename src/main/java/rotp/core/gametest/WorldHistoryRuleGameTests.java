@@ -386,7 +386,8 @@ public final class WorldHistoryRuleGameTests {
 
 	// The records of who holds which Stand (the taken count and the uniqueness rules' registry) follow the players'
 	// data after a rewind. They went back to the mark with the world's saved data, which is right for the player the
-	// rewind put back and wrong for the one it left alone: he is recorded with the Stand he holds now.
+	// rewind put back and wrong for whom it left alone: they are recorded with the Stand they hold now, and so is one
+	// who has left the server since.
 	@GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "stand_records")
 	public static void theStandRecordsSayWhatEachPlayerHoldsAfterARewind(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
@@ -394,25 +395,31 @@ public final class WorldHistoryRuleGameTests {
 		MinecraftServer server = scene.server;
 		ServerPlayer rewound = scene.player(1.5, 2.0, 1.5);
 		ServerPlayer left = scene.player(3.5, 2.0, 3.5);
+		ServerPlayer away = scene.player(2.5, 2.0, 3.5);
 		UUID rewoundId = rewound.getUUID();
 		UUID leftId = left.getUUID();
-		keepStandRecords(scene, rewoundId, leftId);
+		UUID awayId = away.getUUID();
+		keepStandRecords(scene, rewoundId, leftId, awayId);
 		StandType atMark = standType(helper, "star_platinum");
 		StandType leftAtMark = standType(helper, "hierophant_green");
 		StandType later = standType(helper, "magicians_red");
 		StandType leftLater = standType(helper, "silver_chariot");
+		StandType awayLater = standType(helper, "the_world");
 		give(helper, rewound, atMark);
 		give(helper, left, leftAtMark);
+		give(helper, away, standType(helper, "crazy_diamond"));
 		WholeWorldSession session = scene.open("stand_records");
 
 		helper.runAfterDelay(1, () -> {
 			give(helper, rewound, later);
 			give(helper, left, leftLater);
+			give(helper, away, awayLater);
+			server.getPlayerList().remove(away);
 			helper.assertTrue(later.getId().equals(inRegistry(server, rewoundId))
 					&& leftLater.getId().equals(StandHolders.get(server).getHeld(leftId)),
 					"Fixture: the records follow a change of Stand");
 		});
-		helper.runAfterDelay(2, () -> scene.rewind(session, RewindRequest.EVERYTHING.leaving(leftId)));
+		helper.runAfterDelay(2, () -> scene.rewind(session, RewindRequest.EVERYTHING.leaving(leftId, awayId)));
 		helper.runAfterDelay(3, () -> {
 			scene.rewound();
 			ServerPlayer now = scene.online(rewoundId);
@@ -428,6 +435,10 @@ public final class WorldHistoryRuleGameTests {
 					&& leftLater.getId().equals(StandHolders.get(server).getHeld(leftId)),
 					"the second with the Stand he holds, not the one the saved records went back to: "
 							+ inRegistry(server, leftId) + ", " + StandHolders.get(server).getHeld(leftId));
+			helper.assertTrue(scene.online(awayId) == null && awayLater.getId().equals(inRegistry(server, awayId))
+					&& awayLater.getId().equals(StandHolders.get(server).getHeld(awayId)),
+					"and so is the one who is away: " + inRegistry(server, awayId) + ", "
+							+ StandHolders.get(server).getHeld(awayId));
 			helper.succeed();
 		});
 	}
