@@ -17,6 +17,7 @@ import rotp.core.mixin.entity_like_player.npc.LivingEntityAccessor;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entity_opencontainer.OpenContainerAsNonPlayer;
 import rotp.core.subsystems.entity_puppetcontrol.mob.SteeredMob;
+import rotp.core.util.functions.AttributeUtil;
 import rotp.core.util.functions.JojoModUtil;
 import com.mojang.authlib.GameProfile;
 import com.mojang.datafixers.util.Either;
@@ -38,6 +39,7 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.horse.AbstractHorse;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.PlayerEnderChestContainer;
@@ -249,6 +251,18 @@ public class ServerPlayerLivingWrapper extends FakePlayer implements EntityAsPla
 
 	private boolean isMob() {
 		return actualEntity instanceof Mob;
+	}
+
+	/** In blocks. The attributes are the body's, and a mob has none for the reach of a hand: a player's is its reach then. */
+	@Override
+	public double blockInteractionRange() {
+		return AttributeUtil.getValueOrDefault(this, Attributes.BLOCK_INTERACTION_RANGE);
+	}
+
+	/** In blocks, as {@link #blockInteractionRange()}. */
+	@Override
+	public double entityInteractionRange() {
+		return AttributeUtil.getValueOrDefault(this, Attributes.ENTITY_INTERACTION_RANGE);
 	}
 
 	@Override

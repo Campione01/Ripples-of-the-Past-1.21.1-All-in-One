@@ -17,6 +17,7 @@ import rotp.core.customobjects.entity_projectile.TommyGunBulletEntity;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.item.TommyGunItem;
+import rotp.core.subsystems.entity_puppetcontrol.mob.MobCommand;
 import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.util.functions.UtilFunctions;
 
@@ -28,11 +29,15 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.vehicle.Boat;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -173,6 +178,30 @@ public final class HandUseGameTests {
 				"A refused item use took the empty hand itself");
 		helper.assertTrue(!UtilFunctions.isHandFree(user, InteractionHand.OFF_HAND), "A locked hand counts as free");
 		helper.succeed();
+	}
+
+	/** Its guide opens a gate, keeps the button down and looks away: the bucket is used in the creature's own tick. */
+	@GameTest(template = "empty", timeoutTicks = 200)
+	public static void aSteeredZombiePoursTheBucketInItsHand(GameTestHelper helper) {
+		PuppetScene scene = new PuppetScene(helper, 434);
+		Mob zombie = scene.ground.mob(EntityType.ZOMBIE, scene.ground.at(0, 3), true);
+		// daylight burns nobody with a hat on
+		zombie.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.GOLDEN_HELMET));
+		zombie.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.WATER_BUCKET));
+		BlockPos gate = scene.ground.blockAt(-1, 5);
+		BlockPos hole = scene.ground.blockAt(0, 4).below();
+		scene.steer(zombie).thenExecute(() -> {
+			scene.ground.block(gate, Blocks.OAK_FENCE_GATE.defaultBlockState());
+			scene.ground.block(hole, Blocks.AIR.defaultBlockState());
+			scene.client.pressAt(MobCommand.PRESS_RIGHT, gate);
+			helper.assertTrue(helper.getLevel().getBlockState(gate).getValue(FenceGateBlock.OPEN), "Fixture: the gate stayed shut");
+			scene.client.lookAt(Vec3.atCenterOf(hole));
+		}).thenWaitUntil(() -> {
+			scene.client.tick();
+			helper.assertTrue(helper.getLevel().getFluidState(hole).isSource() && zombie.getMainHandItem().is(Items.BUCKET),
+					"The zombie must pour its water where it looks; there is " + helper.getLevel().getBlockState(hole)
+							+ ", in its hand " + zombie.getMainHandItem());
+		}).thenSucceed();
 	}
 
 	private static Player player(GameTestHelper helper) {
