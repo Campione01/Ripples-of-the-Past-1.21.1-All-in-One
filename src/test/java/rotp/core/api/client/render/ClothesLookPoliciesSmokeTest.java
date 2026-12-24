@@ -71,9 +71,29 @@ public final class ClothesLookPoliciesSmokeTest {
 		check(!disguise.jacket.visible && !disguise.leftSleeve.visible && !disguise.rightSleeve.visible && disguise.hat.visible
 				&& disguise.leftPants.visible && disguise.body.visible, "a shirt must hide the disguise's jacket and sleeves, nothing else");
 
+		clothes.hasClothesComponent = false;
+		disguise.setAllVisible(true);
+		ScopedHumanoidArmorVisibility.hidePartsForCurrentRender(wearer(), ScopedHumanoidArmorVisibility.Part.LEFT_LEG,
+				ScopedHumanoidArmorVisibility.Part.RIGHT_ARM);
+		ClothesLookPolicies.hideCoveredOuterLayer(disguise);
+		check(!disguise.leftLeg.visible && !disguise.leftPants.visible && !disguise.rightArm.visible && !disguise.rightSleeve.visible,
+				"a part away from the wearer's body must be missing on the disguise, its outer layer too");
+		check(disguise.head.visible && disguise.hat.visible && disguise.body.visible && disguise.jacket.visible
+				&& disguise.leftArm.visible && disguise.leftSleeve.visible && disguise.rightLeg.visible && disguise.rightPants.visible,
+				"the disguise must keep every other part");
+		ScopedHumanoidArmorVisibility.clearCurrentRender();
+		disguise.setAllVisible(true);
+		ClothesLookPolicies.hideCoveredOuterLayer(disguise);
+		check(disguise.leftLeg.visible && disguise.leftPants.visible && disguise.rightArm.visible && disguise.rightSleeve.visible,
+				"a part that is back must be on the disguise again");
+
 		Path main = Path.of(args[0]);
-		check(code(main.resolve("api/client/render/ClothesLook.java")).contains("returnowner!=null?newClothesLook(owner,slimArms):NONE;"),
-				"a player this client does not see must leave the disguise without clothes");
+		check(others.player() == null && ClothesLook.NONE.player() == null, "a look without a player must name none");
+		check(code(main.resolve("api/client/render/ClothesLook.java")).contains(
+				"LivingEntityowner=level!=null&&player!=null?level.getPlayerByUUID(player):null;returnnewClothesLook(owner,slimArms,player);"),
+				"a player this client does not see must leave the disguise without clothes, but still be named");
+		check(code(main.resolve("api/client/render/ClothesLookPolicies.java")).contains(
+				"returnshown!=null?shown.getSkin():wearer.getSkin();"), "without a disguise the skin shown must be the wearer's own");
 		String extract = code(main.resolve("compat/v1_21_4/renderstate/ExtractRSExtensionManually.java"));
 		check(extract.contains("else if(clothes.extract(look.owner())){clothes.slimModel=look.slimArms();}"),
 				"another's clothes must lie on the arms they are drawn on");

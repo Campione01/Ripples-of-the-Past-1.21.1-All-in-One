@@ -3,6 +3,7 @@ package rotp.core.mechanics.clothes.client.layer;
 import javax.annotation.Nullable;
 
 import rotp.core.api.client.render.BodyPartLayers;
+import rotp.core.api.client.render.ScopedHumanoidArmorVisibility;
 import rotp.core.client.rendertype.AlphaMultiBufferSource;
 import rotp.core.client.rendertype.ModRenderTypes;
 import rotp.core.compat.v1_21_4.renderstate.EntityRenderState;
@@ -99,18 +100,25 @@ public final class BodyPartClothes {
 
 	/**
 	 * A part that is away takes its clothes along, so where the wearer's own model leaves the part out, its body wears
-	 * nothing there. A model hidden as a whole, for a disguise, still wears all of them.
+	 * nothing there. A model hidden as a whole, for a disguise, still wears all of them but those of the parts named as
+	 * away for this render.
 	 */
 	static void leaveOutPartsAway(HumanoidModel<?> wearer, HumanoidModel<?> clothes, ModelPart rightArmSlim, ModelPart leftArmSlim) {
-		if (!wearer.head.visible && !wearer.body.visible && !wearer.rightArm.visible && !wearer.leftArm.visible
-				&& !wearer.rightLeg.visible && !wearer.leftLeg.visible) return;
-		clothes.head.visible &= wearer.head.visible;
-		clothes.body.visible &= wearer.body.visible;
-		clothes.rightArm.visible &= wearer.rightArm.visible;
-		rightArmSlim.visible &= wearer.rightArm.visible;
-		clothes.leftArm.visible &= wearer.leftArm.visible;
-		leftArmSlim.visible &= wearer.leftArm.visible;
-		clothes.rightLeg.visible &= wearer.rightLeg.visible;
-		clothes.leftLeg.visible &= wearer.leftLeg.visible;
+		boolean replaced = !wearer.head.visible && !wearer.body.visible && !wearer.rightArm.visible && !wearer.leftArm.visible
+				&& !wearer.rightLeg.visible && !wearer.leftLeg.visible;
+		boolean rightArm = wears(wearer.rightArm, replaced, ScopedHumanoidArmorVisibility.Part.RIGHT_ARM);
+		boolean leftArm = wears(wearer.leftArm, replaced, ScopedHumanoidArmorVisibility.Part.LEFT_ARM);
+		clothes.head.visible &= wears(wearer.head, replaced, ScopedHumanoidArmorVisibility.Part.HEAD);
+		clothes.body.visible &= wears(wearer.body, replaced, ScopedHumanoidArmorVisibility.Part.BODY);
+		clothes.rightArm.visible &= rightArm;
+		rightArmSlim.visible &= rightArm;
+		clothes.leftArm.visible &= leftArm;
+		leftArmSlim.visible &= leftArm;
+		clothes.rightLeg.visible &= wears(wearer.rightLeg, replaced, ScopedHumanoidArmorVisibility.Part.RIGHT_LEG);
+		clothes.leftLeg.visible &= wears(wearer.leftLeg, replaced, ScopedHumanoidArmorVisibility.Part.LEFT_LEG);
+	}
+
+	private static boolean wears(ModelPart own, boolean replaced, ScopedHumanoidArmorVisibility.Part part) {
+		return replaced ? !ScopedHumanoidArmorVisibility.isPartAway(part) : own.visible;
 	}
 }
