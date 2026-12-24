@@ -45,7 +45,12 @@ public abstract class LevelChunkHistoryMixin implements HistoryChunk {
 			target = "Lnet/minecraft/world/level/block/state/BlockState;onRemove(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Z)V"))
 	private boolean jojo_ripples$removalCallback(BlockState old, Level level, BlockPos pos, BlockState state,
 			boolean isMoving) {
-		return !jojo_ripples$silentWrite;
+		if (!jojo_ripples$silentWrite) {
+			return true;
+		}
+		// one that asked the level for its own place as it went had a new one made there: the old block still stood then
+		jojo_ripples$removeOldBlockEntity(pos, old, state);
+		return false;
 	}
 
 	@WrapWithCondition(method = "setBlockState", at = @At(value = "INVOKE",
@@ -98,10 +103,8 @@ public abstract class LevelChunkHistoryMixin implements HistoryChunk {
 		if (old == state) {
 			return null;
 		}
-		// what the suppressed onRemove would have done to the block entity, without its drops
-		if (old.hasBlockEntity() && (!old.is(state.getBlock()) || !state.hasBlockEntity())) {
-			self.removeBlockEntity(pos);
-		}
+		// before the write: if it fails as it goes, the old block still stands
+		jojo_ripples$removeOldBlockEntity(pos, old, state);
 		boolean nested = jojo_ripples$silentWrite;
 		jojo_ripples$silentWrite = true;
 		try {
@@ -109,6 +112,23 @@ public abstract class LevelChunkHistoryMixin implements HistoryChunk {
 		}
 		finally {
 			jojo_ripples$silentWrite = nested;
+		}
+	}
+
+	/** What the suppressed onRemove would have done to the block entity, without its drops. */
+	@Unique
+	private void jojo_ripples$removeOldBlockEntity(BlockPos pos, BlockState old, BlockState state) {
+		if (!old.hasBlockEntity() || old.is(state.getBlock()) && state.hasBlockEntity()) {
+			return;
+		}
+		boolean silent = jojo_ripples$silentWrite;
+		// what it changes elsewhere in the chunk as it goes is journalled as any other change
+		jojo_ripples$silentWrite = false;
+		try {
+			((LevelChunk) (Object) this).removeBlockEntity(pos);
+		}
+		finally {
+			jojo_ripples$silentWrite = silent;
 		}
 	}
 }

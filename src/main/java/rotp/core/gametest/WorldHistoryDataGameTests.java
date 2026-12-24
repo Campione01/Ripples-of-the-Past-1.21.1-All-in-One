@@ -70,7 +70,9 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BarrelBlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.storage.LevelResource;
@@ -321,6 +323,36 @@ public final class WorldHistoryDataGameTests {
 		SilentBlocks.wake(level, List.of(chest, support, torch));
 		helper.assertTrue(session.changedBlocks().size() == 4,
 				"the session journalled the silent writes as any other change: " + session.changedBlocks().size());
+		helper.succeed();
+	}
+
+	// A block entity that asks the level for its own place as it is taken away gets a new one made there while the old
+	// block still stands. That one goes too, and what the new block holds is its own.
+	@GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "silent_own_place")
+	public static void aSilentWriteLeavesNothingOfTheOldBlockBehind(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ServerLevel level = scene.level;
+		BlockPos cleared = scene.at(1, 1, 1);
+		BlockPos replaced = scene.at(3, 1, 1);
+		BlockState barrel = Blocks.BARREL.defaultBlockState();
+		for (BlockPos pos : List.of(cleared, replaced)) {
+			level.setBlockAndUpdate(pos, barrel);
+			level.setBlockEntity(new BarrelBlockEntity(pos, barrel) {
+				@Override
+				public void setRemoved() {
+					super.setRemoved();
+					level.getBlockEntity(worldPosition);
+				}
+			});
+		}
+
+		helper.assertTrue(SilentBlocks.set(level, cleared, Blocks.AIR.defaultBlockState())
+				&& SilentBlocks.set(level, replaced, Blocks.CHEST.defaultBlockState()), "a silent write changes the block");
+		// the level would make one where the chunk has none
+		BlockEntity left = level.getChunkAt(cleared).getBlockEntities().get(cleared);
+		BlockEntity own = level.getChunkAt(replaced).getBlockEntities().get(replaced);
+		helper.assertTrue(left == null, "the barrel is gone, and this is left where it stood: " + left);
+		helper.assertTrue(own instanceof ChestBlockEntity && !own.isRemoved(), "the chest does not hold its own: " + own);
 		helper.succeed();
 	}
 
