@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -83,6 +84,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtUtils;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.protocol.game.ClientboundAnimatePacket;
 import net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -133,6 +135,7 @@ import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.VaultBlock;
 import net.minecraft.world.level.block.entity.vault.VaultState;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BedPart;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
@@ -158,6 +161,8 @@ public final class StandItemUseGameTests {
 			"magicians_red", "silver_chariot", "hierophant_green");
 	private static final List<String> LANGUAGES = List.of("en_us", "en_pt", "es_es", "es_ve", "it_it", "ja_jp", "lzh", "pt_br", "ru_ru",
 			"uk_ua", "zh_cn", "zh_tw", "de_de", "fr_fr", "ko_kr");
+	/** To a block this far before the user, on {@link #onOpenGround}. */
+	private static final int ONLY_THE_USER_REACHES_BLOCKS = 4;
 
 	private StandItemUseGameTests() {}
 
@@ -210,6 +215,114 @@ public final class StandItemUseGameTests {
 			}
 		}
 		helper.succeed();
+	}
+
+	/** Near by, and where only its user's hand would reach; a wall is what the water stands against. */
+	@GameTest(template = "empty", batch = "stand_use_aim")
+	public static void aStandPoursAndFillsABucketWhereItsUserLooks(GameTestHelper helper) {
+		for (InteractionHand hand : InteractionHand.values()) {
+			boolean standReaches = hand == InteractionHand.MAIN_HAND;
+			try (Scene scene = new Scene(helper, "StandBucket")) {
+				onOpenGround(scene, at -> {
+					ServerLevel level = scene.level();
+					BlockPos wall = at.above(2).south(standReaches ? 2 : ONLY_THE_USER_REACHES_BLOCKS);
+					level.setBlockAndUpdate(wall, Blocks.STONE.defaultBlockState());
+					BlockHitResult aimed = scene.aimed();
+					helper.assertTrue(aimed.getBlockPos().equals(wall)
+							&& ServerSideLivingClick.canInteractWithBlock(scene.stand, wall, 1) == standReaches, "Fixture: the user aims at " + aimed.getBlockPos());
+					scene.stand.setItemInHand(hand, new ItemStack(Items.WATER_BUCKET));
+					int swings = swings(scene, hand, () -> scene.click(1, aimed));
+					helper.assertTrue(level.getFluidState(wall.north()).isSource() && scene.stand.getItemInHand(hand).is(Items.BUCKET) && swings == 1,
+							"The " + hand + " must pour before the wall and reach out once; there is " + level.getBlockState(wall.north())
+									+ ", it holds " + scene.stand.getItemInHand(hand) + ", swings " + swings);
+					swings = swings(scene, hand, () -> scene.click(2, aimed));
+					helper.assertTrue(level.getFluidState(wall.north()).isEmpty() && scene.stand.getItemInHand(hand).is(Items.WATER_BUCKET) && swings == 1,
+							"The " + hand + " must take the water up again and reach out once; there is " + level.getBlockState(wall.north())
+									+ ", it holds " + scene.stand.getItemInHand(hand) + ", swings " + swings);
+				});
+			}
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = "stand_use_aim")
+	public static void aChestOnlyTheUserReachesStaysShutAsTheStandThrows(GameTestHelper helper) {
+		try (Scene scene = new Scene(helper, "StandRing")) {
+			onOpenGround(scene, at -> {
+				BlockPos chest = at.above(2).south(ONLY_THE_USER_REACHES_BLOCKS);
+				scene.level().setBlockAndUpdate(chest, Blocks.CHEST.defaultBlockState());
+				BlockHitResult aimed = scene.aimed();
+				helper.assertTrue(aimed.getBlockPos().equals(chest) && !ServerSideLivingClick.canInteractWithBlock(scene.stand, chest, 1),
+						"Fixture: the user aims at " + aimed.getBlockPos());
+				scene.stand.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.SNOWBALL, 3));
+				scene.click(1, aimed);
+				helper.assertTrue(scene.entities.made(Snowball.class).size() == 1 && scene.stand.getMainHandItem().getCount() == 2
+						&& scene.user.containerMenu == scene.user.inventoryMenu, "The Stand must throw one snowball and leave the chest shut; it threw "
+								+ scene.entities.made(Snowball.class) + ", its user has " + scene.user.containerMenu + " open");
+			});
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty")
+	public static void aStandReachesOutToPlaceButNotToDrawOrToBlock(GameTestHelper helper) {
+		try (Scene scene = new Scene(helper, "StandSwing")) {
+			scene.equipBlocks(2);
+			int placing = swings(scene, InteractionHand.MAIN_HAND, () -> scene.place(1, 1));
+			helper.assertTrue(placing == 1, "A placed block shows " + placing + " swings");
+			scene.stand.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.ARROW));
+			long click = 2;
+			for (var held : List.of(Items.SHIELD, Items.BOW)) {
+				scene.stand.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(held));
+				long generation = click++;
+				int beginning = swings(scene, InteractionHand.MAIN_HAND, () -> scene.click(generation));
+				helper.assertTrue(scene.stand.isUsingItem() && beginning == 0,
+						held + " in use: " + scene.stand.isUsingItem() + ", swings on top of its own clip: " + beginning);
+				AbilityInput.keyReleaseFromNetwork(InputKeyId.STAND_ITEM_RMB, scene.user, generation);
+				LivingComponentAction.getComponent(scene.stand).setAction(null, SyncType.NO_SYNC);
+			}
+		}
+		helper.succeed();
+	}
+
+	/** How often those who see the Stand are told that this hand swings while this runs. */
+	private static int swings(Scene scene, InteractionHand hand, Runnable run) {
+		RecordingConnection viewer = new RecordingConnection(scene.user);
+		var tracked = scene.level().getChunkSource().chunkMap.entityMap.get(scene.stand.getId());
+		tracked.seenBy.add(viewer);
+		try {
+			run.run();
+		}
+		finally {
+			tracked.seenBy.remove(viewer);
+		}
+		int action = hand == InteractionHand.MAIN_HAND ? ClientboundAnimatePacket.SWING_MAIN_HAND : ClientboundAnimatePacket.SWING_OFF_HAND;
+		return (int) viewer.packets.stream().filter(packet -> packet instanceof ClientboundAnimatePacket swing
+				&& swing.getId() == scene.stand.getId() && swing.getAction() == action).count();
+	}
+
+	/** The user looks south over open ground from its northern edge, the Stand stands one block behind; all is put back in the same tick. */
+	private static void onOpenGround(Scene scene, Consumer<BlockPos> test) {
+		Vec3 feet = scene.user.position().add(0, 0, 0.375);
+		scene.user.moveTo(feet.x, feet.y, feet.z, 0, 0);
+		// a new player's head is turned anyhow
+		scene.user.setYHeadRot(0);
+		scene.stand.setPos(feet.add(0, 0, -1));
+		BlockPos at = scene.user.blockPosition();
+		ServerLevel level = scene.level();
+		int quietly = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
+		Map<BlockPos, BlockState> before = new LinkedHashMap<>();
+		for (BlockPos pos : BlockPos.betweenClosed(at.offset(-1, -1, 0), at.offset(1, 3, 5))) {
+			before.put(pos.immutable(), level.getBlockState(pos));
+		}
+		try {
+			before.keySet().forEach(pos -> level.setBlock(pos,
+					(pos.getY() < at.getY() ? Blocks.STONE : Blocks.AIR).defaultBlockState(), quietly));
+			test.accept(at);
+		}
+		finally {
+			before.forEach((pos, state) -> level.setBlock(pos, state, quietly));
+		}
 	}
 
 	@GameTest(template = "empty", batch = "stand_hand_counts", timeoutTicks = 80)
@@ -1530,6 +1643,11 @@ public final class StandItemUseGameTests {
 
 		boolean holdsTheRightButton() {
 			return user.getData(ModDataAttachmentTypes.ENTITY_ABILITY_INPUT.get()).heldKeys.containsKey(InputKeyId.STAND_ITEM_RMB);
+		}
+
+		/** What the user's client has in its crosshair, as vanilla picks a block. */
+		BlockHitResult aimed() {
+			return (BlockHitResult) user.pick(user.blockInteractionRange(), 1, false);
 		}
 
 		void click(long generation) {

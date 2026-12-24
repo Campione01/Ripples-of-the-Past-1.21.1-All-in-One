@@ -103,6 +103,15 @@ public class ServerPlayerLivingWrapper extends FakePlayer implements EntityAsPla
 	}
 
 	/**
+	 * Whose eyes, view and reach a click of these hands is aimed with: a Stand at its user's side goes by its user's crosshair,
+	 * any other body, also a Stand steered by hand, by its own, which this wrapper has. Server side.
+	 */
+	public ServerPlayer whoAims() {
+		return playerStandUser != null && actualEntity instanceof StandEntity stand && !stand.isManuallyControlled()
+				? playerStandUser : this;
+	}
+
+	/**
 	 * Does what others remember for good by the id of whoever touched them: a wolf its owner, a vault whom it rewarded. That
 	 * is the player behind the hands, if there is one; the body may be a Stand, which is somebody new at every summon.
 	 */
