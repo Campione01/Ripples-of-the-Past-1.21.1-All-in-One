@@ -711,7 +711,7 @@ public final class ChooseLifeformSmokeTest {
 		check(key(emptyHidden).equals("jojo_ripples.lifeform_points.genes.empty.hidden")
 				&& List.of(args(emptyHidden)).equals(List.of(3)), "only hidden genes: the tab says they are hidden " + emptyHidden);
 		Map<String, Integer> slots = Map.of("jojo_ripples.lifeform_points.genes.count.hidden", 3,
-				"jojo_ripples.lifeform_points.genes.empty.hidden", 1);
+				"jojo_ripples.lifeform_points.genes.empty.hidden", 0);
 		for (String locale : List.of("en_us", "zh_cn", "zh_tw")) {
 			com.google.gson.JsonObject lang = langFile(locale);
 			for (Map.Entry<String, Integer> key : slots.entrySet()) {

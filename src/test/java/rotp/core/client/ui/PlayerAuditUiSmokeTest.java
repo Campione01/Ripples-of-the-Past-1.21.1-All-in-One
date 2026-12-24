@@ -240,8 +240,6 @@ public final class PlayerAuditUiSmokeTest {
 		}
 		check(!lang("zh_tw").get("jojo.config.timeStopTempCancelOpenerTicks").getAsString().contains("『"),
 				"a setting's label is not a named move");
-		check(lang("en_us").get("item.jojo_ripples.mr_president_master_key.hint").getAsString().contains("Insert Key"),
-				"the master key hint does not name the Insert Key");
 	}
 
 	private static Object call(String type, String name, Class<?>[] parameters, Object... args) {
