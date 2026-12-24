@@ -19,6 +19,7 @@ import rotp.core.init.ModStatusEffects;
 import rotp.core.mixin.entity_like_player.puppetcontrol.client.GuiAccessor;
 import rotp.core.mrpresident.CocoJumboTurtleEntity;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.subsystems.soul.client.ControllerSoul;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.DeltaTracker;
@@ -67,6 +68,10 @@ public final class CocoJumboClientDiscovery {
 	}
 
 	private static void showExitHint(Minecraft mc) {
+		// a soul's clicks are dropped, so it cannot leave this way
+		if (ControllerSoul.isCameraEntityPlayerSoul()) {
+			return;
+		}
 		if (mc.hitResult == null || mc.hitResult.getType() != HitResult.Type.BLOCK
 				|| !(mc.hitResult instanceof BlockHitResult blockHit)) {
 			return;
