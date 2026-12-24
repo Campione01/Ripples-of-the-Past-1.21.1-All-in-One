@@ -6,6 +6,7 @@ import java.util.Set;
 import org.joml.Vector3f;
 
 import rotp.core.client.entityrender.parsemodel.CustomModelCube;
+import rotp.core.client.entityrender.parsemodel.FlatBoxSides;
 
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.geom.ModelPart.Cube;
@@ -151,7 +152,8 @@ public final class GeckoBoxCubeDefinition extends CubeDefinition{
 				x1y0z1, 
 				x1y1z1, 
 				x0y1z1}, f8, f11, f9, f12, texWidth, texHeight, mirror, Direction.SOUTH);
-		
+		FlatBoxSides.setApart(polygons, dimensions, grow);
+
 		cube.polygons = polygons;
 		return cube;
 	}
