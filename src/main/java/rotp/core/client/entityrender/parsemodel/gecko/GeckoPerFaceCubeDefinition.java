@@ -7,7 +7,6 @@ import java.util.Map;
 import org.joml.Vector3f;
 
 import rotp.core.client.entityrender.parsemodel.CustomModelCube;
-import rotp.core.client.entityrender.parsemodel.FlatBoxSides;
 
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.geom.ModelPart.Cube;
@@ -151,8 +150,7 @@ public final class GeckoPerFaceCubeDefinition extends CubeDefinition {
 		if (polygonsCount < polygons.length) {
 			polygons = Arrays.copyOf(polygons, polygonsCount);
 		}
-		FlatBoxSides.setApart(polygons, dimensions, grow);
-
+		
 		cube.polygons = polygons;
 		return cube;
 	}

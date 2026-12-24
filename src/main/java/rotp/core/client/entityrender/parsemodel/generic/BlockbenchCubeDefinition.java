@@ -4,10 +4,11 @@ import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.Map;
 
+import javax.annotation.Nullable;
+
 import org.joml.Vector3f;
 
 import rotp.core.client.entityrender.parsemodel.CustomModelCube;
-import rotp.core.client.entityrender.parsemodel.FlatBoxSides;
 
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.geom.ModelPart.Cube;
@@ -134,10 +135,11 @@ public final class BlockbenchCubeDefinition extends CubeDefinition {
 				x0y1z1});
 				
 		
+		Direction leftOut = flatSideWithoutPicture();
 		int polygonsCount = 0;
 		for (Direction direction : Direction.values()) {
 			Direction uvPart = direction.getAxis() == Direction.Axis.Z ? direction : direction.getOpposite();
-			if (faces.containsKey(uvPart)) {
+			if (uvPart != leftOut && faces.containsKey(uvPart)) {
 				BoxFace uv = faces.get(uvPart);
 				// if (uv.texture != null) {
 					float u0;
@@ -165,10 +167,44 @@ public final class BlockbenchCubeDefinition extends CubeDefinition {
 		if (polygonsCount < polygons.length) {
 			polygons = Arrays.copyOf(polygons, polygonsCount);
 		}
-		FlatBoxSides.setApart(polygons, dimensions, grow);
-
+		
 		cube.polygons = polygons;
 		return cube;
+	}
+
+	/**
+	 * The two sides of a box without thickness lie in one place. One whose texture area is empty would be drawn there as a
+	 * single stretched texel and flicker through the picture of the other.
+	 * @return that side by its name in the model file, or null if the box has thickness or not exactly one such side
+	 */
+	@Nullable
+	private Direction flatSideWithoutPicture() {
+		Direction.Axis flatAxis = null;
+		for (Direction.Axis axis : Direction.Axis.values()) {
+			if (dimensions.get(axis.ordinal()) == 0) {
+				if (flatAxis != null) {
+					return null;
+				}
+				flatAxis = axis;
+			}
+		}
+		if (flatAxis == null || grow.get(flatAxis.ordinal()) != 0) {
+			return null;
+		}
+		Direction side = Direction.fromAxisAndDirection(flatAxis, Direction.AxisDirection.POSITIVE);
+		Direction otherSide = side.getOpposite();
+		if (!faces.containsKey(side) || !faces.containsKey(otherSide)) {
+			return null;
+		}
+		boolean hasPicture = hasTextureArea(faces.get(side));
+		if (hasPicture == hasTextureArea(faces.get(otherSide))) {
+			return null;
+		}
+		return hasPicture ? otherSide : side;
+	}
+
+	private static boolean hasTextureArea(BoxFace face) {
+		return face.uv[0] != face.uv[2] && face.uv[1] != face.uv[3];
 	}
 
 }

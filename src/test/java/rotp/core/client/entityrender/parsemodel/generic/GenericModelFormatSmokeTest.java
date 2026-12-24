@@ -32,6 +32,7 @@ import net.minecraft.client.model.geom.builders.CubeListBuilder;
 import net.minecraft.client.model.geom.builders.LayerDefinition;
 import net.minecraft.client.model.geom.builders.MeshDefinition;
 import net.minecraft.client.model.geom.builders.PartDefinition;
+import net.minecraft.core.Direction;
 
 public final class GenericModelFormatSmokeTest {
 	private GenericModelFormatSmokeTest() {}
@@ -56,8 +57,8 @@ public final class GenericModelFormatSmokeTest {
 			System.out.println("Supplied model baked: faces=" + faces + ", path=" + path);
 		}
 		System.out.println("GenericModelFormat smoke tests passed: outliner, triangle/quad, "
-				+ "convex/concave/tilted polygons, collinear quad boundary, The World helmet, UVs, finite unit normals "
-				+ "and model-part attachment order");
+				+ "convex/concave/tilted polygons, collinear quad boundary, The World helmet, UVs, finite unit normals, "
+				+ "flat box sides and model-part attachment order");
 	}
 
 	public static void run() {
@@ -83,6 +84,8 @@ public final class GenericModelFormatSmokeTest {
 		verifyTranslatedClosedMeshBoundsAndNormals();
 		verifyRepeatedVertexIdPreservesOrder();
 		verifyDegenerateNormalFails();
+		verifyFlatBoxLeavesOutItsEmptySide();
+		verifyOtherBoxesKeepEverySide();
 		verifyConcurrentMeshParsingIsIsolated();
 	}
 
@@ -593,6 +596,112 @@ public final class GenericModelFormatSmokeTest {
 		}
 		catch (IllegalArgumentException expected) {
 			check(expected.getMessage().contains("normal"), "non-finite normal needs an actionable error");
+		}
+	}
+
+	private record BoxSide(Direction looks, float... xyzuv) {}
+
+	private static void verifyFlatBoxLeavesOutItsEmptySide() {
+		// The star Mark1 and a bar of eye2 from D4C's second look. A baked box has x and y of the file negated.
+		verifyBox("D4C's star", "[7.275, 14.75, -1]", "[7.275, 15.75, 1]", 0, """
+				"north": {"uv": [0, 0, 0, 4], "texture": 0}, "east": {"uv": [156, 68, 164, 72], "texture": 0},
+				"south": {"uv": [0, 0, 0, 4], "texture": 0}, "west": {"uv": [0, 0, 0, 4], "texture": 0},
+				"up": {"uv": [0, 8, 0, 0], "texture": 0}, "down": {"uv": [0, 0, 0, 8], "texture": 0}""",
+				new float[] { -7.275F, -15.75F, -1, -7.275F, -14.75F, 1 },
+				new BoxSide(Direction.DOWN, -7.275F, -15.75F, 1, 0, 0, -7.275F, -15.75F, 1, 0, 0,
+						-7.275F, -15.75F, -1, 0, 8, -7.275F, -15.75F, -1, 0, 8),
+				new BoxSide(Direction.UP, -7.275F, -14.75F, -1, 0, 8, -7.275F, -14.75F, -1, 0, 8,
+						-7.275F, -14.75F, 1, 0, 0, -7.275F, -14.75F, 1, 0, 0),
+				new BoxSide(Direction.NORTH, -7.275F, -15.75F, -1, 0, 0, -7.275F, -15.75F, -1, 0, 0,
+						-7.275F, -14.75F, -1, 0, 4, -7.275F, -14.75F, -1, 0, 4),
+				new BoxSide(Direction.SOUTH, -7.275F, -15.75F, 1, 0, 0, -7.275F, -15.75F, 1, 0, 0,
+						-7.275F, -14.75F, 1, 0, 4, -7.275F, -14.75F, 1, 0, 4),
+				new BoxSide(Direction.WEST, -7.275F, -15.75F, -1, 164, 68, -7.275F, -15.75F, 1, 156, 68,
+						-7.275F, -14.75F, 1, 156, 72, -7.275F, -14.75F, -1, 164, 72));
+		verifyBox("D4C's eye bar", "[0.9, 28, -3.995]", "[1.15, 31, -3.995]", 0, """
+				"north": {"uv": [132, 164, 134, 176], "texture": 0}, "east": {"uv": [0, 0, 0, 12], "texture": 0},
+				"south": {"uv": [0, 0, 0, 12], "texture": 0}, "west": {"uv": [0, 0, 0, 12], "texture": 0},
+				"up": {"uv": [2, 0, 0, 0], "texture": 0}, "down": {"uv": [2, 0, 0, 0], "texture": 0}""",
+				new float[] { -1.15F, -31, -3.995F, -0.9F, -28, -3.995F },
+				new BoxSide(Direction.DOWN, -0.9F, -31, -3.995F, 2, 0, -1.15F, -31, -3.995F, 0, 0,
+						-1.15F, -31, -3.995F, 0, 0, -0.9F, -31, -3.995F, 2, 0),
+				new BoxSide(Direction.UP, -0.9F, -28, -3.995F, 2, 0, -1.15F, -28, -3.995F, 0, 0,
+						-1.15F, -28, -3.995F, 0, 0, -0.9F, -28, -3.995F, 2, 0),
+				new BoxSide(Direction.NORTH, -0.9F, -31, -3.995F, 134, 164, -1.15F, -31, -3.995F, 132, 164,
+						-1.15F, -28, -3.995F, 132, 176, -0.9F, -28, -3.995F, 134, 176),
+				new BoxSide(Direction.WEST, -1.15F, -31, -3.995F, 0, 0, -1.15F, -31, -3.995F, 0, 0,
+						-1.15F, -28, -3.995F, 0, 12, -1.15F, -28, -3.995F, 0, 12),
+				new BoxSide(Direction.EAST, -0.9F, -31, -3.995F, 0, 0, -0.9F, -31, -3.995F, 0, 0,
+						-0.9F, -28, -3.995F, 0, 12, -0.9F, -28, -3.995F, 0, 12));
+
+		float[] lying = { -5, -2, 3, -1, -2, 9 };
+		verifyBox("lying box with an empty down side", "[1, 2, 3]", "[5, 2, 9]", 0, """
+				"up": {"uv": [10, 20, 14, 26]}, "down": {"uv": [7, 7, 7, 7]}""", lying,
+				new BoxSide(Direction.DOWN, -1, -2, 9, 10, 26, -5, -2, 9, 14, 26, -5, -2, 3, 14, 20, -1, -2, 3, 10, 20));
+		verifyBox("lying box with an empty up side", "[1, 2, 3]", "[5, 2, 9]", 0, """
+				"up": {"uv": [7, 7, 9, 7]}, "down": {"uv": [30, 40, 34, 46]}""", lying,
+				new BoxSide(Direction.UP, -1, -2, 3, 30, 46, -5, -2, 3, 34, 46, -5, -2, 9, 34, 40, -1, -2, 9, 30, 40));
+	}
+
+	private static void verifyOtherBoxesKeepEverySide() {
+		float[] lying = { -5, -2, 3, -1, -2, 9 };
+		verifyBox("flat box with two pictures", "[1, 2, 3]", "[5, 2, 9]", 0, """
+				"up": {"uv": [10, 20, 14, 26]}, "down": {"uv": [30, 40, 34, 46]}""", lying,
+				new BoxSide(Direction.DOWN, -1, -2, 9, 10, 26, -5, -2, 9, 14, 26, -5, -2, 3, 14, 20, -1, -2, 3, 10, 20),
+				new BoxSide(Direction.UP, -1, -2, 3, 30, 46, -5, -2, 3, 34, 46, -5, -2, 9, 34, 40, -1, -2, 9, 30, 40));
+		verifyBox("flat box with two empty sides", "[1, 2, 3]", "[5, 2, 9]", 0, """
+				"up": {"uv": [7, 7, 7, 7]}, "down": {"uv": [0, 0, 0, 6]}""", lying,
+				new BoxSide(Direction.DOWN, -1, -2, 9, 7, 7, -5, -2, 9, 7, 7, -5, -2, 3, 7, 7, -1, -2, 3, 7, 7),
+				new BoxSide(Direction.UP, -1, -2, 3, 0, 6, -5, -2, 3, 0, 6, -5, -2, 9, 0, 0, -1, -2, 9, 0, 0));
+		verifyBox("flat box with inflate", "[1, 2, 3]", "[5, 2, 9]", 0.5F, """
+				"up": {"uv": [10, 20, 14, 26]}, "down": {"uv": [0, 0, 0, 0]}""", lying,
+				new BoxSide(Direction.DOWN, -0.5F, -2.5F, 9.5F, 10, 26, -5.5F, -2.5F, 9.5F, 14, 26,
+						-5.5F, -2.5F, 2.5F, 14, 20, -0.5F, -2.5F, 2.5F, 10, 20),
+				new BoxSide(Direction.UP, -0.5F, -1.5F, 2.5F, 0, 0, -5.5F, -1.5F, 2.5F, 0, 0,
+						-5.5F, -1.5F, 9.5F, 0, 0, -0.5F, -1.5F, 9.5F, 0, 0));
+		verifyBox("full box with an empty side", "[1, 2, 3]", "[5, 4, 9]", 0, """
+				"north": {"uv": [10, 20, 14, 22]}, "east": {"uv": [20, 0, 26, 2]}, "south": {"uv": [0, 0, 0, 0]},
+				"west": {"uv": [30, 0, 36, 2]}, "up": {"uv": [40, 0, 44, 6]}, "down": {"uv": [50, 0, 54, 6]}""",
+				new float[] { -5, -4, 3, -1, -2, 9 },
+				new BoxSide(Direction.DOWN, -1, -4, 9, 40, 6, -5, -4, 9, 44, 6, -5, -4, 3, 44, 0, -1, -4, 3, 40, 0),
+				new BoxSide(Direction.UP, -1, -2, 3, 50, 6, -5, -2, 3, 54, 6, -5, -2, 9, 54, 0, -1, -2, 9, 50, 0),
+				new BoxSide(Direction.NORTH, -1, -4, 3, 14, 20, -5, -4, 3, 10, 20, -5, -2, 3, 10, 22, -1, -2, 3, 14, 22),
+				new BoxSide(Direction.SOUTH, -5, -4, 9, 0, 0, -1, -4, 9, 0, 0, -1, -2, 9, 0, 0, -5, -2, 9, 0, 0),
+				new BoxSide(Direction.WEST, -5, -4, 3, 26, 0, -5, -4, 9, 20, 0, -5, -2, 9, 20, 2, -5, -2, 3, 26, 2),
+				new BoxSide(Direction.EAST, -1, -4, 9, 36, 0, -1, -4, 3, 30, 0, -1, -2, 3, 30, 2, -1, -2, 9, 36, 2));
+	}
+
+	/**
+	 * @param bounds the cube's own bounds without inflate: minX, minY, minZ, maxX, maxY, maxZ
+	 * @param sides every baked face in its order, each corner as x, y, z in model pixels and u, v in texture pixels
+	 */
+	private static void verifyBox(String what, String from, String to, float inflate, String faces, float[] bounds,
+			BoxSide... sides) {
+		int texturePx = 256;
+		ModelPart.Cube cube = bakeModel(JsonParser.parseString("""
+				{"resolution": {"width": %1$d, "height": %1$d},
+				"elements": [{"type": "cube", "uuid": "00000000-0000-0000-0000-000000000001",
+				"from": %2$s, "to": %3$s, "inflate": %4$s, "faces": {%5$s}}],
+				"outliner": [{"name": "root", "origin": [0, 0, 0], "children": ["00000000-0000-0000-0000-000000000001"]}]}
+				""".formatted(texturePx, from, to, Float.toString(inflate), faces)).getAsJsonObject());
+		float[] cubeBounds = { cube.minX, cube.minY, cube.minZ, cube.maxX, cube.maxY, cube.maxZ };
+		for (int i = 0; i < bounds.length; i++) {
+			check(Math.abs(cubeBounds[i] - bounds[i]) < 0.00001F, what + ": the cube's own bounds moved");
+		}
+		check(cube.polygons.length == sides.length, what + ": baked " + cube.polygons.length + " faces, not " + sides.length);
+		for (int i = 0; i < sides.length; i++) {
+			ModelPart.Polygon polygon = cube.polygons[i];
+			Direction looks = sides[i].looks();
+			check(polygon.normal.equals(looks.step()), what + ": face " + i + " does not look " + looks);
+			for (int corner = 0; corner < 4; corner++) {
+				ModelPart.Vertex vertex = polygon.vertices[corner];
+				float[] baked = { vertex.pos.x(), vertex.pos.y(), vertex.pos.z(), vertex.u * texturePx, vertex.v * texturePx };
+				for (int value = 0; value < baked.length; value++) {
+					float expected = sides[i].xyzuv()[corner * baked.length + value];
+					check(Math.abs(baked[value] - expected) < 0.00001F, what + ": " + looks + " corner " + corner + " has "
+							+ baked[value] + " for " + "xyzuv".charAt(value) + ", not " + expected);
+				}
+			}
 		}
 	}
 
