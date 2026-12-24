@@ -10,6 +10,7 @@ import org.confluence.mod.common.entity.boss.LunaticCultist;
 import org.confluence.mod.common.entity.boss.LunaticCultistClone;
 import java.util.function.Function;
 
+import com.aetherteam.aether.entity.monster.dungeon.boss.SunSpirit;
 import com.github.alexmodguy.alexscaves.server.entity.item.QuarrySmasherEntity;
 import com.github.alexmodguy.alexscaves.server.entity.living.HullbreakerPartEntity;
 import com.github.alexmodguy.alexscaves.server.entity.living.MagnetronPartEntity;
@@ -226,6 +227,27 @@ public final class LimitCompatGameTests {
 			helper.assertTrue(first == (plainRefusal ? HIT - 0.5F : HIT) && boss.isAlive() == plainRefusal,
 					refusal + " lost " + first + " to the first blow and has " + boss.getHealth() + " after the second");
 		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void sunSpiritCanBeFinishedInItsOwnFight(GameTestHelper helper) {
+		var level = helper.getLevel();
+		var user = new Holder(level);
+		var piercing = user.damageSources().playerAttack(user);
+		var boss = new SunSpirit(level);
+		helper.assertValueEqual(loss(boss, piercing, HIT), 0F, "Blow before the fight");
+		boss.setBossFight(true);
+		helper.assertValueEqual(loss(boss, level.damageSources().generic(), HIT), 0F, "Ordinary blow in the fight");
+		helper.assertValueEqual(loss(boss, piercing, HIT), HIT, "Limit-breaking blow in the fight");
+		helper.assertTrue(boss.getTarget() == null, "Fixture: it took a target");
+		boss.setBossFight(false);
+		helper.assertValueEqual(loss(boss, piercing, HIT), 0F, "Blow right after the fight was called off");
+		boss.setBossFight(true);
+		boss.setHealth(HIT + 0.5F);
+		loss(boss, piercing, HIT);
+		loss(boss, piercing, HIT);
+		helper.assertTrue(!boss.isAlive(), "Two blows left it " + boss.getHealth() + " of " + (HIT + 0.5F) + " health");
 		helper.succeed();
 	}
 
