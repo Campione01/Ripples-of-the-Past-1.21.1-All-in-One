@@ -13,6 +13,8 @@ import com.google.gson.JsonParseException;
 import net.minecraft.resources.ResourceLocation;
 import rotp.core.client.ui.StandStatsRenderer.CosmeticStandStats;
 import rotp.core.client.ui.StandStatsRenderer.HexagonStandStat;
+import rotp.core.core.JojoMod;
+import rotp.core.impl.stands._entitybase.StandMeleeReach;
 import rotp.core.powersystem.standpower.StandStats;
 
 public final class CanonStandPanelsSmokeTest {
@@ -26,6 +28,7 @@ public final class CanonStandPanelsSmokeTest {
 		bundledPanelsDriveTheLettersAndChart();
 		absentRowsAndExplicitOverridesKeepTheirBehavior();
 		malformedRowsAreRefused();
+		onlyARowWithBothDistancesGivesTheRangeLetter();
 	}
 
 	private static void bundledPanelsDriveTheLettersAndChart() {
@@ -98,6 +101,30 @@ public final class CanonStandPanelsSmokeTest {
 				StandStatsRenderer.overrideCosmeticStats(id, original);
 			}
 		}
+	}
+
+	private static void onlyARowWithBothDistancesGivesTheRangeLetter() {
+		StandStats stats = new StandStats(16, 16, 6, 12, 16, 16);
+		float fromStats = (float) (Math.log(9 / 1.5) / Math.log(2) + 1);
+		ResourceLocation twoh = ResourceLocation.parse("rotp_twoh:the_world_over_heaven");
+		check(CosmeticStandStats.getHandlerForStandId(twoh) == CosmeticStandStats.DEFAULT,
+				twoh + " has no canonical panel: its letter is worked out");
+		check("B".equals(StandStatsRenderer.getRankFromConvertedValue(StandStatsRenderer.rangeConverted(twoh, stats)))
+				&& "C".equals(StandStatsRenderer.getRankFromConvertedValue(fromStats)),
+				twoh + " must show the letter of its own two distances, not the one of its stats");
+
+		StandMeleeReach.coreRows().forEach((id, row) -> {
+			if (row.hasFullStrengthRange() && row.hasFarthestReach()) {
+				check(id.equals(twoh) || CanonStandPanels.find(id) != null, id + " would show another range letter than before");
+			}
+			else {
+				check(StandStatsRenderer.rangeConverted(id, stats) == fromStats, id + " must show the range of its stats");
+			}
+		});
+		// no Stand of the core has a row at all
+		check(StandMeleeReach.coreRows().keySet().stream().noneMatch(id -> id.getNamespace().equals(JojoMod.MOD_ID))
+				&& StandStatsRenderer.rangeConverted(JojoMod.resLoc("the_world"), stats) == fromStats,
+				"the Stands of the core must show the range of their stats");
 	}
 
 	private static void malformedRowsAreRefused() {
