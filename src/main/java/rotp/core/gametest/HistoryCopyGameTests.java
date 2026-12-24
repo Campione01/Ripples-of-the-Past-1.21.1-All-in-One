@@ -51,6 +51,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundBossEventPacket;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerBossEvent;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Clearable;
@@ -755,6 +756,33 @@ public final class HistoryCopyGameTests {
 		WorldCopies.canMake(scene.level, EntityCopy.of(copy.data(), null));
 		helper.assertTrue(Boss.READ.size() == 3 && Boss.READ.getLast().isRemoved(), "one that fails to let go is still there");
 		helper.succeed();
+	}
+
+	// Other bosses make their bar anew while they read their data. Whoever was on the old one, which would stay on their screen
+	// for good, is on the new one. The boss is not told that they stop seeing it: its music may hang on that.
+	@GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "boss_new_bar")
+	public static void whoeverIsOnTheBarOfABossThatGoesBackIsOnItsNewOne(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ServerPlayer player = scene.player(2.5, 2.0, 2.5);
+		Boss boss = HistoryDoubles.newBarBoss().create(scene.level);
+		boss.setPos(scene.at(3, 2, 3).getBottomCenter());
+
+		// from the next tick on the chunks here are the player's
+		helper.runAfterDelay(1, () -> {
+			GameTestChunkSending.markSentAround(player);
+			scene.level.addFreshEntity(boss);
+			GameTestChunkSending.assertTracks(helper, player, boss, "the boss");
+			ServerBossEvent before = boss.bar;
+			helper.assertTrue(before.getPlayers().contains(player), "Fixture: the player is not on the boss's bar");
+			int told = boss.toldOfWatchers;
+
+			WorldCopies.load(boss, WorldCopies.takeEntity(boss), ProofItems.STAY);
+			helper.assertTrue(boss.bar != before && before.getPlayers().isEmpty() && boss.bar.getPlayers().contains(player),
+					"a new bar: " + (boss.bar != before) + ", on the old one: " + before.getPlayers() + ", on the new one: "
+							+ boss.bar.getPlayers());
+			helper.assertTrue(boss.toldOfWatchers == told, "the boss is told that somebody starts or stops seeing it");
+			helper.succeed();
+		});
 	}
 
 	// The game's own reading only adds to what is there: what a being got since its copy has to come off it, and nothing of
