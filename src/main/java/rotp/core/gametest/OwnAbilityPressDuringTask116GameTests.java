@@ -478,6 +478,9 @@ public final class OwnAbilityPressDuringTask116GameTests {
 			Mob cow = s.mob(EntityType.COW, 3.0D);
 			// a creature with no will of its own cannot be gone into, so its press would be refused and not queued
 			cow.setNoAi(false);
+			// let out of the cow the Stand stays under its user's hand and looks this way, at one it could not go into
+			s.mob(EntityType.ZOMBIE, -2.0D);
+			s.aim(cow);
 			for (boolean client : new boolean[] { false, true }) {
 				String copy = client ? " (the client's copy)" : "";
 				EntityActionInstance task = client ? s.startAsClient("string_attack") : s.start("string_attack");
