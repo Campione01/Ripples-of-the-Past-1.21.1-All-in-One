@@ -57,13 +57,14 @@ record BossBars(Entity being, Map<Field, BossEvent> before) {
 		before.forEach((field, old) -> ForeignCode.get(() -> {
 			Object now = field.get(being);
 			if (now != old) {
-				// by name: a mod's own kind of bar need not be a ServerBossEvent
-				Collection<?> players = List.copyOf((Collection<?>) old.getClass().getMethod("getPlayers").invoke(old));
+				// by name: a mod's own kind of bar need not be a ServerBossEvent. All three before the first call
+				Method watching = old.getClass().getMethod("getPlayers");
 				Method clear = old.getClass().getMethod("removeAllPlayers");
-				Method add = now != null ? now.getClass().getMethod("addPlayer", ServerPlayer.class) : null;
+				Method add = (now != null ? now : old).getClass().getMethod("addPlayer", ServerPlayer.class);
+				List<?> players = List.copyOf((Collection<?>) watching.invoke(old));
 				// first, because both may have the same id
 				ForeignCode.get(() -> clear.invoke(old), failed());
-				if (add != null) {
+				if (now != null) {
 					players.forEach(player -> ForeignCode.get(() -> add.invoke(now, player), failed()));
 				}
 			}
