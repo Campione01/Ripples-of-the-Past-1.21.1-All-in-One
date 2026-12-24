@@ -641,7 +641,7 @@
   "jojo.config.offlinePlayersHold": "Los desconectados conservan su Stand",
   "jojo.config.offlineHoldExpiryDays": "Caducidad sin conexión (días)",
   "jojo.config.reservationsCountAsHeld": "Los Stands reservados cuentan",
-  "jojo.config.reservationsCountAsHeld.tooltip": "Los Stands prestados, ligados a disco o robados siguen reservados.",
+  "jojo.config.reservationsCountAsHeld.tooltip": "Los Stands prestados o robados siguen reservados.",
   "jojo.config.mobRuleScope": "Dónde las criaturas los evitan",
   "jojo.config.mobRuleScope.tooltip": "Formas de dar Stand a criaturas cubiertas por la regla.",
   "jojo.config.fixedStandMobsWhenBlocked": "Criaturas de Stand fijo",

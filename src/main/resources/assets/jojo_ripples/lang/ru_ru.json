@@ -641,7 +641,7 @@
   "jojo.config.offlinePlayersHold": "Стенды игроков не в сети заняты",
   "jojo.config.offlineHoldExpiryDays": "Срок для игроков не в сети (дни)",
   "jojo.config.reservationsCountAsHeld": "Отложенные Стенды заняты",
-  "jojo.config.reservationsCountAsHeld.tooltip": "Одолженные, привязанные к диску или украденные Стенды остаются занятыми.",
+  "jojo.config.reservationsCountAsHeld.tooltip": "Одолженные или украденные Стенды остаются занятыми.",
   "jojo.config.mobRuleScope": "Где мобы обходят Стенды",
   "jojo.config.mobRuleScope.tooltip": "Какие способы выдачи Стенда мобам охватывает правило.",
   "jojo.config.fixedStandMobsWhenBlocked": "Мобы с постоянным Стендом",

@@ -2429,7 +2429,7 @@
   "jojo.config.offlinePlayersHold": "오프라인 플레이어 스탠드 유지",
   "jojo.config.offlineHoldExpiryDays": "오프라인 유지 만료 (일)",
   "jojo.config.reservationsCountAsHeld": "임시 이탈 중에도 자리 유지",
-  "jojo.config.reservationsCountAsHeld.tooltip": "대여 중이거나 디스크에 귀속됐거나 빼앗긴 스탠드도 계속 예약 상태를 유지합니다.",
+  "jojo.config.reservationsCountAsHeld.tooltip": "대여 중이거나 빼앗긴 스탠드도 계속 예약 상태를 유지합니다.",
   "jojo.config.mobRuleScope": "몹의 스탠드 회피 범위",
   "jojo.config.mobRuleScope.tooltip": "규칙이 적용될 몹 스탠드 부여 방식입니다.",
   "jojo.config.fixedStandMobsWhenBlocked": "고정 스탠드 몹 차단 시 처리",

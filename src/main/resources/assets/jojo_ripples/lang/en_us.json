@@ -2429,7 +2429,7 @@
   "jojo.config.offlinePlayersHold": "Offline players keep their Stands",
   "jojo.config.offlineHoldExpiryDays": "Offline hold expiry (days)",
   "jojo.config.reservationsCountAsHeld": "Temporary losses hold slot",
-  "jojo.config.reservationsCountAsHeld.tooltip": "Loaned, bound-disc, or stolen Stands stay reserved.",
+  "jojo.config.reservationsCountAsHeld.tooltip": "Loaned or stolen Stands stay reserved.",
   "jojo.config.mobRuleScope": "Where mobs avoid players' Stands",
   "jojo.config.mobRuleScope.tooltip": "Ways of giving mobs a Stand the rule covers.",
   "jojo.config.fixedStandMobsWhenBlocked": "Fixed-Stand mobs when it is held",

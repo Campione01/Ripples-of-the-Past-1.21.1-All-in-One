@@ -641,7 +641,7 @@
   "jojo.config.offlinePlayersHold": "オフラインでも所持を維持",
   "jojo.config.offlineHoldExpiryDays": "オフライン所持の期限（日）",
   "jojo.config.reservationsCountAsHeld": "保留中のスタンドも所持扱い",
-  "jojo.config.reservationsCountAsHeld.tooltip": "貸し出し中・紐付きディスク・奪われたスタンドも保持枠に含める。",
+  "jojo.config.reservationsCountAsHeld.tooltip": "貸し出し中・奪われたスタンドも保持枠に含める。",
   "jojo.config.mobRuleScope": "モブが避ける範囲",
   "jojo.config.mobRuleScope.tooltip": "このルールが対象とするモブへのスタンド付与手段。",
   "jojo.config.fixedStandMobsWhenBlocked": "固定スタンドのモブ（所持中）",

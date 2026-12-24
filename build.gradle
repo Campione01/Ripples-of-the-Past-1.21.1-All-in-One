@@ -1660,7 +1660,7 @@ tasks.register('wheelSkillBarLayoutSmokeTest', JavaExec) {
 
 tasks.register('interplayFxSmokeTest', JavaExec) {
     group = 'verification'
-    description = 'Checks the interplay cue looks, the first-time notice texts and the burning rapier of Silver Chariot: its fire events, flames and fallback.'
+    description = 'Checks the interplay cue looks and the burning rapier of Silver Chariot: its fire events, flames and fallback.'
     dependsOn tasks.named('testClasses')
     bootstrapSmoke(it)
     mainClass = 'rotp.core.client.interplay.InterplayFxSmokeTest'
