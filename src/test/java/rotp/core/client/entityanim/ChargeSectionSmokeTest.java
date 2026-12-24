@@ -5,6 +5,7 @@ import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -37,7 +38,37 @@ public final class ChargeSectionSmokeTest {
 		float windupEnd = firstMark(withoutSection, ActionPhase.PERFORM);
 		atCompletion(withoutSection, ActionPhase.BUTTON_CHARGE, 0, 0, "a clip with no charge section at the press");
 		atCompletion(withoutSection, ActionPhase.BUTTON_CHARGE, 1, windupEnd, "a clip with no charge section at the end of the charge");
-		System.out.println("Charge section smoke test passed: a clip's charge section starts at the press, a clip with none charges in its windup");
+		for (String stand : List.of("gold_experience", "magicians_red", "the_world")) {
+			heldBlow(root.resolve(assets + "stand_skins/" + stand + "/assets/jojo_ripples/animations/" + stand + ".animation.json"), stand);
+		}
+		System.out.println("Charge section smoke test passed: a clip's charge section starts at the press, a clip with none charges in its windup, "
+				+ "a held heavy blow stays drawn back");
+	}
+
+	/**
+	 * The hold is a windup without an end, so it stands on the start of its section: right before the strike. A Stand without the clip is passed over,
+	 * its charged blow is the ordinary one's clip.
+	 */
+	private static void heldBlow(Path file, String stand) {
+		JsonObject clips = clips(file);
+		if (!clips.has("heavy_charged")) {
+			return;
+		}
+		JsonObject held = clips.getAsJsonObject("heavy_charged");
+		JsonObject heavy = clips.getAsJsonObject("heavy_punch");
+		if (!held.get("bones").equals(heavy.get("bones")) || !held.get("animation_length").equals(heavy.get("animation_length"))) {
+			throw new AssertionError(stand + "'s charged heavy blow is not the ordinary one's motion");
+		}
+		RotpAnimDefinition anim = ParseGeckoAnims.parseAnim(held);
+		float drawnBack = firstMark(anim, ActionPhase.WINDUP);
+		float strike = firstMark(anim, ActionPhase.PERFORM);
+		if (drawnBack <= 0 || strike <= drawnBack || strike - drawnBack >= 0.001F) {
+			throw new AssertionError(stand + " holds the blow at " + drawnBack + " s, the strike begins at " + strike + " s");
+		}
+		atCompletion(anim, ActionPhase.BUTTON_CHARGE, 0, 0, stand + "'s charged blow at the press");
+		atCompletion(anim, ActionPhase.BUTTON_CHARGE, 1, drawnBack, stand + "'s charged blow at the end of the charge");
+		atCompletion(anim, ActionPhase.WINDUP, 0, drawnBack, stand + "'s held blow");
+		atCompletion(anim, ActionPhase.PERFORM, 1, firstMark(anim, ActionPhase.RECOVERY), stand + "'s charged blow at the hit");
 	}
 
 	private static void atCompletion(RotpAnimDefinition anim, ActionPhase phase, float completion, float seconds, String what) {
@@ -63,9 +94,12 @@ public final class ChargeSectionSmokeTest {
 	}
 
 	private static RotpAnimDefinition clip(Path file, String name) {
+		return ParseGeckoAnims.parseAnim(clips(file).getAsJsonObject(name));
+	}
+
+	private static JsonObject clips(Path file) {
 		try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
-			JsonObject root = JsonParser.parseReader(reader).getAsJsonObject();
-			return ParseGeckoAnims.parseAnim(root.getAsJsonObject("animations").getAsJsonObject(name));
+			return JsonParser.parseReader(reader).getAsJsonObject().getAsJsonObject("animations");
 		}
 		catch (IOException e) {
 			throw new IllegalStateException("Could not read " + file, e);
