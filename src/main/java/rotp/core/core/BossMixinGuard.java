@@ -86,6 +86,8 @@ final class BossMixinGuard {
 					HookTarget.method(WINEFOX, "mobAttacker", "(L" + DAMAGE_SOURCE + ";)Lnet/minecraft/world/entity/LivingEntity;", true),
 					HookTarget.call(WINEFOX, "isChallengerPlayerDamage", "(L" + DAMAGE_SOURCE + ";)Z", false,
 							Opcodes.INVOKEVIRTUAL, DAMAGE_SOURCE, "getEntity", ENTITY))),
+			new Branch("winefox-resend", "touhou_little_maid_spell", Set.of("modcompat.WinefoxResendMixin"), List.of(
+					HookTarget.method(WINEFOX, "maidspell$onBlockedRemoval", "(Lnet/minecraft/world/entity/Entity$RemovalReason;)V", false))),
 			new Branch("limit-break-sun-spirit", "aether", Set.of("modcompat.SunSpiritMixin"), List.of(
 					HookTarget.method(SUN_SPIRIT, "isBossFight", "()Z", false))));
 

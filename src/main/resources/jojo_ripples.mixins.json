@@ -26,6 +26,7 @@
     "modcompat.WinefoxBossMixin",
     "modcompat.WinefoxHealthMixin",
     "modcompat.WinefoxStandMixin",
+    "modcompat.WinefoxResendMixin",
     "modcompat.SunSpiritMixin",
     "modcompat.AscendedOneCapMixin",
     "modcompat.GhostShipCutMixin",
