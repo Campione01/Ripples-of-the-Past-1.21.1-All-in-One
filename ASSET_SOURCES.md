@@ -267,7 +267,7 @@ Ability wheel and skill frames (R775) — original ROTP pixel art inspired by Ir
 | `textures/hud/v1/resolve/{mode_ring,level_strip,pips}.png` | drawn for this port: the Resolve mode ring (40 x 40, no soft pixels, four bronze studs), the level strip (32 x 5 and its notch column) and the four 6 x 6 pip cells (empty, reached once, filled, Resolve mode) |
 | `textures/hud/v1/gauges/{stand_exp,soul}.png` | drawn for this port: the 152 x 5 Stand exp and soul gauges in the experience bar's place, each over its fill (grey for the skin's tint; olive gold): the mini bar's housing in ten equal cells |
 | `textures/hud/v1/gauges/stand_movement_speed.png` | drawn for this port: the remote Stand's 6 x 16 speed gauge, empty and full, the fill in three steps of cyan blue |
-| `textures/hud/v1/gauges/hamon_exercise.png` | drawn for this port: the 92 x 7 Hamon exercise bar and its fill, a file of its own in place of the strip of 1.16's `textures/gui/hamon_window.png`, drawn in both looks (the official port has no exercise HUD); the exercise icons stay 1.16's |
+| `textures/hud/v1/gauges/hamon_exercise.png` | drawn for this port: the 92 x 7 Hamon exercise bar and its fill, a file of its own in place of the strip of 1.16's `textures/gui/hamon_window.png`, which the classic look draws; the exercise icons stay 1.16's |
 | `textures/gui/frames/slot_frames.png` | drawn for this port: the 18 x 18 paper slots of the control and skill screens with their padlock, and the paper rings drawn again over an icon |
 | `textures/gui/sprites/skillbar/*.png` (25 files) | drawn for this port: the skill bar's connected row in stone and, for an add-on's, in platinum with their ends, the slots' frames by state (pressed, held, active, recalled, unusable, locked, chosen, chosen and pressed), the padlock, the lamps, the lower edge's wait and time left, the arrows, the ink round the arrow of a ready Temporary Cancel; the 16 x 16 inside of every slot is the official skill bar's, unchanged |
 | `shaders/core/icon_cooling.{json,fsh}` | written for this port: the rows of an ability's icon that its cooldown still holds back, grey and dark |
@@ -333,8 +333,8 @@ were retired on 2026-12-16: the classic UI style draws the official port's files
 of those names (see "Classic HUD" above), the R775 style its own.
 `textures/hud/stand_resolve/stand_resolve_level_strip.png` was retired on 2026-12-20: the classic look draws the
 official pips, the R775 look its own strip under `textures/hud/v1/resolve/`.
-`textures/hud/soul_bar_{background,progress}.png` were retired on 2026-12-20: the official port draws no soul timer,
-so there is no classic variant, and both looks draw this port's gauge under `textures/hud/v1/gauges/`.
+`textures/hud/soul_bar_{background,progress}.png` were retired on 2026-12-20: the classic look draws 1.16's strip in
+`textures/gui/additional.png`, the R775 look its own gauge under `textures/hud/v1/gauges/`.
 `textures/hud/bars/stand_exp_bar_{background,progress}.png` were retired on 2026-12-20: the classic look draws the
 official port's Stand exp bar (see "Classic HUD" above), the R775 look its own gauge under `textures/hud/v1/gauges/`.
 <!-- end lane TUSK-ICONS -->

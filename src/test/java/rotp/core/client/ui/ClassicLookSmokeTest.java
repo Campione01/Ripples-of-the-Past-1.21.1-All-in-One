@@ -19,6 +19,9 @@ import com.mojang.blaze3d.platform.InputConstants;
 import org.lwjgl.glfw.GLFW;
 
 import rotp.core.client.standskin.StandSkinColors;
+import rotp.core.client.ui.hud_layout.CoreHudLayout;
+import rotp.core.client.ui.hud_layout.HudBox;
+import rotp.core.client.ui.hud_layout.HudFrameState;
 import rotp.core.client.ui.screen_widgets.FilterList;
 import rotp.core.client.ui.screen_widgets.ToggleButton;
 import rotp.core.client.ui.screen_widgets.ToggleSwitch;
@@ -54,28 +57,48 @@ public final class ClassicLookSmokeTest {
 		verifyArrowSpritesInAnyLocale();
 		verifyResolvePips();
 		verifyOfficialSpeedBar();
-		verifySoulTimerInBothLooks();
+		verifySoulTimerOf116();
 		verifyOfficialStandExpBar();
-		verifyExerciseBarInBothLooks();
+		verifyExerciseBarOf116();
+		verifyPuppetGrip();
 		System.out.println("Classic look smoke test passed (switch, skin colours, official textures, skins tab, "
 				+ "Stand info page, clothes screens and item, Stand toggles, menu frame, creative sections, pose column, Resolve pips, speed bar, "
-				+ "soul timer in both looks, Stand exp bar, exercise bar in both looks).");
+				+ "1.16's soul timer, Stand exp bar, 1.16's exercise bar, puppet grip).");
 	}
 
-	// the official port has no Hamon exercise HUD (its exercise code is commented out), so there is no classic variant: both
-	// looks draw the R775 bar, with 1.16's exercise icons and done mark from its Hamon window sheet
-	private static void verifyExerciseBarInBothLooks() {
+	// the official port has no Hamon exercise HUD, so the classic look draws 1.16.5's (HamonStatsTabGui): the 92 x 7 strip at
+	// (0, 249) of its Hamon window sheet over the fill at (93, 250), 90 px long when done
+	private static void verifyExerciseBarOf116() {
 		String hamon = compact(source("impl/powers/hamon/client/HamonTrainingHudFeedback.java"));
 		int start = hamon.indexOf("privatestaticvoidrenderExerciseBar(");
 		require(start >= 0, "HamonTrainingHudFeedback.renderExerciseBar is gone");
 		String bar = hamon.substring(start, hamon.indexOf("privatestaticvoid", start + 1));
-		require(!hamon.contains("UiLook") && !bar.contains("0,249,") && !bar.contains("93,250,")
-						&& bar.contains("intfillWidth=Math.min(EXERCISE_FILL_WIDTH,EXERCISE_FILL_WIDTH*ticks/maxTicks);"
+		require(hamon.contains("CLASSIC_FILL_WIDTH=90;")
+						&& bar.contains("if(UiLook.classic()){intfillWidth=Math.min(CLASSIC_FILL_WIDTH,CLASSIC_FILL_WIDTH*ticks/maxTicks);"
+								+ "if(fillWidth>0){blit(guiGraphics,mc,x+1,y+1,fillWidth,5,93,250,fillWidth,5,tint);}"
+								+ "blit(guiGraphics,mc,x,y,EXERCISE_BAR_WIDTH,EXERCISE_BAR_HEIGHT,0,249,EXERCISE_BAR_WIDTH,EXERCISE_BAR_HEIGHT,tint);}"
+								+ "else{intfillWidth=Math.min(EXERCISE_FILL_WIDTH,EXERCISE_FILL_WIDTH*ticks/maxTicks);"
 								+ "BlitFloat.blit(guiGraphics.pose(),mc,EXERCISE_GAUGE,x,y,EXERCISE_BAR_WIDTH,EXERCISE_BAR_HEIGHT,1,")
 						&& bar.contains("blit(guiGraphics,mc,x-3,y-1,8,8,230,92+exercise.ordinal()*16,16,16,tint);")
 						&& bar.contains("if(ticks>=maxTicks){blit(guiGraphics,mc,x+85,y-1,8,8,230,188,16,16,tint);}")
 						&& hamon.contains("HAMON_WINDOW=JojoMod.resLoc(\"textures/gui/hamon_window.png\");"),
-				"the classic look does not draw the R775 exercise bar with 1.16's icons: the official version has no exercise HUD");
+				"the classic look does not draw 1.16's exercise strip, or the R775 look its own bar, both with 1.16's icons");
+	}
+
+	// ours, with no original: the classic look draws it as vanilla draws the experience bar, in the gauge's green
+	private static void verifyPuppetGrip() {
+		String grip = compact(source("impl/stands/hierophant/client/PuppetGripHud.java"));
+		require(grip.contains("CLASSIC_BACKGROUND=ResourceLocation.withDefaultNamespace(\"hud/experience_bar_background\");")
+						&& grip.contains("CLASSIC_PROGRESS=ResourceLocation.withDefaultNamespace(\"hud/experience_bar_progress\");")
+						&& grip.contains("if(!UiLook.classic()){LongGauge.render(guiGraphics,Minecraft.getInstance(),LongGauge.PUPPET_GRIP,"
+								+ "box.x(),box.y(),filled,BlitFloat.NO_TINT);return;}"
+								+ "guiGraphics.blitSprite(CLASSIC_BACKGROUND,box.x(),box.y(),box.w(),box.h());")
+						&& grip.contains("guiGraphics.blitSprite(CLASSIC_PROGRESS,box.w(),box.h(),0,0,box.x(),box.y(),filled,box.h());")
+						&& grip.contains("finally{guiGraphics.setColor(1,1,1,1);}")
+						&& grip.contains("CoreHudLayout.puppetGrip(HudLayout.frame(),UiLook.classic());")
+						&& compact(source("client/ui/hud_power/CoreHudSpecs.java"))
+								.contains(".box(frame->CoreHudLayout.puppetGrip(frame,UiLook.classic()))"),
+				"the classic look does not draw the puppet's grip on vanilla's experience bar, in the box the layout keeps");
 	}
 
 	// the official port's Stand exp bar (RotpXpBarReplacement and ChangeXpBar at 47ca1ce1): its two files, 182 px in vanilla's
@@ -140,15 +163,26 @@ public final class ClassicLookSmokeTest {
 				"the classic Resolve multiplier is not over the kanji at y - 8, the official place");
 	}
 
-	// the official port draws no soul timer (it ships 1.16's soul bar files and never draws them), so there is no classic
-	// variant: both looks draw the R775 gauge, and the soul bar files this port drew on 12-03 stay gone
-	private static void verifySoulTimerInBothLooks() {
+	// the official port draws no soul timer, so the classic look draws 1.16.5's (ControllerSoul.renderSoulTimer): the strip at
+	// v 208 of its additional.png, 182 x 5, the fill at v 213; the soul bar files this port drew on 12-03 stay gone
+	private static void verifySoulTimerOf116() {
 		String soul = compact(source("subsystems/soul/client/ControllerSoul.java"));
 		require(soul.contains("if(soulOnCamera==null||mc.options.hideGui||!HudLayout.shown(CoreHudLayout.SOUL_TIMER)")
 						&& soul.contains("returnownSoulOnCamera(mc)!=null&&!mc.options.hideGui;")
-						&& soul.contains("LongGauge.render(guiGraphics,Minecraft.getInstance(),LongGauge.SOUL,xPos,yPos,fill,BlitFloat.NO_TINT);")
-						&& !soul.contains("UiLook") && !soul.contains("soul_bar_"),
-				"the classic look does not draw the soul timer: the official version has none, so both looks draw the R775 one");
+						&& soul.contains("CLASSIC_SOUL_BAR=JojoMod.resLoc(\"textures/gui/additional.png\");")
+						&& soul.contains("intfill=Mth.clamp((int)(left*(box.w()+1)),0,box.w());if(!UiLook.classic()){"
+								+ "LongGauge.render(guiGraphics,Minecraft.getInstance(),LongGauge.SOUL,box.x(),box.y(),fill,BlitFloat.NO_TINT);return;}"
+								+ "guiGraphics.blit(CLASSIC_SOUL_BAR,box.x(),box.y(),0,208,box.w(),box.h(),256,256);"
+								+ "if(fill>0){guiGraphics.blit(CLASSIC_SOUL_BAR,box.x(),box.y(),0,213,fill,box.h(),256,256);}")
+						&& !soul.contains("soul_bar_"),
+				"the classic look does not draw 1.16's soul strip, or the R775 look its own gauge");
+		HudFrameState frame = HudFrameState.plain(640, 360, 2, text -> 0);
+		require(CoreHudLayout.soulTimer(frame, true).equals(new HudBox(640 / 2 - 91, 360 - 32 + 3, 182, 5))
+						&& CoreHudLayout.puppetGrip(frame, true).equals(CoreHudLayout.soulTimer(frame, true))
+						&& soul.contains("HudBoxbox=CoreHudLayout.soulTimer(HudLayout.frame(),UiLook.classic());")
+						&& compact(source("client/ui/hud_power/CoreHudSpecs.java"))
+								.contains(".box(frame->CoreHudLayout.soulTimer(frame,UiLook.classic()))"),
+				"the classic soul timer is not in 1.16's place, 182 x 5 at (width / 2 - 91, height - 29), in the layout's box too");
 		for (String file : new String[] {"soul_bar_background.png", "soul_bar_progress.png"}) {
 			require(!Files.exists(Path.of(System.getProperty("user.dir")).resolve("src/main/resources/assets/jojo_ripples/textures/hud/" + file)),
 					"the 12-03 " + file + " is still shipped, which nothing draws");

@@ -20,6 +20,7 @@ import javax.imageio.ImageIO;
 import rotp.core.client.ui.UiLook;
 import rotp.core.client.ui.hud_layout.CoreHudLayout;
 import rotp.core.client.ui.hud_layout.HudBox;
+import rotp.core.client.ui.hud_layout.HudFrameState;
 import rotp.core.client.ui.hud_misc.LongGauge;
 import rotp.core.client.ui.hud_misc.StandExpBar;
 import rotp.core.client.ui.utils.DarkShadowText;
@@ -663,10 +664,10 @@ public final class HudBarsSmokeTest {
 		String exp = compact(source("client/ui/hud_misc/StandExpBar.java"));
 		require(exp.contains("publicstaticfinalintWIDTH=" + SHORT + ";") && exp.contains("intx=guiGraphics.guiWidth()/2-WIDTH/2;"),
 				"the R775 Stand exp gauge is " + SHORT + " wide, centred over the hotbar");
-		String soul = compact(source("subsystems/soul/client/ControllerSoul.java"));
-		require(soul.contains("privatestaticfinalintSOUL_BAR_WIDTH=" + SHORT + ";")
-						&& soul.contains("intxPos=guiGraphics.guiWidth()/2-SOUL_BAR_WIDTH/2;"),
-				"the soul bar is " + SHORT + " wide, centred over the hotbar");
+		HudFrameState frame = HudFrameState.plain(640, 360, 2, text -> 0);
+		HudBox gauge = new HudBox(640 / 2 - SHORT / 2, 360 - 32 + 3, SHORT, 5);
+		require(CoreHudLayout.soulTimer(frame, false).equals(gauge) && CoreHudLayout.puppetGrip(frame, false).equals(gauge),
+				"the R775 soul and puppet gauges are " + SHORT + " wide, centred over the hotbar");
 	}
 
 	/**
@@ -1203,8 +1204,8 @@ public final class HudBarsSmokeTest {
 				"the R775 look draws its Stand exp gauge, the classic look the official bar");
 		String soul = compact(source("subsystems/soul/client/ControllerSoul.java"));
 		String soulBar = body(soul, "publicstaticvoidrenderSoulBar(");
-		require(soulBar.contains("LongGauge.render(guiGraphics,Minecraft.getInstance(),LongGauge.SOUL,xPos,yPos,fill,BlitFloat.NO_TINT);")
-						&& !soulBar.contains("blit("), "both looks draw the R775 soul gauge (there is no official one)");
+		require(soulBar.contains("if(!UiLook.classic()){LongGauge.render(guiGraphics,Minecraft.getInstance(),LongGauge.SOUL,"
+						+ "box.x(),box.y(),fill,BlitFloat.NO_TINT);return;}"), "the R775 look draws its soul gauge");
 		String gauge = compact(source("client/ui/hud_misc/LongGauge.java"));
 		require(gauge.contains("RenderSystem.enableBlend();RenderSystem.defaultBlendFunc();")
 						&& gauge.contains("0,V_FILL,shown,HEIGHT,WIDTH,TEXTURE_HEIGHT,fillTint);")
@@ -1228,7 +1229,7 @@ public final class HudBarsSmokeTest {
 						&& exerciseBar.contains("EXERCISE_GAUGE,x+2,y+2,fillWidth,3,1,2,EXERCISE_BAR_HEIGHT+2,fillWidth,3,")
 						&& hamon.contains("EXERCISE_FILL_WIDTH=88;")
 						&& hamon.contains("EXERCISE_GAUGE=JojoMod.resLoc(\"textures/hud/v1/gauges/hamon_exercise.png\");"),
-				"the exercise bar fills the 88 x 3 inside its frame");
+				"the R775 exercise bar fills the 88 x 3 inside its frame");
 	}
 
 	private static boolean kanjiShape(BufferedImage official, int x, int y) {

@@ -4,7 +4,9 @@ import javax.annotation.Nullable;
 
 import rotp.core.client.ClientPowerCache;
 import rotp.core.client.ClientProxy;
+import rotp.core.client.ui.UiLook;
 import rotp.core.client.ui.hud_layout.CoreHudLayout;
+import rotp.core.client.ui.hud_layout.HudBox;
 import rotp.core.client.ui.hud_layout.HudLayout;
 import rotp.core.client.ui.hud_layout.Placement;
 import rotp.core.client.ui.hud_misc.LongGauge;
@@ -39,7 +41,8 @@ import net.neoforged.neoforge.network.PacketDistributor;
 
 @EventBusSubscriber(modid = JojoMod.MOD_ID, value = Dist.CLIENT)
 public final class ControllerSoul {
-	private static final int SOUL_BAR_WIDTH = 152;
+	// 1.16's sheet: the soul's empty strip at v 208, its fill at v 213
+	private static final ResourceLocation CLASSIC_SOUL_BAR = JojoMod.resLoc("textures/gui/additional.png");
 	private static SoulEntity playerSoulEntity;
 	private static final SoulAscensionClientState STATE = new SoulAscensionClientState();
 	private static final SoulFirstPerson VIEW = new SoulFirstPerson();
@@ -170,8 +173,7 @@ public final class ControllerSoul {
 		}
 	}
 
-	// in the experience bar's place when the HUD layout gives it the slot; moved, it draws even where another mod took the layer.
-	// The official port has no soul timer, so there is no classic variant: both looks draw this one
+	// in the experience bar's place when the HUD layout gives it the slot; moved, it draws even where another mod took the layer
 	@SubscribeEvent(priority = EventPriority.HIGHEST, receiveCanceled = true)
 	public static void renderSoulTimer(RenderGuiLayerEvent.Pre event) {
 		Minecraft mc = Minecraft.getInstance();
@@ -189,10 +191,10 @@ public final class ControllerSoul {
 		if (layerName.equals(VanillaGuiLayers.EXPERIENCE_BAR)) {
 			event.setCanceled(true);
 			GuiGraphics guiGraphics = event.getGuiGraphics();
-			try (Placement placement = HudLayout.place(guiGraphics, CoreHudLayout.SOUL_TIMER,
-					CoreHudLayout.soulTimer(HudLayout.frame()))) {
+			HudBox box = CoreHudLayout.soulTimer(HudLayout.frame(), UiLook.classic());
+			try (Placement placement = HudLayout.place(guiGraphics, CoreHudLayout.SOUL_TIMER, box)) {
 				if (placement.shown()) {
-					renderSoulBar(guiGraphics, (float) soulOnCamera.getLifeSpan() / (float) soulOnCamera.getInitialLifeSpan());
+					renderSoulBar(guiGraphics, box, (float) soulOnCamera.getLifeSpan() / (float) soulOnCamera.getInitialLifeSpan());
 				}
 			}
 		}
@@ -204,12 +206,21 @@ public final class ControllerSoul {
 		return ownSoulOnCamera(mc) != null && !mc.options.hideGui;
 	}
 
-	/** The antique bronze gauge in the experience bar's place, in both looks, {@code left} of the soul's life span left. */
-	public static void renderSoulBar(GuiGraphics guiGraphics, float left) {
-		int xPos = guiGraphics.guiWidth() / 2 - SOUL_BAR_WIDTH / 2;
-		int yPos = guiGraphics.guiHeight() - 32 + 3;
-		int fill = Mth.clamp((int) (left * (SOUL_BAR_WIDTH + 1)), 0, SOUL_BAR_WIDTH);
-		LongGauge.render(guiGraphics, Minecraft.getInstance(), LongGauge.SOUL, xPos, yPos, fill, BlitFloat.NO_TINT);
+	/**
+	 * The soul's time left in the experience bar's place: the R775 look's gauge, in the classic look 1.16's strip.
+	 * @param box {@link CoreHudLayout#soulTimer(rotp.core.client.ui.hud_layout.HudFrame, boolean)} in the look on, in GUI units
+	 * @param left the share of the soul's life span left, 0 to 1
+	 */
+	public static void renderSoulBar(GuiGraphics guiGraphics, HudBox box, float left) {
+		int fill = Mth.clamp((int) (left * (box.w() + 1)), 0, box.w());
+		if (!UiLook.classic()) {
+			LongGauge.render(guiGraphics, Minecraft.getInstance(), LongGauge.SOUL, box.x(), box.y(), fill, BlitFloat.NO_TINT);
+			return;
+		}
+		guiGraphics.blit(CLASSIC_SOUL_BAR, box.x(), box.y(), 0, 208, box.w(), box.h(), 256, 256);
+		if (fill > 0) {
+			guiGraphics.blit(CLASSIC_SOUL_BAR, box.x(), box.y(), 0, 213, fill, box.h(), 256, 256);
+		}
 	}
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
