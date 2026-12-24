@@ -246,8 +246,10 @@ public final class OrderVariantsGameTests {
 				"zh_tw does not name the lifeform exceptions with its own 生命體: " + taiwanName);
 		helper.assertTrue(mainlandName != null && mainlandName.contains("生命体"),
 				"zh_cn does not name the lifeform exceptions with 生命体: " + mainlandName);
-		// zh_cn's one word for a lifeform is 生命体, as zh_tw's is 生命體 (the coordinator's wording decision)
-		List<String> otherWord = mainland.keySet().stream().filter(key -> {
+		// zh_cn's one word for a lifeform is 生命体, as zh_tw's is 生命體 (the coordinator's wording decision);
+		// the toast keeps the sentence of the 1.16.5 zh_cn file, whose author wrote 生物形式
+		String authorsToast = "ge_new_lifeform.toast.title";
+		List<String> otherWord = mainland.keySet().stream().filter(key -> !key.equals(authorsToast)).filter(key -> {
 			String text = string(mainland, key);
 			return text != null && (text.contains("生命形式") || text.contains("生物形式"));
 		}).toList();
