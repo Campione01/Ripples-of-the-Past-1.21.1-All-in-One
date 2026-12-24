@@ -165,7 +165,7 @@ public final class EntityCopies {
 		return copy.getCompound(BlockCopies.PARTS).getBoolean(name);
 	}
 
-	private static boolean isOfOtherMod(@Nullable ResourceLocation type) {
+	static boolean isOfOtherMod(@Nullable ResourceLocation type) {
 		return isModded(type) && !ForeignMotion.awareMod(type.getNamespace());
 	}
 
@@ -300,7 +300,9 @@ public final class EntityCopies {
 		if (being instanceof Leashable leashed && !copy.contains(Leashable.LEASH_TAG)) {
 			leashed.dropLeash(true, false);
 		}
+		BossBars bars = BossBars.of(being);
 		Throwable failure = OwnData.read(being, own, !readsItsData(copy));
+		bars.handOver();
 		if (failure != null) {
 			LogOnce.warn(LOGGER, type, "World history: {} did not take back all of its own data", EntityType.getKey(type), failure);
 		}

@@ -81,6 +81,7 @@ public final class HistoryDoubles {
 	private static final Map<BoxFault, Block> BOX_BLOCKS = new EnumMap<>(BoxFault.class);
 	private static final Map<CreatureFault, EntityType<Creature>> CREATURES = new EnumMap<>(CreatureFault.class);
 	private static EntityType<Boss> bossType;
+	private static EntityType<Boss> newBarBossType;
 
 	/** Set only while a test wants every box to fail as it hears of a change beside it. */
 	static boolean failsWhenTold;
@@ -105,6 +106,11 @@ public final class HistoryDoubles {
 
 	static EntityType<Boss> boss() {
 		return bossType;
+	}
+
+	/** Makes its bar anew each time it reads its data. */
+	static EntityType<Boss> newBarBoss() {
+		return newBarBossType;
 	}
 
 	private static boolean enabled() {
@@ -145,8 +151,13 @@ public final class HistoryDoubles {
 				types.register(id("creature", fault), CREATURES.get(fault));
 			}
 			ResourceLocation boss = ResourceLocation.fromNamespaceAndPath(NAMESPACE, "boss");
-			bossType = EntityType.Builder.<Boss>of(Boss::new, MobCategory.MISC).build(boss.toString());
+			bossType = EntityType.Builder.<Boss>of((type, level) -> new Boss(false, type, level), MobCategory.MISC)
+					.build(boss.toString());
 			types.register(boss, bossType);
+			ResourceLocation newBarBoss = ResourceLocation.fromNamespaceAndPath(NAMESPACE, "boss_with_new_bar");
+			newBarBossType = EntityType.Builder.<Boss>of((type, level) -> new Boss(true, type, level), MobCategory.MISC)
+					.build(newBarBoss.toString());
+			types.register(newBarBoss, newBarBossType);
 		});
 	}
 
@@ -321,22 +332,37 @@ public final class HistoryDoubles {
 		}
 	}
 
-	/** Comes back whole from its data, and puts the player next to it on its bar while it reads that. */
+	/**
+	 * Comes back whole from its data. While it reads that, it puts the player next to it on its bar, or makes a new bar with
+	 * nobody on it.
+	 */
 	static final class Boss extends Entity {
-		/** Each one that has read its data, in that order. */
+		/** Each one that has read its data and kept its bar, in that order. */
 		static final List<Boss> READ = new ArrayList<>();
 		/** Set only while a test wants it to fail as a player stops seeing it. */
 		static boolean failsToLetGo;
 
-		final ServerBossEvent bar = new ServerBossEvent(Component.literal("history double"), BossEvent.BossBarColor.WHITE,
-				BossEvent.BossBarOverlay.PROGRESS);
+		private final boolean makesNewBar;
+		ServerBossEvent bar = newBar();
+		/** How often it was told that a player starts or stops seeing it. */
+		int toldOfWatchers;
 
-		Boss(EntityType<Boss> type, Level level) {
+		Boss(boolean makesNewBar, EntityType<Boss> type, Level level) {
 			super(type, level);
+			this.makesNewBar = makesNewBar;
+		}
+
+		private static ServerBossEvent newBar() {
+			return new ServerBossEvent(Component.literal("history double"), BossEvent.BossBarColor.WHITE,
+					BossEvent.BossBarOverlay.PROGRESS);
 		}
 
 		@Override
 		protected void readAdditionalSaveData(CompoundTag tag) {
+			if (makesNewBar) {
+				bar = newBar();
+				return;
+			}
 			READ.add(this);
 			if (level().getNearestPlayer(this, 64.0) instanceof ServerPlayer player) {
 				bar.addPlayer(player);
@@ -344,7 +370,14 @@ public final class HistoryDoubles {
 		}
 
 		@Override
+		public void startSeenByPlayer(ServerPlayer player) {
+			toldOfWatchers++;
+			bar.addPlayer(player);
+		}
+
+		@Override
 		public void stopSeenByPlayer(ServerPlayer player) {
+			toldOfWatchers++;
 			if (failsToLetGo) {
 				throw fault("this boss fails as a player stops seeing it");
 			}
