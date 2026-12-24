@@ -144,7 +144,7 @@ public final class StandUniquenessApi {
 
 	/**
 	 * Keeps a Stand the player was made to give up as his, under a key of the caller's (its namespace first), until
-	 * {@link #release} or until he gets a Stand of another family: a Whitesnake disc bound to him, a custody. Call it after
+	 * {@link #release} or until he gets a Stand of another family: a custody, an erasure that can be undone. Call it after
 	 * the Stand left him. Fake players are ignored.
 	 */
 	public static void reserve(ServerPlayer owner, ResourceLocation standId, String key) {

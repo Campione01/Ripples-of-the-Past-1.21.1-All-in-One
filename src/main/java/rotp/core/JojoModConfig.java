@@ -639,7 +639,7 @@ public class JojoModConfig {
 					.defineInRange("offlineHoldExpiryDays", 0, 0, 36500), 0);
 			reservationsCountAsHeld = ConfigValue.fromSpec(
 					builder.comment("Whether a Stand a player gave up for a time still counts as his: the original during a",
-							"Temporary Stand Disc loan, his Stand on a Whitesnake disc bound to him, the Stand Boy II Man took.")
+							"Temporary Stand Disc loan, the Stand Boy II Man took.")
 					.translation("jojo.config.reservationsCountAsHeld")
 					.define("reservationsCountAsHeld", true), true);
 			mobRuleScope = ConfigValue.fromSpec(
