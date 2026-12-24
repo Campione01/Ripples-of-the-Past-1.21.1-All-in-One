@@ -212,8 +212,10 @@ public class ModStatusEffects {
 	public static boolean isStunned(LivingEntity entity) {
 		return entity.hasEffect(STUN) || entity.hasEffect(HAMON_SHOCK);
 	}
-	
-	
+
+
+	// Both are called only where an effect really changes (MobEffectLivingEntityMixin). The effect events also fire for a
+	// giving that is refused as weaker and for taking off an effect that is not there, which may happen every tick.
 	@ApiStatus.Internal
 	public static void trackAddEffect(MobEffectInstance effectInstance, LivingEntity entity) {
 		if (!entity.level().isClientSide() && TRACKED_EFFECTS.contains(effectInstance.getEffect())) {
@@ -249,7 +251,6 @@ public class ModStatusEffects {
 		if (!entity.level().isClientSide()) {
 			MobEffectInstance effectInstance = event.getEffectInstance();
 			giveEffectSharedWithStand(entity, effectInstance);
-			trackAddEffect(effectInstance, entity);
 			if (effectInstance.getEffect().is(SENSORY_OVERLOAD)) {
 				GELifeshotState.get(entity).setSendLifeshotNextTick();
 			}
@@ -262,12 +263,6 @@ public class ModStatusEffects {
 		if (!entity.level().isClientSide()) {
 			MobEffectInstance effect = event.getEffectInstance();
 			removeEffectSharedWithStand(entity, effect != null ? effect.getEffect() : event.getEffect());
-			if (effect != null) {
-				trackRemoveEffect(effect.getEffect(), entity);
-			}
-			else {
-				trackRemoveEffect(event.getEffect(), entity);
-			}
 		}
 	}
 
@@ -278,7 +273,6 @@ public class ModStatusEffects {
 			MobEffectInstance effect = event.getEffectInstance();
 			if (effect != null) {
 				removeEffectSharedWithStand(entity, effect.getEffect());
-				trackRemoveEffect(effect.getEffect(), entity);
 			}
 		}
     }
