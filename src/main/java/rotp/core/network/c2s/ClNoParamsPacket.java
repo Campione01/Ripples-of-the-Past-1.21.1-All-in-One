@@ -2,12 +2,15 @@ package rotp.core.network.c2s;
 
 import java.util.Map;
 
+import javax.annotation.Nullable;
+
 import org.jetbrains.annotations.ApiStatus;
 
 import rotp.core.PacketsRegister;
 import rotp.core.api.time.EntityTimeRates;
 import rotp.core.api.timestop.TimeStopRestrictions;
 import rotp.core.client.input.LeapChoice;
+import rotp.core.core.JojoMod;
 import rotp.core.customobjects.RoadRollerEntity;
 import rotp.core.impl.powers.hamon.entity.LeavesGliderEntity;
 import rotp.core.mechanics.clothes.container.PlayerClothesMenu;
@@ -23,6 +26,7 @@ import net.minecraft.core.particles.BlockParticleOption;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
@@ -167,6 +171,9 @@ public record ClNoParamsPacket(PacketType packetType) implements CustomPacketPay
 							standType.onUserCancelCommand(player, standPower);
 						}
 					}
+					else if (payload.packetType == PacketType.SUMMON_STAND) {
+						player.displayClientMessage(noStandMessage(standPower), true);
+					}
 				}
 				case STAND_LEAP -> onStandLeap(player);
 				case PLAYER_POWER_LEAP -> onPlayerPowerLeap(player);
@@ -174,6 +181,16 @@ public record ClNoParamsPacket(PacketType packetType) implements CustomPacketPay
 					PlayerClothesMenu.openOnButtonClick((ServerPlayer) player);
 				}
 			}
+		}
+
+		/** 1.16 StandPower.toggleSummon: a power read with a Stand that is not installed keeps its id, and the answer names it. */
+		private static Component noStandMessage(@Nullable StandPower standPower) {
+			if (standPower == null || standPower.getStandInstance().isEmpty()) {
+				return Component.translatable("jojo.chat.message.no_stand");
+			}
+			ResourceLocation missing = standPower.getStandInstance().get().getStandId();
+			return Component.translatable(missing.getNamespace().equals(JojoMod.MOD_ID)
+					? "jojo.chat.message.no_stand.mod_version" : "jojo.chat.message.no_stand.addon", missing.toString());
 		}
 
 	}

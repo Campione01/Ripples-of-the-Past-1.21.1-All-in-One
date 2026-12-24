@@ -338,8 +338,11 @@ final class GoldExperienceLifeformList extends HamonList<GoldExperienceLifeformL
                 case ELSEWHERE -> Component.translatable(TEXT + "tooltip.elsewhere", dimension, coordinates);
                 case UNLOADED -> Component.translatable(TEXT + "tooltip.unloaded", dimension, coordinates);
             });
-            lines.add(GoldExperienceLifeformsScreen.holdsLine(screen.copyTicksLeft(row), screen.liveCounts(row),
-                    GECreatedLifeformEffect.COUNTED_TICKS - screen.liveAge(row), row.lifeformPoints()));
+            Component holds = GoldExperienceLifeformsScreen.holdsLine(screen.copyTicksLeft(row), screen.liveCounts(row),
+                    GECreatedLifeformEffect.COUNTED_TICKS - screen.liveAge(row), row.lifeformPoints());
+            if (holds != null) {
+                lines.add(holds);
+            }
             if (permanent()) {
                 lines.add(Component.translatable(TEXT + "tooltip.permanent"));
             }

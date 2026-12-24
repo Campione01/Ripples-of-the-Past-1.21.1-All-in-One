@@ -228,8 +228,7 @@ public final class HotbarSelectionRulesSmokeTest {
 		Path lang = Path.of(System.getProperty("user.dir")).resolve("src/main/resources/assets/jojo_ripples/lang");
 		for (String locale : List.of("en_us", "zh_cn", "zh_tw")) {
 			String text = read(lang.resolve(locale + ".json"));
-			check(text.contains("\"jojo_ripples.key.hotbar_slot_10\":") && text.contains("\"jojo_ripples.key.hotbar_slot_10.desc\":"),
-					locale + " must name the tenth key");
+			check(text.contains("\"jojo_ripples.key.hotbar_slot_10\":"), locale + " must name the tenth key");
 		}
 	}
 

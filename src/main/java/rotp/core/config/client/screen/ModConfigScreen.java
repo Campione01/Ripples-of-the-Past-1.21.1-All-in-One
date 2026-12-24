@@ -48,6 +48,7 @@ import rotp.core.config.editor.client.ConfigWidgetRules;
 import rotp.core.config.editor.client.StandConfigBindings;
 import rotp.core.config.editor.client.StandsPageStore;
 import rotp.core.powersystem.standpower.type.StandType;
+import rotp.core.util.functions.OptionalText;
 
 /**
  * The mod's settings: the client's own, and the server's gameplay values. A sheet of the JoJo menu's paper, wider than
@@ -447,8 +448,12 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 			public void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
 				super.renderWidget(graphics, mouseX, mouseY, partialTick);
 				if (isHovered()) {
-					showTooltip(partFullName != null ? List.of(partFullName, Component.translatable(TEXT + "cycle_back"))
-							: List.of(Component.translatable(TEXT + "cycle_back")));
+					List<Component> lines = new ArrayList<>();
+					OptionalText.add(lines, partFullName);
+					OptionalText.add(lines, Component.translatable(TEXT + "cycle_back"));
+					if (!lines.isEmpty()) {
+						showTooltip(lines);
+					}
 				}
 			}
 		});
@@ -832,9 +837,6 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		renderTabs(graphics, this);
 		renderTooltips();
 		renderTabTooltip(graphics, this, mouseX, mouseY);
-		if (searchBox != null && searchBox.visible) {
-			hoverTip.offer(searchBox, mouseX, mouseY, () -> List.of(Component.translatable(TEXT + "search.mod_hint")));
-		}
 		hoverTip.render(graphics, font, mouseX, mouseY);
 	}
 

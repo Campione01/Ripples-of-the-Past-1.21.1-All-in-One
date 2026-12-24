@@ -3,14 +3,11 @@ package rotp.core.powersystem.standpower.type;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * The owner's rulings on a Stand that is not out (R773 pass 4f for the right button, D5 「yes,all」 for the left): both mouse
  * buttons are the player's own until the Stand is out, its arms alone too; a Stand that never comes out keeps them; other
- * powers' moves are not touched. The client wiring and the texts are read from the sources: the client classes do not
- * load here.
+ * powers' moves are not touched. The client wiring is read from the sources: the client classes do not load here.
  */
 public final class StandAwayMouseButtonsSmokeTest {
 	private StandAwayMouseButtonsSmokeTest() {}
@@ -66,19 +63,6 @@ public final class StandAwayMouseButtonsSmokeTest {
 		String hud = compact(source("src/main/java/rotp/core/client/ui/hud_power/PowerHudControlsElement.java"));
 		require(hud.contains("if(InputHandler.isMouseButton(key)&&controlScheme.powerClassCosmetic==PowerClass.STAND"
 				+ "&&!modInput.standTakesMouseButtons()){continue;}"), "the HUD still shows a mouse-button row with the Stand away");
-
-		for (String[] lang : new String[][] { { "en_us", "left" }, { "zh_tw", "左鍵" }, { "zh_cn", "左键" } }) {
-			String texts = source("src/main/resources/assets/jojo_ripples/lang/" + lang[0] + ".json");
-			for (String key : new String[] { "jojo_ripples.key.stand_mode.desc", "jojo.chat.command.controls.stand" }) {
-				require(text(texts, key).contains(lang[1]), lang[0] + " " + key + " says nothing of the left button");
-			}
-		}
-	}
-
-	private static String text(String json, String key) {
-		Matcher matcher = Pattern.compile("\"" + Pattern.quote(key) + "\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"").matcher(json);
-		require(matcher.find(), "no text " + key);
-		return matcher.group(1);
 	}
 
 	private static String compact(String text) {

@@ -19,6 +19,7 @@ import rotp.core.client.ui.utils.tooltip.MultiLineScreenTooltip;
 import rotp.core.config.SettingsField;
 import rotp.core.config.client.ClientModSettings;
 import rotp.core.config.client.ClientModSettingsScreen;
+import rotp.core.util.functions.OptionalText;
 
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.GuiGraphics;
@@ -83,8 +84,8 @@ public abstract class KeyEntryMixin {
 	@Inject(method = "refreshEntry", at = @At("TAIL"))
 	public void jojo_ripples$modifyKeybindEntry(CallbackInfo ci) {
 		String keyName = this.key.getName();
-		if (VanillaKeybinds.ADD_DESC_TOOLTIP.contains(keyName)) {
-			MutableComponent description = Component.translatable(keyName + ".desc");
+		MutableComponent description = Component.translatable(keyName + ".desc");
+		if (VanillaKeybinds.ADD_DESC_TOOLTIP.contains(keyName) && OptionalText.says(description)) {
 			Tooltip tooltip = changeButton.getTooltip();
 			if (tooltip != null) {
 				description = description

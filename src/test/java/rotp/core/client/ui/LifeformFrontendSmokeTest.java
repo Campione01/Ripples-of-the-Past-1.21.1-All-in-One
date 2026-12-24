@@ -235,7 +235,7 @@ public final class LifeformFrontendSmokeTest {
 		for (String locale : List.of("en_us", "zh_cn", "zh_tw")) {
 			com.google.gson.JsonObject lang = langFile(locale);
 			for (String special : List.of("orderCooldownScale", "orderStaminaScale", "ordersPerIssue", "geneLibrary")) {
-				String key = "jojo_ripples.config.stand.special." + special + ".tooltip";
+				String key = "jojo_ripples.config.stand.special." + special;
 				String text = lang.has(key) ? lang.get(key).getAsString() : "";
 				check(!text.isEmpty() && !text.contains("Gold Experience") && !text.contains("黄金体验") && !text.contains("黃金體驗"),
 						locale + " " + key + " is Requiem's too: " + text);
@@ -315,7 +315,8 @@ public final class LifeformFrontendSmokeTest {
 				"the points' tooltip lists the soonest freed first, equal ones by name");
 	}
 
-	// The points' words: every key in the three written languages, with as many numbers as given.
+	// The points' words: every key in the three written languages, and none asks for a number it is not given (it would show
+	// its raw format); a creature that may be made, or that only Requiem makes, needs no line.
 	private static void verifyPointsText() {
 		LifeformBudgetView view = new LifeformBudgetView(9, 12, List.of(), 0);
 		List<Component> texts = new java.util.ArrayList<>();
@@ -324,24 +325,25 @@ public final class LifeformFrontendSmokeTest {
 		texts.add(LifeformPointsMeter.points(1));
 		texts.add(LifeformPointsMeter.points(12));
 		for (Fit fit : Fit.values()) {
-			texts.add(LifeformPointsMeter.statusTooltip(view, fit, 2));
+			Component status = LifeformPointsMeter.statusTooltip(view, fit, 2);
+			check((status == null) == (fit == Fit.FITS || fit == Fit.HUMANOID), "a line only for points that do not allow it: " + fit);
+			if (status != null) {
+				texts.add(status);
+			}
 		}
 		List<LifeformBudgetView.Held> many = new java.util.ArrayList<>();
 		for (int i = 0; i < LifeformPointsMeter.TOOLTIP_RECORDS + 2; i++) {
 			many.add(new LifeformBudgetView.Held("Cow " + i, 3, 20 * 60 * (i + 1), i == 0));
 		}
 		List<Component> tooltip = LifeformPointsMeter.tooltip(new LifeformBudgetView(30, 12, many, 0), 0);
-		check(tooltip.size() == 1 + 1 + 1 + LifeformPointsMeter.TOOLTIP_RECORDS + 1 + 1,
-				"title, over, held, 8 records, more, release: " + tooltip.size());
+		check(tooltip.size() == 1 + 1 + 1 + LifeformPointsMeter.TOOLTIP_RECORDS + 1,
+				"title, over, held, 8 records, more: " + tooltip.size());
 		texts.addAll(tooltip);
 		List<Component> idle = LifeformPointsMeter.tooltip(LifeformBudgetView.NONE, 0);
-		check(idle.size() == 2 && key(idle.get(1)).endsWith("tooltip.release"),
-				"no record held: the title and how points are freed, no line saying none is held: " + idle.size());
+		check(idle.size() == 1, "no record held: the title alone: " + idle.size());
 		texts.addAll(idle);
 		check(key(LifeformPointsMeter.points(1)).endsWith("points.one") && key(LifeformPointsMeter.points(2)).endsWith("points"),
 				"one point and many points");
-		check(args(LifeformPointsMeter.statusTooltip(view, Fit.FITS, 2))[0].equals(1),
-				"fits: what is left after it (3 - 2)");
 		check(java.util.Arrays.equals(args(LifeformPointsMeter.statusTooltip(view, Fit.WAITS, 12)), new Object[] {12, 3}),
 				"waits: needs 12, 3 left");
 		check(args(LifeformPointsMeter.statusTooltip(view, Fit.TOO_BIG, 20))[0].equals(12), "too big: the cap");
@@ -352,7 +354,7 @@ public final class LifeformFrontendSmokeTest {
 					check(lang.has(contents.getKey()), locale + " misses " + contents.getKey());
 					String value = lang.get(contents.getKey()).getAsString();
 					int placeholders = value.split("%s", -1).length - 1;
-					check(placeholders == contents.getArgs().length,
+					check(placeholders <= contents.getArgs().length,
 							locale + " " + contents.getKey() + " takes " + placeholders + " numbers, given " + contents.getArgs().length);
 				}
 			}
@@ -544,7 +546,7 @@ public final class LifeformFrontendSmokeTest {
 				&& GoldExperienceLifeformsScreen.copyTicksLeft(cat, 40) == -1, "a copy's time counts on from its row, never below 0");
 
 		// a row's tooltip on points (the old "limit of 16" lines are gone): a copy until it turns back, any other until it
-		// turns permanent, then none
+		// turns permanent, then no line
 		TranslatableContents copyLine = (TranslatableContents) GoldExperienceLifeformsScreen.holdsLine(840, true, 6000, 9).getContents();
 		check(copyLine.getKey().equals("jojo_ripples.lifeforms.tooltip.holds_copy") && "0:42".equals(copyLine.getArgs()[1]),
 				"a gene copy holds its points until it turns back: " + copyLine);
@@ -552,14 +554,13 @@ public final class LifeformFrontendSmokeTest {
 		check(countLine.getKey().equals("jojo_ripples.lifeforms.tooltip.holds") && "6:00".equals(countLine.getArgs()[1])
 				&& countLine.getArgs()[0] instanceof Component points && points.getContents() instanceof TranslatableContents p
 				&& Integer.valueOf(2).equals(p.getArgs()[0]), "a counting lifeform holds its points until permanence: " + countLine);
-		check(key(GoldExperienceLifeformsScreen.holdsLine(-1, false, -5, 0)).equals("jojo_ripples.lifeforms.tooltip.holds_none")
-				&& key(GoldExperienceLifeformsScreen.holdsLine(-1, true, 100, 0)).equals("jojo_ripples.lifeforms.tooltip.holds_none"),
-				"a lifeform holding no points says so");
+		check(GoldExperienceLifeformsScreen.holdsLine(-1, false, -5, 0) == null
+				&& GoldExperienceLifeformsScreen.holdsLine(-1, true, 100, 0) == null, "a lifeform holding no points has no line on them");
 		for (String locale : List.of("en_us", "zh_tw", "zh_cn")) {
 			com.google.gson.JsonObject lang = langFile(locale);
-			for (String holds : List.of("holds", "holds_copy", "holds_none")) {
+			for (String holds : List.of("holds", "holds_copy")) {
 				String text = lang.has("jojo_ripples.lifeforms.tooltip." + holds) ? lang.get("jojo_ripples.lifeforms.tooltip." + holds).getAsString() : null;
-				check(text != null && text.split("%s", -1).length - 1 == (holds.equals("holds_none") ? 0 : 2) && !text.contains("16"),
+				check(text != null && text.split("%s", -1).length - 1 == 2 && !text.contains("16"),
 						locale + " tooltip." + holds + ": " + text);
 			}
 		}

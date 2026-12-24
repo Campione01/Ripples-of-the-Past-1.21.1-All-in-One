@@ -241,7 +241,7 @@ public final class PlayerAuditUiSmokeTest {
 				check(!text.contains("WIP") && !text.contains("In development") && !text.contains("§o")
 						&& !text.contains("開發中") && !text.contains("开发中"), locale + " " + key + ": " + text);
 			}
-			for (String key : List.of("jojo.config.timeStopTempCancelOpenerTicks", "jojo.config.timeStopTempCancelOpenerTicks.hover",
+			for (String key : List.of("jojo.config.timeStopTempCancelOpenerTicks",
 					"jojo_ripples.config.option.ownerMovementMode.legacy_sprint_float")) {
 				check(!lang.get(key).getAsString().contains("1.16"), locale + " " + key + " names 1.16");
 			}

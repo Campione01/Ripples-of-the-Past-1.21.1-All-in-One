@@ -3,6 +3,8 @@ package rotp.core.mrpresident;
 import java.util.List;
 import java.util.UUID;
 
+import rotp.core.util.functions.OptionalText;
+
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
@@ -39,7 +41,7 @@ public class MrPresidentKeyItem extends Item {
 	@Override
 	public void appendHoverText(ItemStack stack, Item.TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
 		if (masterKey) {
-			tooltip.add(Component.translatable(getDescriptionId() + ".hint").withStyle(ChatFormatting.GRAY));
+			OptionalText.add(tooltip, Component.translatable(getDescriptionId() + ".hint").withStyle(ChatFormatting.GRAY));
 		}
 	}
 

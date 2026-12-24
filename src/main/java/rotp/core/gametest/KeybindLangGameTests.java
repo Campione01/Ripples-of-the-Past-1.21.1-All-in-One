@@ -24,8 +24,8 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * Every key mapping name VanillaKeybinds registers has an en_us and zh_cn name and a ".desc"
- * tooltip (KeyEntryMixin shows it). Names are read from the class file constants, so the
+ * Every key mapping name VanillaKeybinds registers has an en_us and zh_cn name, and only the official mod's own seven have
+ * a ".desc" tooltip (KeyEntryMixin shows it). Names are read from the class file constants, so the
  * client-only class is never loaded on the test server.
  */
 @GameTestHolder(JojoMod.MOD_ID)
@@ -37,10 +37,13 @@ public final class KeybindLangGameTests {
 	private static final Pattern KEY_NAME = Pattern.compile(Pattern.quote(JojoMod.MOD_ID + ".key.") + "[a-z0-9_]+");
 	// registered in a development environment only: no player reads its name
 	private static final Set<String> DEV_ONLY = Set.of(JojoMod.MOD_ID + ".key.jojo_test");
+	private static final Set<String> OFFICIAL_DESCRIPTIONS = Set.of(JojoMod.MOD_ID + ".key.ability_hotbar",
+			JojoMod.MOD_ID + ".key.disable_hotbars", JojoMod.MOD_ID + ".key.jojo_menu", JojoMod.MOD_ID + ".key.non_stand_mode",
+			JojoMod.MOD_ID + ".key.stand_mode", JojoMod.MOD_ID + ".key.toggle_stand", JojoMod.MOD_ID + ".key.use_special_ability");
 	private static final String MEDITATION = JojoMod.MOD_ID + ".key.meditation";
 
 	@GameTest(template = "empty", timeoutTicks = 20)
-	public static void everyCoreKeybindHasNameAndDescInEnAndZh(GameTestHelper helper) {
+	public static void everyCoreKeybindHasItsNameAndOnlyTheOfficialOnesADescription(GameTestHelper helper) {
 		Set<String> names = keyNames();
 		helper.assertTrue(names.size() >= 10, "only " + names.size() + " key names found in " + KEYBINDS_CLASS + ": " + names);
 		helper.assertTrue(names.contains(MEDITATION), MEDITATION + " is no longer registered: " + names);
@@ -51,11 +54,14 @@ public final class KeybindLangGameTests {
 			if (DEV_ONLY.contains(name)) {
 				continue;
 			}
-			for (String key : List.of(name, name + ".desc")) {
+			boolean described = OFFICIAL_DESCRIPTIONS.contains(name);
+			for (String key : described ? List.of(name, name + ".desc") : List.of(name)) {
 				if (blank(en.get(key))) missing.add("en_us " + key);
 				if (blank(zh.get(key))) missing.add("zh_cn " + key);
 			}
+			helper.assertTrue(described || !en.has(name + ".desc") && !zh.has(name + ".desc"), name + " explains itself again");
 		}
+		helper.assertTrue(names.containsAll(OFFICIAL_DESCRIPTIONS), "an official key is no longer registered: " + names);
 		helper.assertTrue(missing.isEmpty(), "untranslated key mappings: " + missing);
 		helper.succeed();
 	}

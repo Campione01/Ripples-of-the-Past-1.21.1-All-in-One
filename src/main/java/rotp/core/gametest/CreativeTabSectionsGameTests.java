@@ -38,17 +38,13 @@ public final class CreativeTabSectionsGameTests {
 		"en_us", "en_pt", "es_es", "es_ve", "it_it", "ja_jp", "lzh", "pt_br", "ru_ru", "uk_ua", "zh_cn", "zh_tw", "de_de", "fr_fr", "ko_kr"
 	};
 	private static final List<String> NEW_TEXT = List.of(
-			"jojo_ripples.menu.stand.toggles", "ripples_hud.stand_toggles", "ripples_hud.stand_toggles.desc",
+			"jojo_ripples.menu.stand.toggles", "ripples_hud.stand_toggles",
 			"jojo_ripples.creative_tab.stand_discs", "jojo_ripples.creative_tab.clothes",
-			"jojo_ripples.stand_toggles.break_blocks", "jojo_ripples.stand_toggles.break_blocks.tooltip",
-			"jojo_ripples.stand_toggles.pick_up_items", "jojo_ripples.stand_toggles.pick_up_items.tooltip",
-			"jojo_ripples.stand_toggles.beyond_effective_range", "jojo_ripples.stand_toggles.beyond_effective_range.tooltip",
-			"jojo_ripples.key.stand_cancel_action", "jojo_ripples.key.stand_cancel_action.desc",
-			"jojo_ripples.key.stand_item_toss", "jojo_ripples.key.stand_item_toss.desc",
-			"jojo_ripples.key.stand_item_swap_hands", "jojo_ripples.key.stand_item_swap_hands.desc",
-			"jojo_ripples.key.stand_toggle_break_blocks", "jojo_ripples.key.stand_toggle_break_blocks.desc",
-			"jojo_ripples.key.stand_toggle_pick_up_items", "jojo_ripples.key.stand_toggle_pick_up_items.desc",
-			"jojo_ripples.key.stand_toggle_beyond_effective_range", "jojo_ripples.key.stand_toggle_beyond_effective_range.desc");
+			"jojo_ripples.stand_toggles.break_blocks", "jojo_ripples.stand_toggles.pick_up_items",
+			"jojo_ripples.stand_toggles.beyond_effective_range",
+			"jojo_ripples.key.stand_cancel_action", "jojo_ripples.key.stand_item_toss", "jojo_ripples.key.stand_item_swap_hands",
+			"jojo_ripples.key.stand_toggle_break_blocks", "jojo_ripples.key.stand_toggle_pick_up_items",
+			"jojo_ripples.key.stand_toggle_beyond_effective_range");
 
 	private CreativeTabSectionsGameTests() {}
 

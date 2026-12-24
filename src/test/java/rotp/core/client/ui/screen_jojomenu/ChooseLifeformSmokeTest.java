@@ -72,7 +72,6 @@ public final class ChooseLifeformSmokeTest {
 		CHECKS.put("verifyUndeadWording", ChooseLifeformSmokeTest::verifyUndeadWording);
 		CHECKS.put("verifyHiddenGenes", ChooseLifeformSmokeTest::verifyHiddenGenes);
 		CHECKS.put("verifySavedAtOnce", ChooseLifeformSmokeTest::verifySavedAtOnce);
-		CHECKS.put("verifyReturnWords", ChooseLifeformSmokeTest::verifyReturnWords);
 		CHECKS.put("verifyBirthMenu", ChooseLifeformSmokeTest::verifyBirthMenu);
 		CHECKS.put("verifyCursorKeys", ChooseLifeformSmokeTest::verifyCursorKeys);
 		CHECKS.put("verifyHeldChoice", ChooseLifeformSmokeTest::verifyHeldChoice);
@@ -455,7 +454,7 @@ public final class ChooseLifeformSmokeTest {
 				+ "Mth.clamp(mouseY,searchBox.getY(),searchBox.getBottom()-1),button);setFocused(searchBox);returntrue;}")
 				&& click.indexOf("overClear(mouseX,mouseY)") < click.indexOf("overSearchField(mouseX,mouseY)"),
 				"the search's frame does not click into it, or takes the clear cross's click");
-		check(between(screen, "privatevoidrenderTooltips(", "privatebooleanoverGeneHeading(").contains("if(!keysMoved&&tab>=0){"),
+		check(between(screen, "privatevoidrenderTooltips(", "privateList<Component>cellTooltip(").contains("if(!keysMoved&&tab>=0){"),
 				"a tab under a resting pointer hides the keys' cursor's tooltip");
 	}
 
@@ -622,35 +621,21 @@ public final class ChooseLifeformSmokeTest {
 				"a gene without a Stand has no Stand share; a copy not weakened keeps all: " + boss);
 	}
 
-	// The undead option (LifeformBudgetConfig, off by default): a name, a one-line tooltip and a hover under the config's own
-	// key in English and both Chinese, and the name and tooltip in English in the other locales that name the lifeform
-	// settings; the hover's three lines say that the ones met are still recorded and show on Choose Lifeform once it is on,
-	// that their genes follow, and that Requiem takes the option too; the file keeps its own longer comment. The kinds tab
-	// lists only the synced roster (the server leaves undead out while it is off, and the client's copy drops them by the
-	// synced option), row by row with no empty place; an undead kind or gene listed says so in its tooltip, only while the
-	// option is on.
+	// The undead option (LifeformBudgetConfig, off by default): a name under the config's own key in English and both
+	// Chinese, and in English in the other locales that name the lifeform settings; the file keeps its own longer comment.
+	// The kinds tab lists only the synced roster (the server leaves undead out while it is off, and the client's copy drops
+	// them by the synced option), row by row with no empty place; an undead kind or gene listed says so in its tooltip,
+	// only while the option is on.
 	private static void verifyUndeadSetting() {
 		var option = LifeformBudgetConfig.get().lifeformAllowUndead;
 		String key = option.getSpec().getTranslationKey();
 		check("jojo.config.goldExperience.lifeformAllowUndead".equals(key) && Boolean.FALSE.equals(option.getDefault()),
 				"the option's key and its default, off: " + key + " " + option.getDefault());
-		// the name's word, then a phrase of each of the hover's three lines
-		Map<String, List<String>> says = Map.of(
-				"en_us", List.of("undead", "still recorded", "Choose Lifeform", "genes", "Requiem"),
-				"zh_tw", List.of("不死生物", "仍會記錄", "「選擇生命體」", "基因", "鎮魂曲"),
-				"zh_cn", List.of("亡灵生物", "仍会被记录", "“选择生命体”", "基因", "镇魂曲"));
-		for (Map.Entry<String, List<String>> locale : says.entrySet()) {
+		Map<String, String> says = Map.of("en_us", "undead", "zh_tw", "不死生物", "zh_cn", "亡灵生物");
+		for (Map.Entry<String, String> locale : says.entrySet()) {
 			com.google.gson.JsonObject lang = langFile(locale.getKey());
-			List<String> words = locale.getValue();
-			check(lang.has(key) && lang.has(key + ".tooltip") && lang.has(key + ".hover"), locale.getKey() + " names the option");
-			check(lang.get(key).getAsString().contains(words.get(0)), locale.getKey() + " name: " + lang.get(key));
-			String tooltip = lang.get(key + ".tooltip").getAsString();
-			check(!tooltip.contains("\n") && tooltip.contains(words.get(0)), locale.getKey() + " tooltip in one line: " + tooltip);
-			String[] lines = lang.get(key + ".hover").getAsString().split("\n");
-			check(lines.length == 3, locale.getKey() + " hover in three lines: " + List.of(lines));
-			check(lines[0].contains(words.get(1)) && lines[0].contains(words.get(2)), locale.getKey() + " hover line 1: " + lines[0]);
-			check(lines[1].contains(words.get(3)), locale.getKey() + " hover line 2: " + lines[1]);
-			check(lines[2].contains(words.get(4)), locale.getKey() + " hover line 3: " + lines[2]);
+			check(lang.has(key), locale.getKey() + " names the option");
+			check(lang.get(key).getAsString().contains(locale.getValue()), locale.getKey() + " name: " + lang.get(key));
 		}
 		String comment = option.getSpec().getComment();
 		check(comment != null && comment.contains(String.join("\n", LifeformBudgetConfig.UNDEAD_COMMENT)),
@@ -658,15 +643,12 @@ public final class ChooseLifeformSmokeTest {
 		// these are not kept complete: the option may be missing there and shows in English, but never empty
 		for (String other : SmallLocales.NAMES) {
 			com.google.gson.JsonObject lang = langFile(other);
-			for (String part : List.of(key, key + ".tooltip")) {
-				check(!lang.has(part) || !lang.get(part).getAsString().isBlank(), other + " leaves " + part + " empty");
-			}
+			check(!lang.has(key) || !lang.get(key).getAsString().isBlank(), other + " leaves " + key + " empty");
 		}
 		// the languages translated in R775 name it in their own words
 		for (String other : List.of("de_de", "es_es", "fr_fr", "ja_jp", "ko_kr", "ru_ru", "uk_ua")) {
 			com.google.gson.JsonObject lang = langFile(other);
-			check(lang.has(key) && !lang.get(key).getAsString().isBlank() && lang.has(key + ".tooltip")
-					&& !lang.get(key + ".tooltip").getAsString().isBlank(), other + " names the option");
+			check(lang.has(key) && !lang.get(key).getAsString().isBlank(), other + " names the option");
 		}
 
 		String screen = compact(source("client/ui/screen_jojomenu/GoldExperienceChooseLifeformScreen.java"));
@@ -699,12 +681,10 @@ public final class ChooseLifeformSmokeTest {
 	}
 
 	// Undead the official way in every lifeform text: zh_tw 不死生物 (no 亡靈 left in the file), zh_cn 亡灵生物; the older keys
-	// (a gene refused, the exception list's reason and its two refusals) as the option and the picker's note.
+	// (a gene refused, the exception list's kind) as the option and the picker's note.
 	private static void verifyUndeadWording() {
 		List<String> keys = List.of("jojo.message.action_condition.ge_gene_undead", "jojo.config.lifeformExceptions.undead",
-				"jojo.config.lifeformExceptions.undead.include", "jojo.config.lifeformExceptions.undead.exclude",
-				"jojo.config.goldExperience.lifeformAllowUndead", "jojo.config.goldExperience.lifeformAllowUndead.tooltip",
-				"jojo_ripples.lifeform_points.undead");
+				"jojo.config.goldExperience.lifeformAllowUndead", "jojo_ripples.lifeform_points.undead");
 		for (Map.Entry<String, String> locale : Map.of("zh_tw", "不死生物", "zh_cn", "亡灵生物").entrySet()) {
 			com.google.gson.JsonObject lang = langFile(locale.getKey());
 			for (String key : keys) {
@@ -718,7 +698,7 @@ public final class ChooseLifeformSmokeTest {
 	}
 
 	// Undead genes the library keeps but hides while the server refuses undead lifeforms (they take no slot): the Genes
-	// tab's count says how many, its tooltip why, and with nothing else to show the tab says so; with none hidden it is blank.
+	// tab's count says how many, and with nothing else to show the tab says so; with none hidden it is blank.
 	private static void verifyHiddenGenes() {
 		Component count = GoldExperienceChooseLifeformScreen.geneCountLine(8, 16, 0);
 		check(key(count).equals("jojo_ripples.lifeform_points.genes.count") && List.of(args(count)).equals(List.of(8, 16)),
@@ -731,7 +711,7 @@ public final class ChooseLifeformSmokeTest {
 		check(key(emptyHidden).equals("jojo_ripples.lifeform_points.genes.empty.hidden")
 				&& List.of(args(emptyHidden)).equals(List.of(3)), "only hidden genes: the tab says they are hidden " + emptyHidden);
 		Map<String, Integer> slots = Map.of("jojo_ripples.lifeform_points.genes.count.hidden", 3,
-				"jojo_ripples.lifeform_points.genes.empty.hidden", 1, "jojo_ripples.lifeform_points.genes.hidden.tooltip", 1);
+				"jojo_ripples.lifeform_points.genes.empty.hidden", 1);
 		for (String locale : List.of("en_us", "zh_cn", "zh_tw")) {
 			com.google.gson.JsonObject lang = langFile(locale);
 			for (Map.Entry<String, Integer> key : slots.entrySet()) {
@@ -739,9 +719,6 @@ public final class ChooseLifeformSmokeTest {
 				check(text.split("%s", -1).length - 1 == key.getValue(), locale + " " + key.getKey() + ": " + text);
 			}
 		}
-		check(langFile("zh_cn").get("jojo_ripples.lifeform_points.genes.hidden.tooltip").getAsString().contains("亡灵生物")
-				&& langFile("zh_tw").get("jojo_ripples.lifeform_points.genes.hidden.tooltip").getAsString().contains("不死生物"),
-				"undead the official way, as the undead option");
 		String screen = compact(source("client/ui/screen_jojomenu/GoldExperienceChooseLifeformScreen.java"));
 		check(between(screen, "privatevoidrenderHeading(", "@NullableprivateStringarmedGene(")
 				.contains("text=geneCountLine(data.genes().size(),data.geneCap(),data.hiddenGenes());"),
@@ -749,9 +726,6 @@ public final class ChooseLifeformSmokeTest {
 		check(between(screen, "privatevoidrenderEmptyMessage(", "privatevoidrenderSearchField(")
 				.contains("Componenttext=genesTab()&&data.genes().isEmpty()?emptyGenesLine(data.hiddenGenes()):null;"),
 				"the empty tab tells of hidden genes, and only of them");
-		check(between(screen, "privatevoidrenderTooltips(", "privatebooleanoverGeneHeading(").contains(
-				"elseif(genesTab()&&data.hiddenGenes()>0&&overGeneHeading(mouseX,mouseY)){lines=List.of(Component.translatable("
-				+ "POINTS+\"genes.hidden.tooltip\",data.hiddenGenes()));}"), "the heading's tooltip says why genes are hidden");
 		check(compact(source("impl/stands/goldexperience/client/LifeformBudgetSync.java"))
 				.contains("returnstate!=null?state.hiddenGeneCountFromSync():0;"), "the hidden count is the server's");
 	}
@@ -866,16 +840,6 @@ public final class ChooseLifeformSmokeTest {
 	}
 
 	// P-GE-04: the Revert skill says a manual revert uses no item; the targeted touch returns warn of the ender pearl
-	private static void verifyReturnWords() {
-		for (String locale : List.of("en_us", "zh_tw", "zh_cn")) {
-			com.google.gson.JsonObject lang = langFile(locale);
-			for (String key : List.of("jojo_ripples.skill.revert_lifeform.desc", "jojo_ripples.order.touch_return_target.desc",
-					"jojo_ripples.order.touch_return_entity.desc")) {
-				check(lang.get(key).getAsString().split("\n").length == 2, locale + " " + key + " lacks its second line");
-			}
-		}
-	}
-
 	private static String compact(String source) {
 		return source.replaceAll("\\s+", "");
 	}

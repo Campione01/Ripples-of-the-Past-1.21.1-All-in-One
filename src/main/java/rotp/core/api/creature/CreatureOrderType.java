@@ -15,8 +15,9 @@ import net.minecraft.resources.ResourceLocation;
 
 /**
  * A kind of order a creature can be given (指令), registered in the {@code jojo_ripples:creature_order} registry (add-ons
- * use a DeferredRegister on {@link JojoRegistries#CREATURE_ORDERS_REG_KEY}). Its name and description are the keys
- * {@code <namespace>.order.<path>} and {@code <namespace>.order.<path>.desc}.
+ * use a DeferredRegister on {@link JojoRegistries#CREATURE_ORDERS_REG_KEY}). Its name is the key
+ * {@code <namespace>.order.<path>}; {@code <namespace>.order.<path>.desc} may add what the name does not say, and an order
+ * without it has no hover box.
  */
 public final class CreatureOrderType {
 	public static final int MAX_MODES = 8;

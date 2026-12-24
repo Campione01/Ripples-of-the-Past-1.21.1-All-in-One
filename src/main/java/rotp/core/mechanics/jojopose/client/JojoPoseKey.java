@@ -19,7 +19,7 @@ import net.neoforged.neoforge.client.settings.KeyConflictContext;
 public final class JojoPoseKey {
 	public static final String NAME = JojoMod.MOD_ID + ".key.jojo_pose";
 	public static final KeyMapping KEY = new VanillaKeybinds.Jokerge(NAME, KeyConflictContext.IN_GAME,
-			InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_UNKNOWN, VanillaKeybinds.MAIN_CATEGORY).withDescTooltip();
+			InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_UNKNOWN, VanillaKeybinds.MAIN_CATEGORY);
 
 	private JojoPoseKey() {}
 

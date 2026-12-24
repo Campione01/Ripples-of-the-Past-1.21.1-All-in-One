@@ -23,13 +23,12 @@ public final class OfficialParitySmokeTest {
 	private static final Path CLIENT = ROOT.resolve("src/main/java/rotp/core/client");
 	private static final List<String> LANGS = List.of("en_pt", "en_us", "es_es", "es_ve", "it_it", "ja_jp", "lzh", "pt_br",
 			"ru_ru", "uk_ua", "zh_cn", "zh_tw", "de_de", "fr_fr", "ko_kr");
-	private static final List<String> NEW_KEYS = List.of("jojo.config.standExpMultiplier", "jojo.config.standExpMultiplier.tooltip",
-			"jojo_ripples.config.client.standExpBar", "jojo_ripples.config.client.standExpBar.tooltip",
+	private static final List<String> NEW_KEYS = List.of("jojo.config.standExpMultiplier", "jojo_ripples.config.client.standExpBar",
 			"jojo_ripples.clock.sunset_in", "jojo_ripples.stand_skins.authors",
 			"item.jojo_ripples.knife.hint", "item.jojo_ripples.gloves.hint",
 			"block.jojo_ripples.wooden_coffin.hint", "block.jojo_ripples.wooden_coffin.hint2",
 			"item.jojo_ripples.walkman.hint",
-			"item.jojo_ripples.cassette_recorded.hint.play", "item.jojo_ripples.cassette_recorded.hint.copy");
+			"item.jojo_ripples.cassette_recorded.hint.copy");
 	private static final Pattern REBINDABLE_KEY_NAME = Pattern.compile(
 			"Shift|Ctrl|Control|LMB|RMB|Right.?click|Left.?click|右键|右鍵|左键|左鍵|ПКМ|ЛКМ|Clic", Pattern.CASE_INSENSITIVE);
 	private static final Pattern PLACEHOLDER = Pattern.compile("%s");

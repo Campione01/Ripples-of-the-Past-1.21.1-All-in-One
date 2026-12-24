@@ -10,6 +10,7 @@ import rotp.core.core.JojoMod;
 import rotp.core.impl.powers.hamon.HamonSkillDefinition;
 import rotp.core.impl.powers.hamon.HamonSkillDefinition.HamonSkillBranch;
 import rotp.core.impl.powers.hamon.ModHamonSkills;
+import rotp.core.util.functions.OptionalText;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
@@ -68,9 +69,9 @@ public final class HamonSkillsText {
 	// skill description, plus the Hamon Beat line for Overdrive
 	public static List<Component> descLines(HamonSkillDefinition skill) {
 		List<Component> lines = new ArrayList<>(2);
-		lines.add(Component.translatable("hamonSkill." + skill.name() + ".desc", VariationKeyName.get(), Component.keybind("key.use")));
+		OptionalText.add(lines, Component.translatable("hamonSkill." + skill.name() + ".desc", VariationKeyName.get(), Component.keybind("key.use")));
 		if (ModHamonSkills.OVERDRIVE_DEF.name().equals(skill.name())) {
-			lines.add(Component.translatable("hamonSkill.overdrive_strong.desc", VariationKeyName.get()));
+			OptionalText.add(lines, Component.translatable("hamonSkill.overdrive_strong.desc", VariationKeyName.get()));
 		}
 		return lines;
 	}

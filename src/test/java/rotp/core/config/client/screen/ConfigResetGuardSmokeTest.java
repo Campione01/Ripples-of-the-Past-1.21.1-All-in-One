@@ -1,11 +1,13 @@
 package rotp.core.config.client.screen;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
 
+import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldNode;
 import org.objectweb.asm.tree.MethodNode;
@@ -18,7 +20,8 @@ import rotp.core.core.ConfigResetHooks;
 /**
  * The Reset button of NeoForge's settings page, on the page of a ROTP mod, asks before it resets (the add-ons' settings
  * screens are NeoForge's ConfigurationScreen). Which pages it covers, that the hooks it hangs on are checked and a missing
- * one is said once in a fixed line, and that the sources and the text are in place. The sources are read from
+ * one is said once in a fixed line, and that the sources and the text are in place. On the same pages a setting without a
+ * tooltip shows no comment of its config file. The sources are read from
  * {@code rotp.config.reset.root} (the project directory by default), so that a mutant copy can be checked.
  */
 public final class ConfigResetGuardSmokeTest {
@@ -34,6 +37,7 @@ public final class ConfigResetGuardSmokeTest {
 		theWarningLineIsFixed();
 		theGuardAsksBeforeItResets();
 		theMixinsAreRegisteredAndGatedByTheHooks();
+		theFilesCommentStaysOffARotpPage();
 		theTextIsInThreeLanguages();
 		System.out.println("ConfigResetGuardSmokeTest passed");
 	}
@@ -108,12 +112,25 @@ public final class ConfigResetGuardSmokeTest {
 
 	private static void theMixinsAreRegisteredAndGatedByTheHooks() throws IOException {
 		String json = read("src/main/resources/jojo_ripples.mixins.json");
-		for (String name : List.of("ConfigSectionScreenAccessor", "ConfigSectionResetConfirmMixin", "ConfigListResetConfirmMixin")) {
+		for (String name : List.of("ConfigSectionScreenAccessor", "ConfigSectionResetConfirmMixin", "ConfigListResetConfirmMixin",
+				"ConfigSectionCommentMixin")) {
 			check(json.contains("\"client.gui." + name + "\""), name + " is registered on the client");
 		}
 		String plugin = read("src/main/java/rotp/core/core/RipplesMixinConfigPlugin.java");
-		check(plugin.contains("return ConfigResetHooks.present();") && plugin.contains("ResetConfirmMixin"),
-				"the plugin applies them only when the hooks are there");
+		check(plugin.contains("return ConfigResetHooks.present();") && plugin.contains("ResetConfirmMixin")
+				&& plugin.contains("ConfigSectionCommentMixin"), "the plugin applies them only when the hooks are there");
+	}
+
+	private static void theFilesCommentStaysOffARotpPage() throws IOException {
+		String mixin = read(GUI + "ConfigSectionCommentMixin.java");
+		check(mixin.contains("ConfigResetGuard.isRotp(") && mixin.contains("method = \"getComment\""), "only a ROTP mod's page goes without the comment");
+		try (InputStream page = ConfigResetGuardSmokeTest.class.getClassLoader().getResourceAsStream(SECTION + ".class")) {
+			check(page != null, SECTION + " is not on the class path");
+			ClassNode node = new ClassNode();
+			new ClassReader(page).accept(node, ClassReader.SKIP_CODE);
+			check(node.methods.stream().anyMatch(method -> method.name.equals("getComment")
+					&& method.desc.equals("(Ljava/lang/String;)Ljava/lang/String;")), "NeoForge's settings page has no getComment(String)");
+		}
 	}
 
 	private static void theTextIsInThreeLanguages() throws IOException {

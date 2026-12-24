@@ -3,13 +3,11 @@ package rotp.core.powersystem.standpower.client_screens;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.function.Supplier;
 
 import rotp.core.client.ui.screen_jojomenu.IJojoMenuScreen;
 import rotp.core.client.ui.screen_jojomenu.Tab;
 import rotp.core.client.ui.screen_jojomenu.TabCategory;
 import rotp.core.client.ui.utils.BlitFloat;
-import rotp.core.client.ui.utils.HoverTip;
 import rotp.core.client.ui.utils.PaperConfirmScreen;
 import rotp.core.client.ui.utils.ResetConfirmation;
 import rotp.core.config.client.ClientModSettings;
@@ -21,7 +19,6 @@ import rotp.core.core.JojoMod;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractSliderButton;
-import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -34,9 +31,7 @@ public class StandDisplaySettingsScreen extends Screen implements IJojoMenuScree
 
 	private final TabCategory category;
 	private final Tab tab;
-	private final HoverTip hoverTip = HoverTip.onPaper();
 	private final List<Caption> captions = new ArrayList<>();
-	private final List<Hover> hovers = new ArrayList<>();
 	private PaperKit.Action standInViewButton;
 	private PaperKit.Action fadeInViewButton;
 	private PaperKit.Action compactHotbarButton;
@@ -54,8 +49,6 @@ public class StandDisplaySettingsScreen extends Screen implements IJojoMenuScree
 
 	private record Caption(Component text, int y) {}
 
-	private record Hover(AbstractWidget widget, Supplier<List<Component>> lines) {}
-
 	public StandDisplaySettingsScreen(TabCategory category, Tab tab) {
 		super(Component.translatable("jojo_ripples.menu.stand.display_settings"));
 		this.category = category;
@@ -65,7 +58,6 @@ public class StandDisplaySettingsScreen extends Screen implements IJojoMenuScree
 	@Override
 	protected void init() {
 		captions.clear();
-		hovers.clear();
 		pageText = null;
 		if (auraPage) {
 			initAuraPage();
@@ -107,25 +99,13 @@ public class StandDisplaySettingsScreen extends Screen implements IJojoMenuScree
 					!settings.broadcasted.standAttackTargetLock, true);
 			updateControls();
 		}));
-		hovers.add(new Hover(attackTargetLockButton,
-				() -> lines(HoverTip.smallTextAndHover("jojo_ripples.stand_display.attack_target_lock"))));
 		y += ROW_STEP;
 		aimAssistButton = addRenderableWidget(new PaperKit.Action(x, y, controlWidth, height, aimAssistMessage(), () -> {
 			ClientModSettings.edit(settings -> settings.broadcasted.standAimAssist =
 					!settings.broadcasted.standAimAssist, true);
 			updateControls();
 		}));
-		hovers.add(new Hover(aimAssistButton,
-				() -> lines(HoverTip.smallTextAndHover("jojo_ripples.stand_display.aim_assist"))));
 		updateControls();
-	}
-
-	private static List<Component> lines(Component text) {
-		List<Component> lines = new ArrayList<>();
-		for (String line : text.getString().split("\n")) {
-			lines.add(Component.literal(line));
-		}
-		return lines;
 	}
 
 	private void initAuraPage() {
@@ -295,17 +275,12 @@ public class StandDisplaySettingsScreen extends Screen implements IJojoMenuScree
 		if (pageText != null) {
 			PaperKit.text(guiGraphics, font, pageText, pageTextX, pageTextY, PaperKit.INK);
 		}
-		for (Hover hover : hovers) {
-			hoverTip.offer(hover.widget(), mouseX, mouseY, hover.lines());
-		}
 		renderTabs(guiGraphics, this);
 		renderTabTooltip(guiGraphics, this, mouseX, mouseY);
-		hoverTip.render(guiGraphics, font, mouseX, mouseY);
 	}
 
 	@Override
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
-		hoverTip.cancel();
 		if (clickTab(mouseX, mouseY, button, this)) {
 			return true;
 		}

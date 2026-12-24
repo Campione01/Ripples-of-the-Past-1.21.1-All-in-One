@@ -1,8 +1,6 @@
 package rotp.core.powersystem.standpower.client_screens;
 
-import java.util.ArrayList;
 import java.util.EnumMap;
-import java.util.List;
 import java.util.Map;
 
 import javax.annotation.Nullable;
@@ -15,7 +13,6 @@ import rotp.core.client.ui.screen_jojomenu.IJojoMenuScreen;
 import rotp.core.client.ui.screen_jojomenu.Tab;
 import rotp.core.client.ui.screen_jojomenu.TabCategory;
 import rotp.core.client.ui.utils.BlitFloat;
-import rotp.core.client.ui.utils.HoverTip;
 import rotp.core.config.client.ClientModSettings;
 import rotp.core.config.client.StandToggle;
 import rotp.core.config.client.screen.PaperKit;
@@ -45,12 +42,8 @@ public class StandTogglesScreen extends Screen implements IJojoMenuScreen {
 	private final TabCategory category;
 	private final Tab tab;
 	private final Map<StandToggle, PaperKit.Action> buttons = new EnumMap<>(StandToggle.class);
-	private final List<Runnable> hoverOffers = new ArrayList<>();
-	private final HoverTip hoverTip = HoverTip.onPaper();
 	private boolean classic;
 	private KeybindsEditingUI keybinds;
-	private int mouseX;
-	private int mouseY;
 
 	public StandTogglesScreen(TabCategory category, Tab tab) {
 		super(Component.translatable("jojo_ripples.menu.stand.toggles"));
@@ -61,7 +54,6 @@ public class StandTogglesScreen extends Screen implements IJojoMenuScreen {
 	@Override
 	protected void init() {
 		buttons.clear();
-		hoverOffers.clear();
 		classic = ClassicLook.on();
 		if (classic) {
 			initClassic();
@@ -76,12 +68,9 @@ public class StandTogglesScreen extends Screen implements IJojoMenuScreen {
 				buttons.get(toggle).setMessage(message(toggle));
 			}));
 			buttons.put(toggle, button);
-			hoverOffers.add(() -> hoverTip.offer(button, mouseX, mouseY, () -> lines(HoverTip.smallTextAndHover(toggle.langKey()))));
 
 			int lineY = y + PaperKit.CONTROL_HEIGHT + 4;
-			PinBox pin = addRenderableWidget(new PinBox(x, lineY, width - KEY_BUTTON_WIDTH - 4, toggle));
-			hoverOffers.add(() -> hoverTip.offer(pin, mouseX, mouseY,
-					() -> List.of(Component.translatable("jojo_ripples.stand_toggles.pin_hint"))));
+			addRenderableWidget(new PinBox(x, lineY, width - KEY_BUTTON_WIDTH - 4, toggle));
 			addRenderableWidget(new PaperKit.Action(x + width - KEY_BUTTON_WIDTH, lineY, KEY_BUTTON_WIDTH,
 					PaperKit.CONTROL_HEIGHT, keyMessage(toggle), () -> minecraft.setScreen(new KeyBindsScreen(this, minecraft.options))));
 		}
@@ -114,14 +103,6 @@ public class StandTogglesScreen extends Screen implements IJojoMenuScreen {
 	@Override
 	public boolean keyReleased(int keyCode, int scanCode, int modifiers) {
 		return classic && keybinds.keyReleased(keyCode, scanCode, modifiers) || super.keyReleased(keyCode, scanCode, modifiers);
-	}
-
-	private static List<Component> lines(Component text) {
-		List<Component> lines = new ArrayList<>();
-		for (String line : text.getString().split("\n")) {
-			lines.add(Component.literal(line));
-		}
-		return lines;
 	}
 
 	private int iconX() {
@@ -164,8 +145,6 @@ public class StandTogglesScreen extends Screen implements IJojoMenuScreen {
 
 	@Override
 	public void render(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
-		this.mouseX = mouseX;
-		this.mouseY = mouseY;
 		super.render(guiGraphics, mouseX, mouseY, partialTick);
 		if (classic) {
 			renderTabs(guiGraphics, this);
@@ -180,15 +159,12 @@ public class StandTogglesScreen extends Screen implements IJojoMenuScreen {
 					toggle.iconU(), toggle.iconV(isOn(toggle)), size, size, StandToggle.values().length * size, 2 * size,
 					BlitFloat.NO_TINT);
 		}
-		hoverOffers.forEach(Runnable::run);
 		renderTabs(guiGraphics, this);
 		renderTabTooltip(guiGraphics, this, mouseX, mouseY);
-		hoverTip.render(guiGraphics, font, mouseX, mouseY);
 	}
 
 	@Override
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
-		hoverTip.cancel();
 		if (classic && keybinds.mouseClicked(button)) {
 			return true;
 		}
