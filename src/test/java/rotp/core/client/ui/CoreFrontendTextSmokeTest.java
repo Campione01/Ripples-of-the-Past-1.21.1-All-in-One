@@ -68,7 +68,7 @@ public final class CoreFrontendTextSmokeTest {
 		require("Your Stand won't let go of what it's holding".equals(text(en, "jojo.message.action_condition.stand_hand_locked")),
 				"the locked hand message says what is held");
 		require(text(tw, "hamonSkill.liquid_walking.desc").contains("%s 可停用"), "a key name keeps its spaces in Chinese");
-		// player feedback, R775 PFB-2: the published Part 7 titles, not the near-homophone 彪马
+		// player feedback, R775 PFB-2: the published Part 7 titles, not the near-homophone, a sports brand's Chinese name
 		require("飙马野郎".equals(text(cn, "jojo_ripples.story_part.p7")) && "飆馬野郎".equals(text(tw, "jojo_ripples.story_part.p7")),
 				"Part 7 reads 飙马野郎 (zh_cn) and 飆馬野郎 (zh_tw)");
 		vampireBackbone();
@@ -151,7 +151,7 @@ public final class CoreFrontendTextSmokeTest {
 		}
 	}
 
-	// the owner writes 昇天 for a soul's ascension
+	// a soul's ascension has one spelling in Traditional Chinese, the one checked here
 	private static void ascensionSpelling(List<String> missed) {
 		JsonObject tw = lang("zh_tw");
 		for (String key : List.of("jojo.config.soulAscension", "jojo.config.soulAscension.tooltip",

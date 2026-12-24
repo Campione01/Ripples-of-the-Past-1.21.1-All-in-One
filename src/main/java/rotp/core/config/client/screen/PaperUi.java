@@ -276,7 +276,7 @@ final class PaperUi {
 		return String.join(", ", items);
 	}
 
-	/** A number with its unit's word as the language writes it ("1.5 s", "1.5 秒"); a number of no unit as it is. */
+	/** A number with its unit's word as the language writes it ("1.5 s"); a number of no unit as it is. */
 	static String withUnit(ConfigEntry entry, String number) {
 		ConfigUnits.Unit unit = ConfigUnits.of(entry);
 		String key = ConfigUnits.textKey(unit);

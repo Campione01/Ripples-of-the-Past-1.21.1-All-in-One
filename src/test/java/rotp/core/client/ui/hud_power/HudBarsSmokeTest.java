@@ -45,7 +45,7 @@ public final class HudBarsSmokeTest {
 	private static final String SPRITES = "src/main/resources/assets/jojo_ripples/textures/gui/sprites/";
 	private static int checks;
 
-	/** The Stand exp and soul bars' length since the owner's "都縮短" (12-03): the mini bar's. */
+	/** The Stand exp and soul bars' length since both were shortened (12-03): the mini bar's. */
 	private static final int SHORT = 152;
 	private static final int[] MINI_NOTCHES = {15, 30, 45, 60, 75, 76, 91, 106, 121, 136};
 	/** The spec's oxidised bronze (12-20): only at the structural nodes, never brighter than L 0.48 at rest. */

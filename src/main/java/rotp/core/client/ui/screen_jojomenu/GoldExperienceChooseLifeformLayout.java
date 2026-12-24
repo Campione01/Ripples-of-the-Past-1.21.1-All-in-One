@@ -81,7 +81,7 @@ public record GoldExperienceChooseLifeformLayout(Box window, Box inside, int bar
         return index == count - 1 ? birthWidth - index * each : each - 2;
     }
 
-    /** Whether a birth slot starts its label with "Birth:" (創生後：): only a slot alone on the row. */
+    /** Whether a birth slot starts its label with "Birth:": only a slot alone on the row. */
     public static boolean slotSaysBirth(int slots) {
         return slots < 2;
     }
