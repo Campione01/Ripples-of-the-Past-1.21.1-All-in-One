@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import rotp.core.api.history.AreaHistory;
 import rotp.core.api.history.AreaRules;
@@ -16,13 +17,16 @@ import rotp.core.api.history.ItemWatch;
 import rotp.core.api.history.RewindRequest;
 import rotp.core.api.history.WholeWorldSession;
 import rotp.core.api.history.WorldHistory;
+import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.stand.ZeroingStartEvent;
 import rotp.core.api.time.event.RewindAppliedEvent;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModItems;
 import rotp.core.init.power.ModStands;
 import rotp.core.mechanics.standdisc.StandDiscItem;
+import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandInstance;
+import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.ServerDuplicateCounter.StandHolders;
 
 import net.minecraft.core.BlockPos;
@@ -34,6 +38,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ClickType;
@@ -41,6 +47,7 @@ import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.item.component.ItemContainerContents;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
@@ -271,18 +278,12 @@ public final class WorldHistoryItemGameTests {
 	public static void whatTheRewindOfAPlaceHandedBackIsNotPaid(GameTestHelper helper) {
 		WorldHistoryScene scene = AreaHistoryGameTests.scene(helper);
 		AreaShape shape = AreaMomentGameTests.shapeOf(scene);
-		List<String> discs = StandHolders.get(scene.server).discRecords();
-		scene.afterTest(() -> {
-			StandHolders ledger = StandHolders.get(scene.server);
-			ledger.discRecords().stream().filter(record -> !discs.contains(record)).forEach(ledger::removeDiscRecord);
-		});
+		newDiscsOnRecord(scene);
 		AreaHistoryGameTests.whenLoaded(scene, shape, () -> {
 			scene.floor(2);
 			BlockPos chest = barrel(scene, 2, 1);
 			ServerPlayer player = survivor(scene, 0.5, 0.5);
-			ItemStack disc = StandDiscItem.withStand(new StandInstance(ModStands.STAR_PLATINUM.get()));
-			StandDiscItem.markPutOut(player, disc);
-			give(player, disc, new ItemStack(Items.GOLD_INGOT, 5));
+			give(player, disc(player, ModStands.STAR_PLATINUM.get()), new ItemStack(Items.GOLD_INGOT, 5));
 			Map<Item, Integer> theirs = Map.of(ModItems.STAND_DISC.get(), 1, Items.GOLD_INGOT, 5);
 
 			AreaMomentGameTests.whenRemembered(scene, player, () -> {
@@ -305,6 +306,91 @@ public final class WorldHistoryItemGameTests {
 					});
 				}));
 			});
+		});
+	}
+
+	// A disc in a chest, one in a frame, one on the ground and a Stand in its user: since the mark one player has got
+	// them all, has used the second one, and is left as they are. The mark itself still has them where they were.
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "stands_kept")
+	public static void whoIsLeftKeepsTheStandsTheyHaveByNow(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.floor(2);
+		Supplier<List<String>> onRecord = newDiscsOnRecord(scene);
+		BlockPos chest = barrel(scene, 0, 0);
+		ServerPlayer taker = survivor(scene, 1.5, 2.5);
+		ServerPlayer user = survivor(scene, 3.5, 2.5);
+		Map<String, UUID> players = Map.of("who is left", taker.getUUID(), "who goes back", user.getUUID());
+		give(user, new ItemStack(Items.GOLD_INGOT, 5));
+		PowerClass.STAND.attachGet(user).setStand(ModStands.HIEROPHANT_GREEN.get());
+		stored(scene, chest).setItem(0, disc(taker, ModStands.STAR_PLATINUM.get()));
+		stored(scene, chest).setItem(1, new ItemStack(Items.GOLD_INGOT, 5));
+		ItemFrame frame = new ItemFrame(scene.level, scene.at(2, 2, 4), Direction.UP);
+		ItemStack framed = disc(taker, ModStands.THE_WORLD.get());
+		frame.setItem(framed.copy());
+		scene.level.addFreshEntity(frame);
+		Vec3 ground = scene.at(4, 2, 0).getBottomCenter();
+		ItemEntity lying = new ItemEntity(scene.level, ground.x, ground.y, ground.z,
+				disc(taker, ModStands.SILVER_CHARIOT.get()), 0.0, 0.0, 0.0);
+		lying.setNeverPickUp();
+		scene.level.addFreshEntity(lying);
+		Supplier<List<String>> everyStand = () -> {
+			List<String> found = new ArrayList<>(onRecord.get());
+			discsIn(stored(scene, chest)).forEach(disc -> found.add("in the chest " + disc));
+			ItemStack inFrame = ((ItemFrame) scene.level.getEntity(frame.getUUID())).getItem();
+			found.add("in the frame " + (inFrame.isEmpty() ? inFrame : nameOf(inFrame)));
+			scene.level.getEntitiesOfClass(ItemEntity.class, AABB.ofSize(taker.position(), 16.0, 16.0, 16.0))
+					.forEach(item -> found.add("on the ground " + nameOf(item.getItem())));
+			players.forEach((who, uuid) -> {
+				ServerPlayer player = scene.online(uuid);
+				discsIn(player.getInventory()).forEach(disc -> found.add(who + " has " + disc));
+				PowerClass.STAND.attachGet(player).getStandInstance()
+						.ifPresent(stand -> found.add(who + " uses " + stand.getStandId()));
+			});
+			return found.stream().sorted().toList();
+		};
+		List<String> atMark = everyStand.get();
+		WholeWorldSession session = scene.open("items_stands_kept");
+		RewindRequest request = RewindRequest.EVERYTHING.leaving(taker.getUUID());
+		List<String> taken = new ArrayList<>();
+		Consumer<List<String>> assertStands = right -> {
+			scene.rewound();
+			helper.assertTrue(everyStand.get().equals(right), "there is " + everyStand.get() + ", not " + right);
+			for (Container goldThen : List.of(stored(scene, chest), scene.online(user.getUUID()).getInventory())) {
+				assertHolds(helper, "what else went back", goldThen, Map.of(Items.GOLD_INGOT, 5));
+			}
+		};
+
+		helper.runAfterDelay(1, () -> {
+			carry(scene, taker, chest, ModItems.STAND_DISC.get());
+			lying.setNoPickUpDelay();
+			lying.playerTouch(taker);
+		});
+		helper.runAfterDelay(2, () -> {
+			((ItemFrame) scene.level.getEntity(frame.getUUID())).setItem(ItemStack.EMPTY);
+			taker.getInventory().selected = 4;
+			taker.getInventory().setItem(4, framed.copy());
+			taker.gameMode.useItem(taker, scene.level, taker.getMainHandItem(), InteractionHand.MAIN_HAND);
+			taker.getInventory().add(disc(user, StandPowerTransitions.extract(PowerClass.STAND.get(user),
+					ModStands.HIEROPHANT_GREEN.getId()).previous().orElseThrow()));
+			stored(scene, chest).clearContent();
+			user.getInventory().clearContent();
+			taken.addAll(everyStand.get());
+			long theirs = taken.stream().filter(stand -> stand.startsWith("who is left")).count();
+			helper.assertTrue(taken.size() == 8 && theirs == 4,
+					"Fixture: three discs and a Stand are with one player, and nothing anywhere else: " + taken);
+			scene.rewind(session, request);
+		});
+		helper.runAfterDelay(3, () -> {
+			assertStands.accept(taken);
+			scene.rewind(session, request);
+		});
+		helper.runAfterDelay(4, () -> {
+			assertStands.accept(taken);
+			scene.rewind(session, RewindRequest.EVERYTHING);
+		});
+		helper.runAfterDelay(5, () -> {
+			assertStands.accept(atMark);
+			helper.succeed();
 		});
 	}
 
@@ -392,6 +478,41 @@ public final class WorldHistoryItemGameTests {
 		BlockPos pos = scene.at(x, 2, z);
 		scene.level.setBlockAndUpdate(pos, Blocks.BARREL.defaultBlockState());
 		return pos;
+	}
+
+	private static ItemStack disc(LivingEntity takenFrom, StandType stand) {
+		return disc(takenFrom, new StandInstance(stand));
+	}
+
+	private static ItemStack disc(LivingEntity takenFrom, StandInstance stand) {
+		ItemStack disc = StandDiscItem.withStand(stand);
+		StandDiscItem.markPutOut(takenFrom, disc);
+		return disc;
+	}
+
+	private static List<String> discsIn(Container container) {
+		List<String> discs = new ArrayList<>();
+		for (int slot = 0; slot < container.getContainerSize(); slot++) {
+			if (container.getItem(slot).is(ModItems.STAND_DISC.get())) {
+				discs.add(nameOf(container.getItem(slot)));
+			}
+		}
+		return discs;
+	}
+
+	/** As the record of all discs writes it. */
+	private static String nameOf(ItemStack disc) {
+		return StandDiscItem.getStandInstance(disc).getStandId() + "#"
+				+ StandDiscItem.discId(disc.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag());
+	}
+
+	/** What the record of all discs says now that it did not say before; taken out of it after the test. */
+	private static Supplier<List<String>> newDiscsOnRecord(WorldHistoryScene scene) {
+		List<String> before = StandHolders.get(scene.server).discRecords();
+		Supplier<List<String>> since = () -> StandHolders.get(scene.server).discRecords().stream()
+				.filter(record -> !before.contains(record)).toList();
+		scene.afterTest(() -> since.get().forEach(StandHolders.get(scene.server)::removeDiscRecord));
+		return since;
 	}
 
 	private static Container stored(WorldHistoryScene scene, BlockPos pos) {

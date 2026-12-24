@@ -163,17 +163,13 @@ public final class EntityWork {
 		return live;
 	}
 
-	public static Plan stage(WholeWorldSessionImpl session, RewindRequest request, Map<UUID, Entity> live,
-			Map<ResourceKey<Level>, HeldByTimeStop> held, HolderLookup.Provider registries) {
-		return stage(session, request, live, held, registries, uuid -> true);
-	}
-
 	/**
+	 * @param kept           what those who stay have by now of what there is only one of
 	 * @param admitTombstone whether the pending store has room to stop the stored copy of an entity the rewind would
 	 *        recreate or take away; one it refuses is left as it is
 	 */
-	public static Plan stage(WholeWorldSessionImpl session, RewindRequest request, Map<UUID, Entity> live,
-			Map<ResourceKey<Level>, HeldByTimeStop> held, HolderLookup.Provider registries,
+	static Plan stage(WholeWorldSessionImpl session, RewindRequest request, Map<UUID, Entity> live,
+			Map<ResourceKey<Level>, HeldByTimeStop> held, KeptStands kept, HolderLookup.Provider registries,
 			Predicate<UUID> admitTombstone) {
 		EntityLedger ledger = session.ledger;
 		boolean ranged = session.ranged();
@@ -181,14 +177,16 @@ public final class EntityWork {
 		List<Rider> riders = new ArrayList<>();
 		for (Map.Entry<UUID, EntityImage> entry : ledger.marked.entrySet()) {
 			UUID uuid = entry.getKey();
-			EntityImage image = entry.getValue();
+			EntityImage marked = entry.getValue();
 			Entity now = live.get(uuid);
-			if (request.untouched().contains(uuid) || StandProofHistory.isItself(now)
-					|| StandProofHistory.wasItself(image.data().decode(), registries)) {
+			if (request.untouched().contains(uuid) || now != null && isHeld(held, now)
+					|| StandProofHistory.isItself(now)
+					|| StandProofHistory.wasItself(marked.data().decode(), registries)) {
 				plan.leaveAlone(uuid);
 				continue;
 			}
-			if (ranged && !session.reaches(image.dimension(), image.chunk()) && !reachesNow(session, uuid, now, false)) {
+			if (ranged && !session.reaches(marked.dimension(), marked.chunk())
+					&& !reachesNow(session, uuid, now, false)) {
 				// neither where it stood at the mark nor where it is now has been near a player
 				plan.leaveAlone(uuid);
 				continue;
@@ -196,6 +194,11 @@ public final class EntityWork {
 			if (now == null && ledger.storedAsMarked.contains(uuid)) {
 				// stored with an unloaded chunk as it was at the mark
 				plan.unchanged++;
+				continue;
+			}
+			EntityImage image = kept.without(marked, now);
+			if (image == null) {
+				plan.leaveAlone(uuid);
 				continue;
 			}
 			EntityLedger.Living living = ledger.living.get(uuid);
@@ -225,7 +228,7 @@ public final class EntityWork {
 				}
 				continue;
 			}
-			CompoundTag saved = isHeld(held, now) ? null : EntityImages.save(now);
+			CompoundTag saved = EntityImages.save(now);
 			if (saved == null) {
 				plan.leaveAlone(uuid);
 				continue;
@@ -345,7 +348,7 @@ public final class EntityWork {
 		return false;
 	}
 
-	private static boolean isHeld(Map<ResourceKey<Level>, HeldByTimeStop> held, Entity entity) {
+	static boolean isHeld(Map<ResourceKey<Level>, HeldByTimeStop> held, Entity entity) {
 		HeldByTimeStop ofLevel = held.get(entity.level().dimension());
 		return ofLevel != null && (ofLevel.holds(entity) || ofLevel.keptUpBy(entity));
 	}

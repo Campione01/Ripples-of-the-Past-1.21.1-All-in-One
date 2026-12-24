@@ -41,17 +41,15 @@ final class GiveBack {
 	private final WholeWorldSessionImpl session;
 	private final RewindRequest request;
 	private final Set<UUID> playersLeft;
-	private final EntityWork.Plan entities;
 	private final Set<GlobalPos> placesLeft = new HashSet<>();
 
 	/** @param playersLeft those online who stay as they are, but not those who are as at the mark: they gave nothing */
 	GiveBack(HistoryRuntime runtime, WholeWorldSessionImpl session, RewindRequest request, Rewinder rewinder,
-			Set<UUID> playersLeft, EntityWork.Plan entities) {
+			Set<UUID> playersLeft) {
 		this.runtime = runtime;
 		this.session = session;
 		this.request = request;
 		this.playersLeft = playersLeft;
-		this.entities = entities;
 		// asked before the apply: what a rule goes by may go back with the world
 		for (GlobalPos place : runtime.items.moves.placesSince(session.movesAtMark())) {
 			if (stays(place, rewinder)) {
@@ -68,7 +66,12 @@ final class GiveBack {
 						&& TimeImmunities.exemptFromRewind(level, place.pos(), image.gameTime, rewinder);
 	}
 
-	private boolean stays(Side side) {
+	/** The places that stay and where something went or came from since the mark. */
+	Set<GlobalPos> placesLeft() {
+		return placesLeft;
+	}
+
+	private boolean stays(Side side, EntityWork.Plan entities) {
 		return switch (side.kind()) {
 			case PLACE -> placesLeft.contains(side.at());
 			case ELSEWHERE -> !HistorySettings.rewindSavedData();
@@ -79,15 +82,18 @@ final class GiveBack {
 	}
 
 	/** Once the rewind stands. */
-	void pay() {
-		for (Parted parted : runtime.items.moves.takeBack(session.movesAtMark(), session.markGameTime(), this::stays,
-				runtime.server.registryAccess())) {
-			ForeignCode.run(() -> give(parted), failure -> LOGGER.error(
+	void pay(EntityWork.Plan entities, KeptStands kept) {
+		for (Parted parted : runtime.items.moves.takeBack(session.movesAtMark(), session.markGameTime(),
+				side -> stays(side, entities), runtime.server.registryAccess())) {
+			ForeignCode.run(() -> give(parted, kept.without(parted.stack())), failure -> LOGGER.error(
 					"World history: after a rewind, {} could not be given back", parted, failure));
 		}
 	}
 
-	private void give(Parted parted) {
+	private void give(Parted parted, ItemStack stack) {
+		if (stack.isEmpty()) {
+			return;
+		}
 		ServerPlayer player = parted.owner().who() instanceof UUID uuid
 				? runtime.server.getPlayerList().getPlayer(uuid) : null;
 		List<ItemEntity> laid;
@@ -96,11 +102,11 @@ final class GiveBack {
 			if (level == null) {
 				throw new IllegalStateException("The level is gone");
 			}
-			laid = Leftovers.lay(level, parted.at().pos(), List.of(parted.stack()));
+			laid = Leftovers.lay(level, parted.at().pos(), List.of(stack));
 		}
 		else {
 			laid = Leftovers.lay(player.serverLevel(), player.position(),
-					player.isDeadOrDying() ? List.of(parted.stack()) : putIntoTheBag(player, parted.stack()));
+					player.isDeadOrDying() ? List.of(stack) : putIntoTheBag(player, stack));
 		}
 		laid.forEach(item -> runtime.items.laid(parted.owner(), item));
 	}

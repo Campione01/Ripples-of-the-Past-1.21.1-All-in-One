@@ -114,6 +114,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 	private final List<Map.Entry<UUID, EntityImage>> offline = new ArrayList<>();
 	private int playersLeft;
 	@Nullable private GiveBack giveBack;
+	@Nullable private KeptStands kept;
 	private WorldDataWork.Plan worldData = new WorldDataWork.Plan();
 	private int stagedBlocks;
 	private long stageNanos;
@@ -270,21 +271,37 @@ public final class WholeWorldRewind implements RewindTransaction {
 			}
 			held.put(level.dimension(), HeldByTimeStop.of(level, image.gameTime, WHOLE_LEVEL,
 					stopper -> TimeImmunities.exemptFromRewind(stopper, image.gameTime, rewinder)));
-			planChunks(level, image);
 		}
-		entities = EntityWork.stage(session, request, live, held, server.registryAccess(),
-				PendingStore.tombstoneAdmission(PendingStore.existingGlobal(server)));
-		entities.goesOn = true;
 		Set<UUID> staying = new HashSet<>();
 		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-			UUID uuid = player.getUUID();
-			EntityImage marked = session.players.get(uuid);
 			HeldByTimeStop ofLevel = held.get(player.level().dimension());
-			if (marked == null || request.untouched().contains(uuid) || (ofLevel != null && ofLevel.holds(player))) {
+			if (!session.players.containsKey(player.getUUID()) || request.untouched().contains(player.getUUID())
+					|| (ofLevel != null && ofLevel.holds(player))) {
+				staying.add(player.getUUID());
+			}
+		}
+		giveBack = new GiveBack(runtime, session, request, rewinder, staying);
+		kept = new KeptStands(session, server);
+		staying.forEach(uuid -> kept.stays(requirePlayer(uuid)));
+		giveBack.placesLeft().forEach(kept::stays);
+		live.values().stream().filter(entity -> request.untouched().contains(entity.getUUID())
+				|| EntityWork.isHeld(held, entity)).forEach(kept::stays);
+		for (ServerLevel level : server.getAllLevels()) {
+			LevelImage image = session.levels.get(level.dimension());
+			if (image != null) {
+				planChunks(level, image);
+			}
+		}
+		entities = EntityWork.stage(session, request, live, held, kept, server.registryAccess(),
+				PendingStore.tombstoneAdmission(PendingStore.existingGlobal(server)));
+		entities.goesOn = true;
+		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+			UUID uuid = player.getUUID();
+			if (staying.contains(uuid)) {
 				playersLeft++;
-				staying.add(uuid);
 				continue;
 			}
+			EntityImage marked = kept.without(session.players.get(uuid), player);
 			// a Stand that is out is no saved data: a player is as at the mark only if his Stand is out or away as then.
 			// Another mod's menu may hold what no data says
 			CompoundTag comparable = AttachmentHistory.playerSnapshot(EntityImages.savePlayer(player));
@@ -297,11 +314,10 @@ public final class WholeWorldRewind implements RewindTransaction {
 		}
 		for (Map.Entry<UUID, EntityImage> entry : session.players.entrySet()) {
 			if (server.getPlayerList().getPlayer(entry.getKey()) == null && !request.untouched().contains(entry.getKey())) {
-				offline.add(Map.entry(entry.getKey(), entry.getValue()));
+				offline.add(Map.entry(entry.getKey(), kept.without(entry.getValue(), null)));
 			}
 		}
 		worldData = WorldDataWork.stage(session, server);
-		giveBack = new GiveBack(runtime, session, request, rewinder, staying, entities);
 	}
 
 	// A chunk the session's range does not reach is not planned: it keeps what it holds, and its page and its sample
@@ -347,6 +363,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 			page = contents.page();
 			marked = contents.image();
 		}
+		marked = kept.without(marked);
 		if (chunk == null) {
 			later.add(new PatchWork(level, pos, page, marked));
 		}
@@ -539,6 +556,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 			}
 			keepSeats(reloading);
 			WorldDataWork.apply(worldData);
+			kept.correctTheRecord();
 			preparePending(global);
 			applied = true;
 		}
@@ -803,7 +821,8 @@ public final class WholeWorldRewind implements RewindTransaction {
 				session.settlePage(work.level().dimension(), work.pos(), work.page());
 			}
 			LevelImage image = session.levels.get(work.level().dimension());
-			if (image != null && (!request.respectsTimeImmunities() || work.image() == image.chunks.get(work.pos()))) {
+			// where something was left out, the chunk still differs from the mark
+			if (image != null && work.image() == image.chunks.get(work.pos())) {
 				image.unloadedChanged.remove(work.pos());
 			}
 		}
@@ -892,7 +911,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 				safely("holding a restored player in stopped time", () -> TimeStopState.repinOrReleaseOnServer(player));
 			}
 		}
-		safely("giving back what those who stay had parted with", giveBack::pay);
+		safely("giving back what those who stay had parted with", () -> giveBack.pay(entities, kept));
 		RewindSummary summary = summary();
 		safely("telling the listeners", () -> NeoForge.EVENT_BUS.post(new WorldRewindEvent.Post(server, session, request,
 				summary)));

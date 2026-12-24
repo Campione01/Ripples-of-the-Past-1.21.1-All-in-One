@@ -26,7 +26,7 @@ import net.minecraft.world.item.ItemStack;
  * somebody it was taken from. A stack is known by its own form and not by where it lies, so one in a box in a box, or in
  * a container only its own mod knows, is found as well.
  */
-final class SingleStacks {
+public final class SingleStacks {
 	private static final String ID_TAG = "id";
 	private static final String COMPONENTS_TAG = "components";
 	private static final String CUSTOM_DATA_TAG =
@@ -57,7 +57,7 @@ final class SingleStacks {
 	 * @param which asked with a disc's id in the record of all discs, and with the Stand on it
 	 * @return whether one was taken out
 	 */
-	static boolean takeOutDiscs(CompoundTag saved, HolderLookup.Provider registries,
+	public static boolean takeOutDiscs(CompoundTag saved, HolderLookup.Provider registries,
 			BiPredicate<UUID, ResourceLocation> which) {
 		return takeOut(saved, stack -> {
 			UUID disc = StandDiscItem.discId(customData(stack));
@@ -68,7 +68,7 @@ final class SingleStacks {
 	}
 
 	/** The Stand on each such disc in the data, by the disc's id. */
-	static Map<UUID, ResourceLocation> discs(CompoundTag saved, HolderLookup.Provider registries) {
+	public static Map<UUID, ResourceLocation> discs(CompoundTag saved, HolderLookup.Provider registries) {
 		Map<UUID, ResourceLocation> discs = new HashMap<>();
 		takeOutDiscs(saved, registries, (disc, stand) -> {
 			discs.put(disc, stand);

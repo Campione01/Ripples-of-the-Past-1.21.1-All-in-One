@@ -417,7 +417,8 @@ public final class StandUniqueness {
 		return own || extra;
 	}
 
-	private static Set<ResourceLocation> savedStands(CompoundTag saved) {
+	/** The Stands in the saved data of a creature or a player, by id, those in extra slots too. */
+	public static Set<ResourceLocation> savedStands(CompoundTag saved) {
 		Set<ResourceLocation> stands = new LinkedHashSet<>();
 		List<CompoundTag> powers = new ArrayList<>(
 				StandSlotHolder.savedPowers(savedAttachment(saved, ModDataAttachmentTypes.STAND_SLOTS.get())));
