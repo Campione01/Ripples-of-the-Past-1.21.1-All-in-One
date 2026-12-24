@@ -443,14 +443,13 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 				return true;
 			}
 
-			// a part shown by its number has its whole name in the page's own tooltip, and the right button goes back
+			// a part shown by its number has its whole name in the page's own tooltip
 			@Override
 			public void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
 				super.renderWidget(graphics, mouseX, mouseY, partialTick);
 				if (isHovered()) {
 					List<Component> lines = new ArrayList<>();
 					OptionalText.add(lines, partFullName);
-					OptionalText.add(lines, Component.translatable(TEXT + "cycle_back"));
 					if (!lines.isEmpty()) {
 						showTooltip(lines);
 					}

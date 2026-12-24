@@ -59,7 +59,6 @@ public final class HudLayoutEditScreen extends Screen {
 	private static final int OVERLAP_FRAME = 0xFFE04040;
 	private static final int GUIDE = 0x80FFFFFF;
 	private static final int LABEL = 0xFFFFFFFF;
-	private static final int HINT = 0xE0E0E0E0;
 	private static final int HANDLE = 4;
 	private static final int HANDLE_REACH = 3;
 	private static final int MARGIN = 4;
@@ -360,7 +359,7 @@ public final class HudLayoutEditScreen extends Screen {
 		renderFrames(graphics, overlaps);
 		renderLabels(graphics);
 		placeToolbar();
-		renderHint(graphics);
+		renderStatus(graphics);
 		graphics.pose().popPose();
 
 		graphics.pose().pushPose();
@@ -541,8 +540,9 @@ public final class HudLayoutEditScreen extends Screen {
 		toolbarY = height - MARGIN - PaperUi.CONTROL_HEIGHT;
 		toolbarX = width - MARGIN - total;
 		Shown chosen = find(selected);
-		HudBox bar = new HudBox(toolbarX - GAP, toolbarY - GAP - font.lineHeight - GAP, total + 2 * GAP,
-				PaperUi.CONTROL_HEIGHT + 2 * GAP + font.lineHeight + GAP);
+		int statusHeight = statusShown() ? font.lineHeight + GAP : 0;
+		HudBox bar = new HudBox(toolbarX - GAP, toolbarY - GAP - statusHeight, total + 2 * GAP,
+				PaperUi.CONTROL_HEIGHT + 2 * GAP + statusHeight);
 		if (chosen != null && chosen.box().overlaps(bar)) {
 			toolbarX = MARGIN;
 		}
@@ -557,18 +557,20 @@ public final class HudLayoutEditScreen extends Screen {
 		resetButton.active = id != null && HudLayout.moved(id);
 	}
 
-	/** Over the toolbar: how to drag and size, or why Done did not save. */
-	private void renderHint(GuiGraphics graphics) {
-		if (drag != null) {
+	private boolean statusShown() {
+		return status != null && Util.getMillis() < statusUntil;
+	}
+
+	/** Over the toolbar: why Done did not save. */
+	private void renderStatus(GuiGraphics graphics) {
+		if (drag != null || !statusShown()) {
 			return;
 		}
-		boolean failed = status != null && Util.getMillis() < statusUntil;
-		Component text = failed ? status : Component.translatable(TEXT + "hint.editor");
-		String line = PaperUi.oneLine(font, text.getString(), Math.max(60, width - 2 * MARGIN));
+		String line = PaperUi.oneLine(font, status.getString(), Math.max(60, width - 2 * MARGIN));
 		int textWidth = font.width(line);
 		int x = toolbarX == MARGIN ? MARGIN : Math.max(MARGIN, toolbarRight - textWidth);
 		int y = toolbarY - GAP - font.lineHeight;
-		graphics.drawString(font, Component.literal(line), x, y, failed ? OVERLAP_FRAME : HINT, true);
+		graphics.drawString(font, Component.literal(line), x, y, OVERLAP_FRAME, true);
 	}
 
 	// changes
