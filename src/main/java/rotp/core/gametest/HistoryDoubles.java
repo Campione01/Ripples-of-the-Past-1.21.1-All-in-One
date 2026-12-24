@@ -1,6 +1,8 @@
 package rotp.core.gametest;
 
+import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -14,8 +16,14 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerBossEvent;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.BossEvent;
 import net.minecraft.world.Clearable;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MobCategory;
@@ -72,6 +80,7 @@ public final class HistoryDoubles {
 	private static final Map<BoxFault, BlockEntityType<Box>> BOXES = new EnumMap<>(BoxFault.class);
 	private static final Map<BoxFault, Block> BOX_BLOCKS = new EnumMap<>(BoxFault.class);
 	private static final Map<CreatureFault, EntityType<Creature>> CREATURES = new EnumMap<>(CreatureFault.class);
+	private static EntityType<Boss> bossType;
 
 	/** Set only while a test wants every box to fail as it hears of a change beside it. */
 	static boolean failsWhenTold;
@@ -92,6 +101,10 @@ public final class HistoryDoubles {
 
 	static EntityType<Creature> creature(CreatureFault fault) {
 		return CREATURES.get(fault);
+	}
+
+	static EntityType<Boss> boss() {
+		return bossType;
 	}
 
 	private static boolean enabled() {
@@ -131,6 +144,9 @@ public final class HistoryDoubles {
 				CREATURES.put(fault, builder.build(id("creature", fault).toString()));
 				types.register(id("creature", fault), CREATURES.get(fault));
 			}
+			ResourceLocation boss = ResourceLocation.fromNamespaceAndPath(NAMESPACE, "boss");
+			bossType = EntityType.Builder.<Boss>of(Boss::new, MobCategory.MISC).build(boss.toString());
+			types.register(boss, bossType);
 		});
 	}
 
@@ -303,5 +319,42 @@ public final class HistoryDoubles {
 				mood = tag.getInt("Mood");
 			}
 		}
+	}
+
+	/** Comes back whole from its data, and puts the player next to it on its bar while it reads that. */
+	static final class Boss extends Entity {
+		/** Each one that has read its data, in that order. */
+		static final List<Boss> READ = new ArrayList<>();
+		/** Set only while a test wants it to fail as a player stops seeing it. */
+		static boolean failsToLetGo;
+
+		final ServerBossEvent bar = new ServerBossEvent(Component.literal("history double"), BossEvent.BossBarColor.WHITE,
+				BossEvent.BossBarOverlay.PROGRESS);
+
+		Boss(EntityType<Boss> type, Level level) {
+			super(type, level);
+		}
+
+		@Override
+		protected void readAdditionalSaveData(CompoundTag tag) {
+			READ.add(this);
+			if (level().getNearestPlayer(this, 64.0) instanceof ServerPlayer player) {
+				bar.addPlayer(player);
+			}
+		}
+
+		@Override
+		public void stopSeenByPlayer(ServerPlayer player) {
+			if (failsToLetGo) {
+				throw fault("this boss fails as a player stops seeing it");
+			}
+			bar.removePlayer(player);
+		}
+
+		@Override
+		protected void addAdditionalSaveData(CompoundTag tag) {}
+
+		@Override
+		protected void defineSynchedData(SynchedEntityData.Builder data) {}
 	}
 }

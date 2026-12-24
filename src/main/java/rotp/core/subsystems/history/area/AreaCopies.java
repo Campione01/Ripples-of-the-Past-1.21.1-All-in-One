@@ -500,7 +500,14 @@ final class AreaCopies {
 	/** {@link #asItem(Entity)} for one that is only saved. */
 	static ItemStack asItem(ServerLevel level, CompoundTag saved) {
 		try {
-			return EntityType.create(saved, level).map(AreaCopies::asItem).orElse(ItemStack.EMPTY);
+			return EntityType.create(saved, level).map(made -> {
+				try {
+					return asItem(made);
+				}
+				finally {
+					EntityCopies.dispose(made);
+				}
+			}).orElse(ItemStack.EMPTY);
 		}
 		catch (RuntimeException exception) {
 			reportOnce(saved.getString("id"), "cannot be made again, so nobody knows which item it was", exception);
