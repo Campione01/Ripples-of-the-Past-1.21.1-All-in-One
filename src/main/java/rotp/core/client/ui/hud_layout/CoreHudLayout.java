@@ -344,9 +344,14 @@ public final class CoreHudLayout {
 		return new HudBox(frame.width() / 2 - 76, frame.height() - 29, 152, 5);
 	}
 
-	/** The same gauge in the same place. */
-	public static HudBox puppetGrip(HudFrame frame) {
-		return soulTimer(frame);
+	/** The same in the look given: the classic look's strip of 1.16 is as wide as vanilla's experience bar. */
+	public static HudBox soulTimer(HudFrame frame, boolean classic) {
+		return classic ? new HudBox(frame.width() / 2 - 91, frame.height() - 29, 182, 5) : soulTimer(frame);
+	}
+
+	/** In the soul timer's place, as wide as it in either look. */
+	public static HudBox puppetGrip(HudFrame frame, boolean classic) {
+		return soulTimer(frame, classic);
 	}
 
 	public static HudBox standVirusXp(HudFrame frame) {

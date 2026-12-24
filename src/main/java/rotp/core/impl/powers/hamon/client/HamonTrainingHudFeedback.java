@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import rotp.core.client.ui.UiLook;
 import rotp.core.client.ui.hud_layout.CoreHudLayout;
 import rotp.core.client.ui.hud_layout.HudBox;
 import rotp.core.client.ui.hud_layout.HudFrame;
@@ -38,9 +39,11 @@ public final class HamonTrainingHudFeedback {
 	private static final int STAT_LINE_HEIGHT = 6;
 	private static final int EXERCISE_BAR_WIDTH = 92;
 	private static final int EXERCISE_BAR_HEIGHT = 7;
-	// the empty bar at v 0 and its fill at v 7, whose 88 x 3 inside starts at (2, 2)
+	// the R775 look: the empty bar at v 0 and its fill at v 7, whose 88 x 3 inside starts at (2, 2)
 	private static final ResourceLocation EXERCISE_GAUGE = JojoMod.resLoc("textures/hud/v1/gauges/hamon_exercise.png");
 	private static final int EXERCISE_FILL_WIDTH = 88;
+	// the classic look: 1.16's strip in its Hamon window sheet, the frame at (0, 249), its fill at (93, 250)
+	private static final int CLASSIC_FILL_WIDTH = 90;
 	private static final int EXERCISE_LINE_HEIGHT = 9;
 	private static final int CENTER_LINE_STEP = 13;
 
@@ -212,13 +215,23 @@ public final class HamonTrainingHudFeedback {
 		int tint = ARGB.white(alpha);
 		RenderSystem.enableBlend();
 		RenderSystem.defaultBlendFunc();
-		// the official port has no exercise HUD, so there is no classic variant: both looks draw this bar
-		int fillWidth = Math.min(EXERCISE_FILL_WIDTH, EXERCISE_FILL_WIDTH * ticks / maxTicks);
-		BlitFloat.blit(guiGraphics.pose(), mc, EXERCISE_GAUGE, x, y, EXERCISE_BAR_WIDTH, EXERCISE_BAR_HEIGHT, 1,
-				0, 0, EXERCISE_BAR_WIDTH, EXERCISE_BAR_HEIGHT, EXERCISE_BAR_WIDTH, 2 * EXERCISE_BAR_HEIGHT, tint);
-		if (fillWidth > 0) {
-			BlitFloat.blit(guiGraphics.pose(), mc, EXERCISE_GAUGE, x + 2, y + 2, fillWidth, 3, 1,
-					2, EXERCISE_BAR_HEIGHT + 2, fillWidth, 3, EXERCISE_BAR_WIDTH, 2 * EXERCISE_BAR_HEIGHT, tint);
+		if (UiLook.classic()) {
+			// 1.16's strip, its frame over its fill
+			int fillWidth = Math.min(CLASSIC_FILL_WIDTH, CLASSIC_FILL_WIDTH * ticks / maxTicks);
+			if (fillWidth > 0) {
+				blit(guiGraphics, mc, x + 1, y + 1, fillWidth, 5, 93, 250, fillWidth, 5, tint);
+			}
+			blit(guiGraphics, mc, x, y, EXERCISE_BAR_WIDTH, EXERCISE_BAR_HEIGHT,
+					0, 249, EXERCISE_BAR_WIDTH, EXERCISE_BAR_HEIGHT, tint);
+		}
+		else {
+			int fillWidth = Math.min(EXERCISE_FILL_WIDTH, EXERCISE_FILL_WIDTH * ticks / maxTicks);
+			BlitFloat.blit(guiGraphics.pose(), mc, EXERCISE_GAUGE, x, y, EXERCISE_BAR_WIDTH, EXERCISE_BAR_HEIGHT, 1,
+					0, 0, EXERCISE_BAR_WIDTH, EXERCISE_BAR_HEIGHT, EXERCISE_BAR_WIDTH, 2 * EXERCISE_BAR_HEIGHT, tint);
+			if (fillWidth > 0) {
+				BlitFloat.blit(guiGraphics.pose(), mc, EXERCISE_GAUGE, x + 2, y + 2, fillWidth, 3, 1,
+						2, EXERCISE_BAR_HEIGHT + 2, fillWidth, 3, EXERCISE_BAR_WIDTH, 2 * EXERCISE_BAR_HEIGHT, tint);
+			}
 		}
 		// 1.16's exercise icons, from its Hamon window sheet
 		blit(guiGraphics, mc, x - 3, y - 1, 8, 8,

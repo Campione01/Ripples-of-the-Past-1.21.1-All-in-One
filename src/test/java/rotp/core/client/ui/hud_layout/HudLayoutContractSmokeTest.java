@@ -264,7 +264,7 @@ public final class HudLayoutContractSmokeTest {
 	/**
 	 * The classic look's boxes (the official port's places) under the same rules, at every size, power, Stand, Resolve
 	 * layout and boss bar count, with no effect icons and with a full row of them, each arm, and the busiest status column;
-	 * with the soul timer too, which has no classic variant and is drawn in both looks.
+	 * with the soul timer too, 1.16's strip.
 	 */
 	private static void classicLookKeepsTheContract() {
 		classic = true;
@@ -528,13 +528,14 @@ public final class HudLayoutContractSmokeTest {
 	 */
 	private static List<HudSpec> addonSpecs(boolean look) {
 		List<HudSpec> specs = new ArrayList<>();
-		// SpinEnergyBar: in the classic look 92 x 10 at (81, 28), the number 4 right of it and 1 down, as wide as "1000/1000"
+		// SpinEnergyBar: in the classic look the core's own bar, the number 4 right of it, as wide as "1000/1000"
 		specs.add(addon("rotp_spin:energy", HudStack.TOP_LEFT, HudTier.PERSISTENT, frame -> {
 			if (!look) {
 				return slimEnergy(frame);
 			}
-			HudBox bar = new HudBox(81, 28, 92, 10);
-			return numbersShown ? bar.union(new HudBox(81 + 92 + 4, 29, readoutWidth, 9)) : bar;
+			HudBox bar = new HudBox(CoreHudLayout.BAR_X + 8, CoreHudLayout.classicEnergyY(now.stand()),
+					CoreHudLayout.CLASSIC_BAR_LENGTH, CoreHudLayout.CLASSIC_BAR_HEIGHT);
+			return numbersShown ? bar.union(new HudBox(bar.right() + 4, bar.y(), readoutWidth, 9)) : bar;
 		}, () -> addonPower == AddonPower.SPIN));
 		// UltimateLifeformHud.place: the 1.16 bar at (81, 28) in the classic look, else the core's big bar in its energy row; it
 		// has no number
@@ -742,10 +743,10 @@ public final class HudLayoutContractSmokeTest {
 		specs.add(spec(CoreHudLayout.STAND_EFFECTS, frame -> CoreHudLayout.standEffects(frame.width(), 3, 1, false), stand));
 		// the classic look's official bar is 182 wide (StandExpBar.CLASSIC_WIDTH)
 		specs.add(spec(CoreHudLayout.STAND_EXP, frame -> CoreHudLayout.standExp(frame, look), stand));
-		// both looks draw it: the official port has no soul timer, so there is no classic variant (ControllerSoul.showsSoulTimer)
+		// 1.16's strip in the classic look, 182 wide
 		// a puppet's timer is the same gauge in the same slot and never shows with it: the two take turns with the main arm
-		specs.add(spec(CoreHudLayout.SOUL_TIMER, CoreHudLayout::soulTimer, () -> now.xp() == Xp.SOUL && now.rightArm()));
-		specs.add(spec(CoreHudLayout.PUPPET_GRIP, CoreHudLayout::puppetGrip, () -> now.xp() == Xp.SOUL && !now.rightArm()));
+		specs.add(spec(CoreHudLayout.SOUL_TIMER, frame -> CoreHudLayout.soulTimer(frame, look), () -> now.xp() == Xp.SOUL && now.rightArm()));
+		specs.add(spec(CoreHudLayout.PUPPET_GRIP, frame -> CoreHudLayout.puppetGrip(frame, look), () -> now.xp() == Xp.SOUL && !now.rightArm()));
 		specs.add(spec(CoreHudLayout.STAND_VIRUS_XP, CoreHudLayout::standVirusXp, () -> now.xp() == Xp.VIRUS));
 		specs.add(spec(CoreHudLayout.OXYGEN_RESERVE, frame -> CoreHudLayout.oxygenReserve(frame.width(), frame.height(), now.vanillaRight()),
 				() -> now.reserve()));
@@ -1045,18 +1046,20 @@ public final class HudLayoutContractSmokeTest {
 	 * The numbers are what is left without TWOH's overtime rows and the add-ons' text panels (owner, 12-22), with the ability
 	 * bars of that day, 13 px high and shorter on this screen, each with room for its number, and 2 px more over the skill
 	 * bar's line for the key numbers. What stands under another part stays under it once that one moved
-	 * (HudPacker#underUpper, 12-22), so the skill bar gives way to a power bar that follows the stamina bar down.
+	 * (HudPacker#underUpper, 12-22), so the skill bar gives way to a power bar that follows the stamina bar down. The classic
+	 * Spin bar with its number stands under the Stand's range text, which takes the skill bar down in 136 and 96 scenes more,
+	 * no deeper than before (12-24).
 	 */
 	private static final Map<String, Limit> KNOWN_NO_ROOM = Map.ofEntries(
 			Map.entry("At 427x240 no room for jojo_ripples:hamon_exercise_done", new Limit(4888, 48)),
 			Map.entry("At 427x240 no room for jojo_ripples:hamon_training", new Limit(144, 4)),
 			Map.entry("At 427x240 no room for jojo_ripples:skill_bar", new Limit(47520, 28)),
 			Map.entry("At 480x270 no room for jojo_ripples:hamon_exercise_done", new Limit(634, 22)),
-			Map.entry("At 480x270 no room for jojo_ripples:skill_bar", new Limit(6560, 24)),
+			Map.entry("At 480x270 no room for jojo_ripples:skill_bar", new Limit(6696, 24)),
 			Map.entry("At 480x270 no room for rotp_t:hole_hint", new Limit(240, 23)),
 			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:hamon_exercise_done", new Limit(1552, 28)),
 			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:hamon_training", new Limit(48, 26)),
-			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:skill_bar", new Limit(18616, 52)),
+			Map.entry("At 480x270 with a mod's own boss bars no room for jojo_ripples:skill_bar", new Limit(18712, 52)),
 			Map.entry("At 480x270 with a mod's own boss bars no room for rotp_t:hole_hint", new Limit(944, 23)),
 			// under both of two mods' boss bars at once, 80 px, with the Killer Queen eye in the screen's middle: under the crosshair
 			Map.entry("At 640x360 with a mod's own boss bars no room for rotp_t:hole_hint", new Limit(576, 72)));

@@ -119,13 +119,13 @@ public final class CoreHudSpecs {
 				.preview((graphics, frame, box) -> StandExpBar.renderPreview(graphics))
 				.build());
 		HudLayout.register(CoreHudLayout.template(CoreHudLayout.SOUL_TIMER)
-				.box(CoreHudLayout::soulTimer)
+				.box(frame -> CoreHudLayout.soulTimer(frame, UiLook.classic()))
 				.visible(ControllerSoul::showsSoulTimer)
 				.relevant(ControllerSoul::showsSoulTimer)
-				.preview((graphics, frame, box) -> ControllerSoul.renderSoulBar(graphics, 0.7F))
+				.preview((graphics, frame, box) -> ControllerSoul.renderSoulBar(graphics, box, 0.7F))
 				.build());
 		HudLayout.register(CoreHudLayout.template(CoreHudLayout.PUPPET_GRIP)
-				.box(CoreHudLayout::puppetGrip)
+				.box(frame -> CoreHudLayout.puppetGrip(frame, UiLook.classic()))
 				.visible(PuppetGripHud::isShown)
 				.relevant(PuppetGripHud::isShown)
 				.preview((graphics, frame, box) -> PuppetGripHud.renderGauge(graphics, box, 0.7F))
