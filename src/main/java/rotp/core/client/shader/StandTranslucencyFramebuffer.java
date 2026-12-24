@@ -156,8 +156,13 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 		opaqueDepthCaptured = true;
 	}
 
+	/**
+	 * Binds the Stand target for a draw the queue does not take. Outside the level's render, as for a player's figure in a
+	 * screen, nothing would composite it: the draw then stays on the target that is bound. {@link #restoreRenderTarget} takes
+	 * back exactly what was bound here, whatever has changed since.
+	 */
 	public void bindForWrite() {
-		if (compositeShader == null) {
+		if (!acceptingSurfaceDraws || compositeShader == null) {
 			return;
 		}
 		targetState.capture();
