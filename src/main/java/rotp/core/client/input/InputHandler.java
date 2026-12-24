@@ -1201,18 +1201,24 @@ public class InputHandler {
 		private final ClientKey key;
 		private final Ability base;
 		private final Ability active;
+		private final boolean onlyInContainer;
 
 		private DeferredPress(InputEventType type, ClientKey key, BaseAndActiveAbility choice) {
 			this.type = type;
 			this.key = key;
 			base = choice.baseAbility;
 			active = choice.curActiveAbility.ability;
+			onlyInContainer = AbilityInputState.withValue(choice.curActiveAbility.clientInputState)
+					.getFlag(AbilityInputState.ONLY_IN_CONTAINER);
 		}
 
 		@Override
 		public void handleInput(float timeTook) {
 			AvailableAbilities abilities = ClientPowerCache.getAvailableAbilities(base.abilityId.powerClass());
-			doClickInput(type, key, base, abilities.getContextVariationContainer(base), timeTook);
+			AbilityConditionCheck choice = abilities.getContextVariationContainer(base);
+			// meant for the item under the mouse, which has left it since
+			if (onlyInContainer && choice != null && choice.ability != active) return;
+			doClickInput(type, key, base, choice, timeTook);
 		}
 	}
 
