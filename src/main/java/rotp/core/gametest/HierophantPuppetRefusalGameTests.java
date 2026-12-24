@@ -1,9 +1,16 @@
 package rotp.core.gametest;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
+
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.MethodInsnNode;
 
 import com.mojang.authlib.GameProfile;
 
@@ -14,6 +21,7 @@ import rotp.core.impl.stands.hierophant.HierophantPuppetAbility;
 import rotp.core.impl.stands.hierophant.HierophantPuppetEffect;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.power.ModStandAbilities;
+import rotp.core.network.c2s.ClAbilityInputPacket;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
@@ -21,6 +29,7 @@ import rotp.core.powersystem.ability.condition.AvailableAbilities.AbilityConditi
 import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.ability.input.AbilityInput;
+import rotp.core.powersystem.ability.input.AbilityInput.InputEventType;
 import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
@@ -31,6 +40,7 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.entity_possessionv2.LivingComponentPossession;
 import rotp.core.subsystems.entity_puppetcontrol.EntityComponentController;
+import rotp.core.subsystems.entity_puppetcontrol.mob.MobCommand;
 import rotp.core.subsystems.target.ActionTarget;
 
 import net.minecraft.core.BlockPos;
@@ -41,7 +51,10 @@ import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -59,6 +72,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 public final class HierophantPuppetRefusalGameTests {
 	private static final String REFUSAL = "jojo.message.action_condition.hierophant_puppet";
 	private static final short KEY = 131;
+	private static final short SPLASH_KEY = 132;
 
 	private HierophantPuppetRefusalGameTests() {}
 
@@ -132,6 +146,77 @@ public final class HierophantPuppetRefusalGameTests {
 							+ attackAgain.isActionSuccess + " (" + attackAction + "), Emerald Splash started " + splashAgain.isActionSuccess
 							+ " (" + splashAction + "), messages " + s.user.keys());
 			helper.succeed();
+		}
+	}
+
+	/** The dedicated test server has no InputHandler to run: that it asks the rule before it sends is read in its bytecode. */
+	@GameTest(template = "empty", timeoutTicks = 200)
+	public static void aClickThatGoesToThePuppetIsNoRefusedSkill(GameTestHelper helper) {
+		PuppetScene scene = new PuppetScene(helper, 435);
+		scene.power.getCurTypeData()._lockedAbilities.remove("emerald_splash");
+		Mob zombie = scene.ground.mob(EntityType.ZOMBIE, scene.ground.at(0, 3), true);
+		zombie.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.GOLDEN_HELMET));
+		zombie.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.SNOWBALL, 16));
+		scene.steer(zombie).thenExecute(() -> {
+			List<String> press = calledBy("rotp/core/client/input/InputHandler", "doClickInput");
+			int asked = press.indexOf("goesToSteeredPuppet");
+			helper.assertTrue(asked >= 0 && asked < press.indexOf("sendToServer")
+					&& calledBy("rotp/core/client/input/InputHandler", "goesToSteeredPuppet").contains("isSteeringItsPuppet"),
+					"The client must ask whether the puppet takes the click before it sends the press; it calls " + press);
+
+			scene.user.actionBar.clear();
+			clickOnBoth(scene, 1);
+			helper.assertTrue(scene.user.actionBar.isEmpty() && zombie.getMainHandItem().getCount() == 15 && standRests(scene),
+					"The zombie must throw one snowball, and nobody say or do more; told " + scene.user.actionBar
+							+ ", in its hand " + zombie.getMainHandItem());
+
+			pressSkill(scene, SPLASH_KEY, 1, "emerald_splash", InputEventType.PRESS_HOLD);
+			helper.assertTrue(scene.user.actionBar.size() == 1 && scene.user.lastToldKey(REFUSAL) && standRests(scene),
+					"Emerald Splash on its own key must be refused once with " + REFUSAL + "; told " + scene.user.actionBar);
+
+			scene.user.actionBar.clear();
+			scene.pressManualControl();
+			clickOnBoth(scene, 2);
+			helper.assertTrue(scene.user.actionBar.size() == 1 && scene.user.lastToldKey(REFUSAL)
+					&& zombie.getMainHandItem().getCount() == 15 && standRests(scene),
+					"Back in one's own body a click is a refused skill again; told " + scene.user.actionBar
+							+ ", in the zombie's hand " + zombie.getMainHandItem());
+		}).thenSucceed();
+	}
+
+	/** One click of the user's client: the skill on the button unless the rule keeps it back, and the button for the puppet. */
+	private static void clickOnBoth(PuppetScene scene, long generation) {
+		if (!HierophantPuppetAbility.isSteeringItsPuppet(scene.user)) {
+			pressSkill(scene, KEY, generation, "string_attack", InputEventType.PRESS_CLICK);
+		}
+		scene.client.press(MobCommand.PRESS_RIGHT, null);
+		scene.client.command(MobCommand.RELEASE_RIGHT);
+	}
+
+	private static void pressSkill(PuppetScene scene, short key, long generation, String name, InputEventType type) {
+		Ability skill = scene.power.getAbility(name);
+		PuppetScene.send(scene.user, ClAbilityInputPacket.keyPress(key, generation, scene.user, skill, skill, type, 0.0F),
+				ClAbilityInputPacket.Handler::new);
+	}
+
+	private static boolean standRests(PuppetScene scene) {
+		return LivingComponentAction.getComponent(scene.hierophant()).getAction() == null;
+	}
+
+	/** The names of the methods this one calls, in order. */
+	private static List<String> calledBy(String type, String method) {
+		try (InputStream in = HierophantPuppetRefusalGameTests.class.getResourceAsStream("/" + type + ".class")) {
+			if (in == null) {
+				throw new IllegalStateException("Missing class file " + type);
+			}
+			ClassNode node = new ClassNode();
+			new ClassReader(in).accept(node, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+			return node.methods.stream().filter(candidate -> candidate.name.equals(method))
+					.flatMap(candidate -> Arrays.stream(candidate.instructions.toArray()))
+					.filter(MethodInsnNode.class::isInstance).map(call -> ((MethodInsnNode) call).name).toList();
+		}
+		catch (IOException e) {
+			throw new IllegalStateException("Could not read " + type, e);
 		}
 	}
 

@@ -2,6 +2,7 @@ package rotp.core.client.input;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -28,6 +29,7 @@ import rotp.core.api.stand.ZeroingSpectatorAccess;
 import rotp.core.api.timestop.TimeStopRestrictions;
 import rotp.core.client.ClientGlobals;
 import rotp.core.impl.stands.crazydiamond.client.MisshapenControls;
+import rotp.core.impl.stands.hierophant.HierophantPuppetAbility;
 import rotp.core.client.ClientPowerCache;
 import rotp.core.client.ClientTickHandler;
 import rotp.core.client.input.clickhold.AmbiguousKeyPress;
@@ -1254,11 +1256,16 @@ public class InputHandler {
 				|| abilityResolved.ability != baseAbility && TemporalSuspensionClientState.hasSession(abilityResolved.ability.abilityId)) {
 			return;
 		}
+		ConditionCheck conditionCheck = abilityResolved.conditionCheck;
+		InputMethod inputMethod = type.inputMethod;
+		// the server would only tell the user why the skill is refused, and the click was never meant for it
+		if (baseAbility.abilityId.powerClass() == PowerClass.STAND && !abilityPressGoesOff(conditionCheck, inputMethod)
+				&& goesToSteeredPuppet(key)) {
+			return;
+		}
 		short keyId = key.keyId();
 		long inputGeneration = AbilityInput.nextInputGeneration(player, keyId);
 
-		ConditionCheck conditionCheck = abilityResolved.conditionCheck;
-		InputMethod inputMethod = type.inputMethod;
 		if (abilityPressGoesOff(conditionCheck, inputMethod)) {
 			BufferingState bufferingState = BufferingState.clickCanBuffer();
 			Ability ability = abilityResolved.ability;
@@ -1277,7 +1284,18 @@ public class InputHandler {
 		PacketDistributor.sendToServer(ClAbilityInputPacket.keyPress(keyId, inputGeneration, player, baseAbility, abilityResolved.ability, type, clickHoldResolveTime,
 				ClientsideAim.playerAim.getTarget(), ClientsideAim.standAim.getTarget()));
 	}
-	
+
+	// a mapping with a held modifier (the grab's Shift) takes the press from the attack and use keys (KeyMappingLookup)
+	private boolean goesToSteeredPuppet(ClientKey key) {
+		if (mc.screen != null || !HierophantPuppetAbility.isSteeringItsPuppet(mc.player)) {
+			return false;
+		}
+		Key pressed = key.getVanillaKey();
+		return (mc.options.keyAttack.isActiveAndMatches(pressed) || mc.options.keyUse.isActiveAndMatches(pressed))
+				&& Arrays.stream(mc.options.keyMappings).noneMatch(mapping ->
+						mapping.getKeyModifier() != KeyModifier.NONE && mapping.isActiveAndMatches(pressed));
+	}
+
 	private void doReleaseInput(short keyId) {
 		Player player = mc.player;
 		long inputGeneration = AbilityInput.keyReleaseAndGetGeneration(

@@ -26,6 +26,7 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
+import rotp.core.subsystems.entity_puppetcontrol.EntityComponentController;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.ActionTargetAim;
@@ -265,6 +266,15 @@ public class HierophantPuppetAbility extends StandEntityAbility {
 		return userPower != null && userPower.userStandEffects
 				.getEffectsOfType(ModStandAbilities.EFFECT_HG_PUPPET.get())
 				.anyMatch(puppet -> !puppet.isStopped());
+	}
+
+	/** Whether this user steers the body Hierophant Green is in, so that the attack and use keys are that body's. Both sides. */
+	public static boolean isSteeringItsPuppet(LivingEntity user) {
+		StandPower power = StandPower.get(user);
+		Entity steered = EntityComponentController.getControlTarget(user);
+		return power != null && steered != null && power.userStandEffects
+				.getEffectsOfType(ModStandAbilities.EFFECT_HG_PUPPET.get())
+				.anyMatch(puppet -> !puppet.isStopped() && puppet.getTargetLiving() == steered);
 	}
 
 	protected String releaseSpriteName;
