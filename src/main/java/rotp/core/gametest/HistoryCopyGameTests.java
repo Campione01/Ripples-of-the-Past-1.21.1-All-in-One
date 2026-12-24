@@ -29,6 +29,7 @@ import rotp.core.api.history.WorldCopies.MadeEntity;
 import rotp.core.api.history.WorldHistory;
 import rotp.core.api.rollback.AtomicRollbackJournal;
 import rotp.core.core.JojoMod;
+import rotp.core.gametest.HistoryDoubles.Boss;
 import rotp.core.gametest.HistoryDoubles.Box;
 import rotp.core.gametest.HistoryDoubles.BoxFault;
 import rotp.core.gametest.HistoryDoubles.BoxMenu;
@@ -48,6 +49,7 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundBossEventPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -723,6 +725,35 @@ public final class HistoryCopyGameTests {
 		note(wrong, WorldCopies.takeEntity(pig).way() == CopyWay.WHOLE, "a pig is saved whole");
 		note(wrong, WorldCopies.takeEntity(helper.makeMockPlayer(GameType.SURVIVAL)) == null, "a player is taken as an entity");
 		helper.assertTrue(wrong.isEmpty(), wrong.toString());
+		helper.succeed();
+	}
+
+	// Some bosses put the players near them on their bar while they read their data. One that is read only to be thrown away
+	// takes them off it again, and it goes also where its own code fails at that.
+	@GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "boss_bar")
+	public static void aBossReadOnTrialLeavesNobodyOnItsBar(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		Boss boss = HistoryDoubles.boss().create(scene.level);
+		boss.setPos(scene.player(2.5, 2.0, 2.5).position());
+		Boss.READ.clear();
+		scene.afterTest(() -> {
+			Boss.failsToLetGo = false;
+			Boss.READ.clear();
+		});
+
+		EntityCopy copy = WorldCopies.takeEntity(boss);
+		int proofs = Boss.READ.size();
+		boolean comesBack = WorldCopies.canMake(scene.level, EntityCopy.of(copy.data(), null));
+		helper.assertTrue(copy.way() == CopyWay.WHOLE && comesBack && proofs == 1 && Boss.READ.size() == 2,
+				"the boss is taken as " + copy.way() + ", comes back: " + comesBack + ", was read " + proofs + " times, then "
+						+ Boss.READ.size());
+		long told = scene.sentToPlayers.stream().filter(ClientboundBossEventPacket.class::isInstance).count();
+		helper.assertTrue(Boss.READ.stream().allMatch(read -> read.isRemoved() && read.bar.getPlayers().isEmpty()) && told == 4,
+				"the player is left on a bar; they were told of bars " + told + " times, on and off for each of the two is 4");
+
+		Boss.failsToLetGo = true;
+		WorldCopies.canMake(scene.level, EntityCopy.of(copy.data(), null));
+		helper.assertTrue(Boss.READ.size() == 3 && Boss.READ.getLast().isRemoved(), "one that fails to let go is still there");
 		helper.succeed();
 	}
 

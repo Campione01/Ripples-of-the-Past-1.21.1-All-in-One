@@ -33,6 +33,7 @@ import net.minecraft.nbt.NumericTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Leashable;
@@ -242,8 +243,17 @@ public final class EntityCopies {
 				"World history: {} makes no entity any more", EntityType.getKey(type), failure));
 	}
 
-	/** Whoever heard of a trial object while it read its data (a raid counts its raiders then) sees that it is gone. */
+	/**
+	 * Whoever heard of a trial object while it read its data (a raid counts its raiders then) sees that it is gone. Some
+	 * bosses put the players near them on their bar then, and take them off as they stop seeing the boss.
+	 */
 	public static void dispose(Entity trial) {
+		if (trial.level() instanceof ServerLevel level) {
+			for (ServerPlayer player : level.players()) {
+				ForeignCode.run(() -> trial.stopSeenByPlayer(player), failure -> LogOnce.warn(LOGGER, trial.getType(),
+						"World history: {} fails as a player stops seeing it", EntityType.getKey(trial.getType()), failure));
+			}
+		}
 		trial.setRemoved(Entity.RemovalReason.DISCARDED);
 	}
 
