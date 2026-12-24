@@ -782,6 +782,30 @@
           ]
         }
       ]
+    },
+    {
+      "modId": "aether",
+      "verified": [
+        {
+          "version": "1.5.10",
+          "jar": "[天境] aether-1.21.1-1.5.10-neoforge.jar",
+          "sha256": "b19386301560a017a458e9790a7b59999e270f93010def0b61e7cbe4c8630dbf",
+          "date": "2026-12-24"
+        }
+      ],
+      "hooks": [
+        {
+          "branch": "limit-break-sun-spirit",
+          "kind": "mixin",
+          "class": "com/aetherteam/aether/entity/monster/dungeon/boss/SunSpirit",
+          "method": "isBossFight",
+          "desc": "()Z",
+          "anchors": [],
+          "members": [
+            {"kind": "method", "owner": "com/aetherteam/aether/entity/monster/dungeon/boss/SunSpirit", "name": "isBossFight", "desc": "()Z", "access": ["!static"]}
+          ]
+        }
+      ]
     }
   ]
 }

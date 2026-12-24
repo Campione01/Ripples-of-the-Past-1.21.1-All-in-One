@@ -848,7 +848,8 @@ public final class LimitBreakingGameTests {
 				{ "ghost_ship", "GhostShipAnchorMixin", "server.ghostship.ShipEntity" },
 				{ "touhou_little_maid_spell", "WinefoxBossMixin", winefox + "MagicalWinefoxBossEntity" },
 				{ "touhou_little_maid_spell", "WinefoxHealthMixin", winefox + "WinefoxBossHealthController" },
-				{ "touhou_little_maid_spell", "WinefoxStandMixin", winefox + "MagicalWinefoxBossEntity" } }) {
+				{ "touhou_little_maid_spell", "WinefoxStandMixin", winefox + "MagicalWinefoxBossEntity" },
+				{ "aether", "SunSpiritMixin", "com.aetherteam.aether.entity.monster.dungeon.boss.SunSpirit" } }) {
 			boolean installed = ModList.get().isLoaded(hook[0]);
 			helper.assertTrue(plugin.shouldApplyMixin(hook[2], "rotp.core.mixin.modcompat." + hook[1]) == installed,
 					hook[1] + " on " + hook[2] + " does not follow " + hook[0] + ", installed: " + installed);

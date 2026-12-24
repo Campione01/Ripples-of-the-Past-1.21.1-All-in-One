@@ -36,6 +36,7 @@ final class BossMixinGuard {
 	private static final String WINEFOX_PACKAGE = "com/github/yimeng261/maidspell/compat/irons_spellbooks/entity/winefox/";
 	private static final String WINEFOX = WINEFOX_PACKAGE + "MagicalWinefoxBossEntity";
 	private static final String WINEFOX_HEALTH = WINEFOX_PACKAGE + "WinefoxBossHealthController";
+	private static final String SUN_SPIRIT = "com/aetherteam/aether/entity/monster/dungeon/boss/SunSpirit";
 
 	private static final List<Branch> BRANCHES = List.of(
 			limb("caves-limb", "util/ACMultipartEntity"),
@@ -84,7 +85,9 @@ final class BossMixinGuard {
 			new Branch("limit-break-winefox-attacker", "touhou_little_maid_spell", Set.of("modcompat.WinefoxStandMixin"), List.of(
 					HookTarget.method(WINEFOX, "mobAttacker", "(L" + DAMAGE_SOURCE + ";)Lnet/minecraft/world/entity/LivingEntity;", true),
 					HookTarget.call(WINEFOX, "isChallengerPlayerDamage", "(L" + DAMAGE_SOURCE + ";)Z", false,
-							Opcodes.INVOKEVIRTUAL, DAMAGE_SOURCE, "getEntity", ENTITY))));
+							Opcodes.INVOKEVIRTUAL, DAMAGE_SOURCE, "getEntity", ENTITY))),
+			new Branch("limit-break-sun-spirit", "aether", Set.of("modcompat.SunSpiritMixin"), List.of(
+					HookTarget.method(SUN_SPIRIT, "isBossFight", "()Z", false))));
 
 	private final Predicate<String> installed;
 	private final HookTarget.ClassBytes classes;
