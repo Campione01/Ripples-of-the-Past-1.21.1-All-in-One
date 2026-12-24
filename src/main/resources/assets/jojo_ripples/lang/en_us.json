@@ -1308,8 +1308,6 @@
   "jojo.ge_lifeform.search_field": "Search",
   "jojo.ge_lifeform.view.grid": "Grid",
   "jojo.ge_lifeform.view.list": "List",
-  "jojo_ripples.choose_lifeform.hint": "Right-click: favorite",
-  "jojo_ripples.choose_lifeform.hint.variants": "Click: variants · Right-click: favorite",
   "jojo_ripples.choose_lifeform.adult": "Adult",
   "jojo_ripples.choose_lifeform.baby": "Baby",
   "jojo_ripples.lifeforms.title": "Lifeforms",

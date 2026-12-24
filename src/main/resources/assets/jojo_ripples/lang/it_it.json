@@ -1239,7 +1239,6 @@
   "jojo.ge_lifeform.search_field": "Cerca",
   "jojo.ge_lifeform.view.grid": "Griglia",
   "jojo.ge_lifeform.view.list": "Elenco",
-  "jojo_ripples.choose_lifeform.hint": "Fai clic o premi Invio per scegliere; clic destro per segnarla tra le preferite",
   "jojo_ripples.lifeforms.title": "Forme di vita",
   "jojo_ripples.lifeforms.loading": "Richiesta al server...",
   "jojo_ripples.lifeforms.distance": "%s m",

@@ -1710,8 +1710,6 @@
   "jojo.ge_lifeform.search_field": "Поиск",
   "jojo.ge_lifeform.view.grid": "Сетка",
   "jojo.ge_lifeform.view.list": "Список",
-  "jojo_ripples.choose_lifeform.hint": "Щёлкните или нажмите Enter, чтобы выбрать; правый щелчок — в избранное",
-  "jojo_ripples.choose_lifeform.hint.variants": "ЛКМ: окрасы · ПКМ: в избранное",
   "jojo_ripples.choose_lifeform.adult": "Взрослый",
   "jojo_ripples.choose_lifeform.baby": "Детёныш",
   "jojo_ripples.lifeforms.title": "Формы жизни",

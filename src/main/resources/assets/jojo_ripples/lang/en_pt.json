@@ -985,7 +985,6 @@
   "jojo.ge_lifeform.search_field": "Seek",
   "jojo.ge_lifeform.view.grid": "Grid",
   "jojo.ge_lifeform.view.list": "Ledger",
-  "jojo_ripples.choose_lifeform.hint": "Click or press Enter t' pick; right-click t' mark it yer favorite",
   "jojo_ripples.lifeforms.title": "Yer Critters",
   "jojo_ripples.lifeforms.loading": "Hailin' the server...",
   "jojo_ripples.lifeforms.distance": "%sm",

@@ -1308,8 +1308,6 @@
   "jojo.ge_lifeform.search_field": "Suchen",
   "jojo.ge_lifeform.view.grid": "Raster",
   "jojo.ge_lifeform.view.list": "Liste",
-  "jojo_ripples.choose_lifeform.hint": "Rechtsklick: Favorit",
-  "jojo_ripples.choose_lifeform.hint.variants": "Klick: Varianten · Rechtsklick: Favorit",
   "jojo_ripples.choose_lifeform.adult": "Erwachsen",
   "jojo_ripples.choose_lifeform.baby": "Jungtier",
   "jojo_ripples.lifeforms.title": "Lebensformen",

@@ -1710,8 +1710,6 @@
   "jojo.ge_lifeform.search_field": "Пошук",
   "jojo.ge_lifeform.view.grid": "Сітка",
   "jojo.ge_lifeform.view.list": "Список",
-  "jojo_ripples.choose_lifeform.hint": "Клацніть або натисніть Enter, щоб вибрати; правий клік — до обраного",
-  "jojo_ripples.choose_lifeform.hint.variants": "Клік: варіанти · Правий клік: обране",
   "jojo_ripples.choose_lifeform.adult": "Дорослий",
   "jojo_ripples.choose_lifeform.baby": "Дитинча",
   "jojo_ripples.lifeforms.title": "Форми життя",

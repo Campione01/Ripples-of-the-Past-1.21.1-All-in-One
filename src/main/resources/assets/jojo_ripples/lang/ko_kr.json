@@ -1308,8 +1308,6 @@
   "jojo.ge_lifeform.search_field": "검색",
   "jojo.ge_lifeform.view.grid": "격자",
   "jojo.ge_lifeform.view.list": "목록",
-  "jojo_ripples.choose_lifeform.hint": "우클릭: 즐겨찾기",
-  "jojo_ripples.choose_lifeform.hint.variants": "클릭: 변종 · 우클릭: 즐겨찾기",
   "jojo_ripples.choose_lifeform.adult": "성체",
   "jojo_ripples.choose_lifeform.baby": "아기",
   "jojo_ripples.lifeforms.title": "생명체",

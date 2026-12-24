@@ -1710,8 +1710,6 @@
   "jojo.ge_lifeform.search_field": "検索",
   "jojo.ge_lifeform.view.grid": "グリッド",
   "jojo.ge_lifeform.view.list": "リスト",
-  "jojo_ripples.choose_lifeform.hint": "クリックかEnterで選択、右クリックでお気に入りに登録",
-  "jojo_ripples.choose_lifeform.hint.variants": "クリック：変異種 · 右クリック：お気に入り",
   "jojo_ripples.choose_lifeform.adult": "おとな",
   "jojo_ripples.choose_lifeform.baby": "こども",
   "jojo_ripples.lifeforms.title": "生命体",

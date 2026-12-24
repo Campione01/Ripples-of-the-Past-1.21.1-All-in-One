@@ -354,7 +354,7 @@ public final class ChooseLifeformSmokeTest {
 		texts.addAll(LifeformBudgetSync.traits(LifeformPoints.FLYING | LifeformPoints.RANGED | LifeformPoints.EXPLOSIVE));
 		for (String locale : List.of("en_us", "zh_tw", "zh_cn")) {
 			com.google.gson.JsonObject lang = langFile(locale);
-			for (String strip : List.of("hint", "hint.variants", "adult", "baby")) {
+			for (String strip : List.of("adult", "baby")) {
 				String key = "jojo_ripples.choose_lifeform." + strip;
 				check(lang.has(key) && !lang.get(key).getAsString().contains("%"), locale + " misses " + key);
 			}

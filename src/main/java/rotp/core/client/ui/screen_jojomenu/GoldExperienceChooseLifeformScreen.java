@@ -1185,7 +1185,7 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         }
     }
 
-    // name, mod; points, size, health and attack; humanoid; undead; how it stands; the hint
+    // name, mod; points, size, health and attack; humanoid; undead; how it stands
     private List<Component> kindTooltip(Choice choice) {
         List<Component> lines = new ArrayList<>();
         lines.add(choice.name().copy());
@@ -1203,8 +1203,6 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         }
         addUndeadNote(lines, data.allowedUndead(choice.id()));
         addStatus(lines, fit(choice), points);
-        lines.add(Component.translatable(TEXT + (variants.expands(choice.id()) ? "hint.variants" : "hint"))
-                .withStyle(ChatFormatting.DARK_GRAY, ChatFormatting.ITALIC));
         return lines;
     }
 

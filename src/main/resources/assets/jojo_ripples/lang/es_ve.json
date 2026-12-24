@@ -1678,8 +1678,6 @@
   "jojo.ge_lifeform.search_field": "Buscar",
   "jojo.ge_lifeform.view.grid": "Cuadrícula",
   "jojo.ge_lifeform.view.list": "Lista",
-  "jojo_ripples.choose_lifeform.hint": "Haz clic o presiona Enter para elegir; clic derecho para marcarla como favorita",
-  "jojo_ripples.choose_lifeform.hint.variants": "Clic: variantes · Clic derecho: favorita",
   "jojo_ripples.choose_lifeform.adult": "Adulto",
   "jojo_ripples.choose_lifeform.baby": "Cría",
   "jojo_ripples.lifeforms.title": "Formas de vida",
