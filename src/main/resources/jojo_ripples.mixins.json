@@ -89,6 +89,7 @@
 	"entity_like_player.npc.LivingEntityAccessor",
 	"entity_like_player.npc.InventoryAccessor",
 	"entity_like_player.npc.PlayerAccessor",
+	"entity_like_player.npc.ServerPlayerAccessor",
     
 	"entity_like_player.puppetcontrol.mob.MobAIMixin",
 	"entity_like_player.puppetcontrol.mob.BrainSilenceMixin",

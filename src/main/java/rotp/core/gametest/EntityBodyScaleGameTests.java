@@ -1,5 +1,9 @@
 package rotp.core.gametest;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
+
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.powers.hamon.HamonData;
@@ -13,6 +17,7 @@ import rotp.core.init.ModItems;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.init.power.ModStands;
+import rotp.core.mixin.entity_like_player.npc.LivingEntityAccessor;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandInstance;
@@ -21,9 +26,14 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.scale.EntityBodyScaleApplier;
 import rotp.core.util.functions.DamageUtil;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
+import net.minecraft.network.protocol.game.ClientboundSetHealthPacket;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
@@ -97,6 +107,60 @@ public final class EntityBodyScaleGameTests {
 		}
 		finally {
 			user.discard();
+		}
+		helper.succeed();
+	}
+
+	// what the player's own view takes for a blow, by vanilla's rule for the health packet
+	@GameTest(template = "empty")
+	public static void shrinkingShowsTheUserNoBlowButARealOne(GameTestHelper helper) {
+		ShownHealth view = new ShownHealth();
+		ServerPlayer user = LeapJumpFlagGameTests.player(helper, "ShrinkingUser", new BlockPos(2, 2, 2), view);
+		view.player = user;
+		try {
+			user.getFoodData().setFoodLevel(10);
+			serverTick(user, 1);
+			check(helper, view.health, 20, "Health the view starts with");
+			serverTick(user, 2);
+			helper.assertTrue(user.getMaxHealth() > 20, "Setup: the grown body has no more health");
+			view.expect(helper, 0, "Growing");
+
+			realBlow(helper, user, 3);
+			serverTick(user, 2);
+			view.expect(helper, 3, "An ordinary blow");
+
+			for (double size : new double[] { 1.9, 1.6, 1.3 }) {
+				float health = user.getHealth();
+				serverTick(user, size);
+				helper.assertTrue(user.getHealth() < health, "Setup: health did not fall at size " + size);
+				view.expect(helper, 0, "Shrinking to " + size);
+			}
+
+			float max = user.getMaxHealth();
+			realBlow(helper, user, 2);
+			serverTick(user, 1);
+			view.expect(helper, 2 * user.getMaxHealth() / max, "A blow just before the body shrinks");
+
+			user.getAttribute(Attributes.SCALE).setBaseValue(0.8);
+			NeoForge.EVENT_BUS.post(new EntityTickEvent.Post(user));
+			realBlow(helper, user, 2);
+			user.doTick();
+			view.expect(helper, 2, "A blow just after the body has shrunk");
+			serverTick(user, 0.6);
+			view.expect(helper, 0, "Shrinking on after the blows");
+
+			var maximum = user.getAttribute(Attributes.MAX_HEALTH);
+			maximum.addTransientModifier(new AttributeModifier(JojoMod.resLoc("test_charm"), 10, Operation.ADD_VALUE));
+			serverTick(user, 0.6);
+			view.expect(helper, 0, "A charm put on");
+			float charmed = user.getHealth();
+			maximum.removeModifier(JojoMod.resLoc("test_charm"));
+			serverTick(user, 0.6);
+			helper.assertTrue(user.getHealth() < charmed, "Setup: health did not fall with the charm");
+			view.expect(helper, charmed - user.getHealth(), "A charm taken off, as vanilla shows it");
+		}
+		finally {
+			GameTestPlayers.discardAfterFailedSetup(user);
 		}
 		helper.succeed();
 	}
@@ -298,6 +362,45 @@ public final class EntityBodyScaleGameTests {
 	private static void resize(LivingEntity user, double scale) {
 		user.getAttribute(Attributes.SCALE).setBaseValue(scale);
 		EntityBodyScaleApplier.tickLiving(user);
+	}
+
+	// the order of a server tick: the bodies of the level first, then the player's connection
+	private static void serverTick(ServerPlayer user, double scale) {
+		user.getAttribute(Attributes.SCALE).setBaseValue(scale);
+		NeoForge.EVENT_BUS.post(new EntityTickEvent.Post(user));
+		user.doTick();
+	}
+
+	private static void realBlow(GameTestHelper helper, ServerPlayer user, float amount) {
+		user.invulnerableTime = 0;
+		helper.assertTrue(user.hurt(user.damageSources().fellOutOfWorld(), amount), "Rejected blow of " + amount);
+	}
+
+	/** The health a client shows for its own player, with every fall LocalPlayer.hurtTo would take for a blow. */
+	private static final class ShownHealth implements Consumer<Packet<?>> {
+		ServerPlayer player;
+		float health = Float.NaN;
+		final List<Float> blows = new ArrayList<>();
+
+		@Override
+		public void accept(Packet<?> packet) {
+			if (packet instanceof ClientboundSetHealthPacket told) {
+				if (health > told.getHealth()) blows.add(health - told.getHealth());
+				health = told.getHealth();
+			}
+			else if (packet instanceof ClientboundSetEntityDataPacket data && player != null && data.id() == player.getId()) {
+				for (var value : data.packedItems()) {
+					if (value.id() == LivingEntityAccessor.jojo_ripples$healthData().id()) health = (Float) value.value();
+				}
+			}
+		}
+
+		void expect(GameTestHelper helper, float blow, String label) {
+			helper.assertTrue(blows.size() == (blow > 0 ? 1 : 0), label + " showed the blows " + blows);
+			if (blow > 0) check(helper, blows.get(0), blow, label);
+			check(helper, health, player.getHealth(), label + ", health in the view");
+			blows.clear();
+		}
 	}
 
 	private static StandPower grantStand(GameTestHelper helper, LivingEntity user) {
