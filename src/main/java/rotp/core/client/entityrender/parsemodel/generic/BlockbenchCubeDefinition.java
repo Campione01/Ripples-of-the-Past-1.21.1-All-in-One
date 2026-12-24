@@ -18,6 +18,9 @@ import net.minecraft.client.model.geom.builders.UVPair;
 import net.minecraft.core.Direction;
 
 public final class BlockbenchCubeDefinition extends CubeDefinition {
+	/** How far each of the two sides of a box without thickness stands out if both have a picture, in model pixels (1/16 block). */
+	private static final float FLAT_SIDE_OFFSET_PX = 0.01F;
+
 	protected final Vector3f origin;
 	protected final Vector3f dimensions;
 	protected final Vector3f grow;
@@ -135,7 +138,25 @@ public final class BlockbenchCubeDefinition extends CubeDefinition {
 				x0y1z1});
 				
 		
-		Direction leftOut = flatSideWithoutPicture();
+		// The two sides of a box without thickness lie in one place and flicker through each other: with two pictures, also
+		// with the same one twice, as the light falls on them differently, and with one picture and a side whose texture area
+		// is empty, which would be drawn as a single stretched texel.
+		Direction.Axis flatAxis = flatAxis();
+		Direction leftOut = null;
+		if (flatAxis != null) {
+			Direction side = Direction.fromAxisAndDirection(flatAxis, Direction.AxisDirection.POSITIVE);
+			Direction otherSide = side.getOpposite();
+			if (hasPicture(side) && hasPicture(otherSide)) {
+				moveOut(faceVertices, side);
+				moveOut(faceVertices, otherSide);
+			}
+			else if (hasPicture(side)) {
+				leftOut = otherSide;
+			}
+			else if (hasPicture(otherSide)) {
+				leftOut = side;
+			}
+		}
 		int polygonsCount = 0;
 		for (Direction direction : Direction.values()) {
 			Direction uvPart = direction.getAxis() == Direction.Axis.Z ? direction : direction.getOpposite();
@@ -172,13 +193,9 @@ public final class BlockbenchCubeDefinition extends CubeDefinition {
 		return cube;
 	}
 
-	/**
-	 * The two sides of a box without thickness lie in one place. One whose texture area is empty would be drawn there as a
-	 * single stretched texel and flicker through the picture of the other.
-	 * @return that side by its name in the model file, or null if the box has thickness or not exactly one such side
-	 */
+	/** @return the one axis on which the box has no thickness, inflation counted in, or null if there is none or more than one */
 	@Nullable
-	private Direction flatSideWithoutPicture() {
+	private Direction.Axis flatAxis() {
 		Direction.Axis flatAxis = null;
 		for (Direction.Axis axis : Direction.Axis.values()) {
 			if (dimensions.get(axis.ordinal()) == 0) {
@@ -188,23 +205,22 @@ public final class BlockbenchCubeDefinition extends CubeDefinition {
 				flatAxis = axis;
 			}
 		}
-		if (flatAxis == null || grow.get(flatAxis.ordinal()) != 0) {
-			return null;
-		}
-		Direction side = Direction.fromAxisAndDirection(flatAxis, Direction.AxisDirection.POSITIVE);
-		Direction otherSide = side.getOpposite();
-		if (!faces.containsKey(side) || !faces.containsKey(otherSide)) {
-			return null;
-		}
-		boolean hasPicture = hasTextureArea(faces.get(side));
-		if (hasPicture == hasTextureArea(faces.get(otherSide))) {
-			return null;
-		}
-		return hasPicture ? otherSide : side;
+		return flatAxis != null && grow.get(flatAxis.ordinal()) == 0 ? flatAxis : null;
 	}
 
-	private static boolean hasTextureArea(BoxFace face) {
-		return face.uv[0] != face.uv[2] && face.uv[1] != face.uv[3];
+	/** @param side its name in the model file; one the file does not list has no picture */
+	private boolean hasPicture(Direction side) {
+		BoxFace face = faces.get(side);
+		return face != null && face.uv[0] != face.uv[2] && face.uv[1] != face.uv[3];
+	}
+
+	/** @param looks the direction the baked face looks in; its corners become new ones, as the other faces share the old */
+	private static void moveOut(Map<Direction, ModelPart.Vertex[]> faceVertices, Direction looks) {
+		ModelPart.Vertex[] corners = faceVertices.get(looks);
+		for (int i = 0; i < corners.length; i++) {
+			Vector3f pos = looks.step().mul(FLAT_SIDE_OFFSET_PX).add(corners[i].pos);
+			corners[i] = new ModelPart.Vertex(pos, corners[i].u, corners[i].v);
+		}
 	}
 
 }
