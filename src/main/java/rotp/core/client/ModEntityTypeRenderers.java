@@ -304,10 +304,11 @@ public class ModEntityTypeRenderers {
 	}
 	
 	private static <T extends LivingEntity, M extends HumanoidModel<T>> void addHumanoidLayers(LivingEntityRenderer<T, M> renderer) {
-		renderer.addLayer(new FrozenLayer<>(renderer, FrozenLayer.BIPED_PATH));
 		renderer.addLayer(new HumanoidClothesLayer<>(renderer));
 		renderer.addLayer(new PillarmanStoneFormLayer<>(renderer));
 		renderer.addLayer(new ZombieLayer<>(renderer));
+		// after the skins, as 1.16.5: a shader pack may write the depth of the ice's faint pixels, and a skin drawn later is refused there
+		renderer.addLayer(new FrozenLayer<>(renderer, FrozenLayer.BIPED_PATH));
 		renderer.addLayer(new PillarmanBladesLayer<>(renderer,
 				new PillarmanBladesModel<>(Minecraft.getInstance().getEntityModels().bakeLayer(PILLARMAN_BLADES))));
 	}
