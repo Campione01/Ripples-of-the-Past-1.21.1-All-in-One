@@ -1618,7 +1618,7 @@
   "jojo.message.action_condition.ge_heal_full_hp": "No estás herido",
   "jojo.message.action_condition.ge_heal_full_hp.other": "%s no está herido",
   "jojo_ripples.skill.revert_state": "Revertir estado",
-  "jojo_ripples.skill.revert_state.desc": "Revierte el estado de algunas entidades y objetos. Por ejemplo, desactivar TNT o convertir cristal en arena.",
+  "jojo_ripples.skill.revert_state.desc": "Revierte el estado de algunas entidades y bloques colocados. Por ejemplo, desactivar TNT o convertir cristal en arena.",
   "jojo_ripples.skill.revert_state.controls": "Mantén %s + habilidad especial",
   "jojo_ripples.ability.revert_state": "Revertir estado",
   "jojo.message.action_condition.item_offhand": "Debe sujetar el objeto con la Mano secundaria",

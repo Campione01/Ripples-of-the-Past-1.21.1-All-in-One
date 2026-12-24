@@ -1,5 +1,8 @@
 package rotp.core.impl.stands.crazydiamond;
 
+import javax.annotation.Nullable;
+
+import rotp.core.api.stand.StandBlockBreaking;
 import rotp.core.api.stand.StandProofItems;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
 
@@ -22,8 +25,10 @@ import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility.AutoSummonMode;
 import rotp.core.util.reflection.CommonReflection;
 import rotp.core.util.functions.ItemUtil;
+import rotp.core.util.functions.JojoModUtil;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.animal.IronGolem;
 import net.minecraft.world.entity.animal.SnowGolem;
@@ -73,14 +78,16 @@ public class CrazyDRevertEntityAndBlocksAbility extends StandEntityAbility {
 	}
 
 	/*
-	 * 1.16 CrazyDiamondPreviousState.checkTarget, which StandEntityTask.keepTarget asked too: an entity it reverts, no block.
+	 * 1.16 CrazyDiamondPreviousState.checkTarget, which StandEntityTask.keepTarget asked too: an entity it reverts, or a
+	 * block that can go back (that branch stood in comments in 1.16; owner, R775: finished, without its Resolve level).
 	 * With TargetRequirement.NONE a Revert pressed at nothing took over such an entity the previous task held
 	 * (StandEntity.setTask).
 	 */
 	@Override
 	protected boolean keepsTaskTargetType(StandEntity standEntity, ActionTarget target) {
 		LivingEntity user = standEntity.getUser();
-		return target.getType() == TargetType.ENTITY && user != null && canRevertEntity(target.getEntity(), user);
+		return user != null && (target.getType() == TargetType.ENTITY && canRevertEntity(target.getEntity(), user)
+				|| target.getType() == TargetType.BLOCK && canRevertBlock(user, target.getBlockPos()));
 	}
 
 	// 1.16 CrazyDiamondPreviousState.checkStandTarget: primed TNT and a TNT minecart too, which are not living
@@ -93,7 +100,7 @@ public class CrazyDRevertEntityAndBlocksAbility extends StandEntityAbility {
 	public void initActionFromConfig(EntityActionInstance action, Level level, LivingEntity powerUser, LivingEntity performer) {
 		super.initActionFromConfig(action, level, powerUser, performer);
 		if (action instanceof RevertStateAction revertAction) {
-			ActionTarget target = getCurrentRevertEntityTarget(powerUser, level);
+			ActionTarget target = getCurrentRevertTarget(powerUser, level);
 			if (!target.isEmpty(level)) {
 				revertAction.setActionTarget(target);
 				action.standRotationTarget = target.copy();
@@ -109,12 +116,15 @@ public class CrazyDRevertEntityAndBlocksAbility extends StandEntityAbility {
 			return ConditionCheck.NEGATIVE;
 		}
 		
-		ActionTarget entityTarget = getCurrentRevertEntityTarget(user, user.level());
-		if (entityTarget.getType() == TargetType.ENTITY) {
-			Entity targetEntity = entityTarget.getEntity();
+		ActionTarget target = getCurrentRevertTarget(user, user.level());
+		if (target.getType() == TargetType.ENTITY) {
+			Entity targetEntity = target.getEntity();
 			return targetEntity != null && canRevertEntity(targetEntity, user) ? checkRevertStateStartConditions(context) : ConditionCheck.createNegative("entity_revert");
 		}
-		// 1.16 CrazyDiamondPreviousState.checkTarget refused a block, so PowerBaseImpl.checkTarget emptied the target
+		if (target.getType() == TargetType.BLOCK) {
+			return checkRevertStateStartConditions(context);
+		}
+		// a target 1.16 CrazyDiamondPreviousState.checkTarget refused was emptied by PowerBaseImpl.checkTarget
 		// (TargetRequirement.NONE) and the press went on to the off-hand item
 		ConditionCheck itemCheck = checkOffhandItem(user);
 		return itemCheck.isPositive() ? checkRevertStateStartConditions(context) : itemCheck;
@@ -124,12 +134,17 @@ public class CrazyDRevertEntityAndBlocksAbility extends StandEntityAbility {
 	 * 1.16 tickHeldAction: with no entity Revert works on under the crosshair (a block, nothing, another entity, one out
 	 * of range), PowerBaseImpl.checkTarget emptied the target and checkSpecificConditions asked for a convertible off-hand
 	 * item; without one the hold ended with item_offhand or item_revert.
+	 * A hold on blocks goes on from block to block and never to the off-hand item, or it would take that item apart as
+	 * soon as the last block is done: with no block left it ends without a message.
 	 */
 	@Override
 	protected ConditionCheck checkHeldSpecificConditions(EntityActionInstance action, Power<?> context) {
 		LivingEntity user = context.getUser();
 		if (user == null) {
 			return ConditionCheck.NEGATIVE;
+		}
+		if (action instanceof RevertStateAction revertAction && revertAction.worksOnBlocks()) {
+			return ConditionCheck.noMessage(revertAction.aimedBlock(user).getType() == TargetType.BLOCK);
 		}
 		return getCurrentRevertEntityTarget(user, user.level()).getType() == TargetType.ENTITY
 				? ConditionCheck.POSITIVE : checkOffhandItem(user);
@@ -164,7 +179,43 @@ public class CrazyDRevertEntityAndBlocksAbility extends StandEntityAbility {
 		return CrazyDHealAbility.getCrosshairEntityTarget(user, level, entity -> canRevertEntity(entity, user), true);
 	}
 
+	// the press: the entity or the block under the crosshair that Revert works on
+	private static ActionTarget getCurrentRevertTarget(LivingEntity user, Level level) {
+		ActionTarget target = CrazyDHealAbility.getCrosshairTarget(user, level, true);
+		boolean worksOn = target.getType() == TargetType.BLOCK ? canRevertBlock(user, target.getBlockPos())
+				: CrazyDHealAbility.isValidEntityTarget(user, target, level, entity -> canRevertEntity(entity, user));
+		return worksOn ? target : ActionTarget.EMPTY;
+	}
+
+	/**
+	 * Whether Revert takes this block: it is in range and has a previous state here. The server also asks whether the
+	 * Stand may change it; protection that listens to an event is asked only as the block is turned.
+	 */
+	private static boolean canRevertBlock(LivingEntity user, BlockPos pos) {
+		Level level = user.level();
+		return ActionTargetRange.isBlockWithinRange(ActionTargetRange.standPerformer(user), level, pos,
+						ActionTargetRange.scaledStandRangeSq(user, ActionTargetRange.DEFAULT_BLOCK_RANGE_SQ))
+				&& CrazyDPreviousStateBlockConversion.previousState(level, pos).isPresent()
+				&& (level.isClientSide() || mayChangeBlock(user, level, pos));
+	}
+
+	private static boolean mayChangeBlock(LivingEntity user, Level level, BlockPos pos) {
+		StandPower power = StandPower.get(user);
+		StandEntity stand = power != null ? power.getSummonedStandEntity() : null;
+		if (!JojoModUtil.breakingBlocksEnabled(level, stand != null ? stand : user)
+				|| user instanceof Player player && !level.mayInteract(player, pos)) {
+			return false;
+		}
+		return stand != null ? StandBlockBreaking.handsMayBreak(stand, pos)
+				: !(user instanceof Player player) || JojoModUtil.mayBuildConsiderPossessing(player);
+	}
+
 	public static class RevertStateAction extends CrazyDHealAbility.HealingAction {
+		private boolean workedOnBlock;
+		@Nullable private BlockPos blockInWork;
+		@Nullable private Block blockInWorkKind;
+		private int ticksOnBlock;
+		@Nullable private BlockPos refusedBlock;
 
 		public RevertStateAction(EntityActionType ability) {
 			super(ability);
@@ -208,8 +259,63 @@ public class CrazyDRevertEntityAndBlocksAbility extends StandEntityAbility {
 							ActionTargetRange.scaledStandRangeSq(user, ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ));
 		}
 
+		/** Whether this hold was pressed at a block: it goes on from block to block. Both sides. */
+		private boolean worksOnBlocks() {
+			return workedOnBlock || getActionTarget(level()).getType() == TargetType.BLOCK;
+		}
+
+		// server: the block under the crosshair this hold can turn, none once it was refused
+		private ActionTarget aimedBlock(LivingEntity user) {
+			ActionTarget target = getCurrentRevertTarget(user, level());
+			return target.getType() == TargetType.BLOCK && !target.getBlockPos().equals(refusedBlock) ? target : ActionTarget.EMPTY;
+		}
+
+		@Override
+		protected boolean keepsAsTaskTarget(StandEntity stand, ActionTarget target) {
+			return target.getType() == TargetType.BLOCK ? ((StandEntityAbility) ability).keepsTaskTarget(stand, target)
+					: super.keepsAsTaskTarget(stand, target);
+		}
+
+		/**
+		 * Server. The author's block branch turned the block on every tick of the hold; it takes the pace of his item
+		 * branch (CrazyDiamondRepairItem.itemTransformationTick), counted anew for each block and each step back.
+		 */
+		private void revertAimedBlockTick(ServerLevel level, StandEntity stand, LivingEntity user) {
+			workedOnBlock = true;
+			ActionTarget target = aimedBlock(user);
+			if (target.getType() != TargetType.BLOCK) {
+				return;
+			}
+			if (!target.sameTarget(getActionTarget(level))) {
+				standRotationTarget = target.copy();
+				setTaskTarget(target);
+			}
+			BlockPos pos = target.getBlockPos();
+			BlockState state = level.getBlockState(pos);
+			if (!pos.equals(blockInWork) || state.getBlock() != blockInWorkKind) {
+				blockInWork = pos;
+				blockInWorkKind = state.getBlock();
+				ticksOnBlock = 0;
+			}
+			if (!CrazyDRepairItemAbility.isItemTransformationTick(ticksOnBlock++, stand)) {
+				return;
+			}
+			if (!JojoModUtil.canEntityDestroy(level, pos, state, stand) || !StandBlockBreaking.canBreak(level, pos, stand)) {
+				refusedBlock = pos;
+				return;
+			}
+			if (StandBlockBreaking.hit(level, pos, stand)) {
+				CrazyDPreviousStateBlockConversion.previousState(level, pos)
+						.ifPresent(previous -> level.setBlockAndUpdate(pos, previous));
+			}
+		}
+
 		@Override
 		public HealResult restoreTarget(ActionTarget target, StandEntity crazyDiamond) {
+			// what is synced from here is the entity that is healed or reverted; the block goes with the task's target
+			if (target.getType() == TargetType.BLOCK) {
+				return new HealResult();
+			}
 			HealResult result = new HealResult();
 			result.synched.target = target;
 			LivingEntity user = getPowerUser();
@@ -234,6 +340,18 @@ public class CrazyDRevertEntityAndBlocksAbility extends StandEntityAbility {
 			Level level = level();
 			StandEntity stand = performer instanceof StandEntity __ ? __ : null;
 			ActionTarget actionTarget = getActionTarget(level);
+			if (worksOnBlocks()) {
+				LivingEntity user = getPowerUser();
+				if (level.isClientSide()) {
+					if (actionTarget.getType() == TargetType.BLOCK) {
+						CrazyDRestoreTerrainAbility.addParticlesAroundBlock(level, actionTarget.getBlockPos(), level.getRandom());
+					}
+				}
+				else if (stand != null && user != null) {
+					revertAimedBlockTick((ServerLevel) level, stand, user);
+				}
+				return;
+			}
 			boolean hasActiveTarget = actionTarget.getType() == TargetType.ENTITY && !actionTarget.isEmpty(level);
 			if (!hasActiveTarget && stand != null) {
 				LivingEntity user = getPowerUser();
@@ -275,11 +393,15 @@ public class CrazyDRevertEntityAndBlocksAbility extends StandEntityAbility {
 			}
 		}
 
-		// 1.16 CrazyDiamondPreviousState.getOffsetFromUser without an entity: the off-hand item's offset, which the perform
-		// sets (also in its tick) as soon as the entity is let go
+		// 1.16 CrazyDiamondPreviousState.getOffsetFromUser without an entity: in front toward a block; else the off-hand
+		// item's offset, which the perform sets (also in its tick) as soon as the entity is let go
 		@Override
 		protected void placeStandWithoutEntityTarget(StandEntity standEntity, boolean wasInFront) {
-			if (getPhase() == ActionPhase.PERFORM) {
+			ActionTarget target = getTaskTarget(level());
+			if (target.getType() == TargetType.BLOCK) {
+				setStandFrontOffsetFromTarget(standEntity, target, 0, standEntity.getEffectiveRange());
+			}
+			else if (getPhase() == ActionPhase.PERFORM) {
 				CrazyDRepairItemAbility.setItemFixStandOffset(this, standEntity);
 			}
 			else {

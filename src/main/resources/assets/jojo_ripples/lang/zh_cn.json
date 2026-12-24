@@ -1224,7 +1224,7 @@
   "jojo.message.action_condition.ge_heal_full_hp": "你没有受伤",
   "jojo.message.action_condition.ge_heal_full_hp.other": "%s没有受伤",
   "jojo_ripples.skill.revert_state": "还原",
-  "jojo_ripples.skill.revert_state.desc": "还原部分实体和物品的状态，例如拆除已点燃的 TNT、将玻璃变回沙子。",
+  "jojo_ripples.skill.revert_state.desc": "还原部分实体和已放置方块的状态，例如拆除已点燃的 TNT、将玻璃变回沙子。",
   "jojo_ripples.skill.revert_state.controls": "按住 %s + 特殊能力",
   "jojo_ripples.ability.revert_state": "还原",
   "jojo.message.action_condition.item_offhand": "你需要将物品放在副手",

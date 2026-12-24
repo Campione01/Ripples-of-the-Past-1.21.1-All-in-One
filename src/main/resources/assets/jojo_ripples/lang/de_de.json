@@ -1216,7 +1216,7 @@
   "jojo.message.action_condition.ge_heal_full_hp": "Du bist nicht verletzt",
   "jojo.message.action_condition.ge_heal_full_hp.other": "%s ist nicht verletzt",
   "jojo_ripples.skill.revert_state": "Zustand zurücksetzen",
-  "jojo_ripples.skill.revert_state.desc": "Setzt den Zustand mancher Entitäten und Items zurück, etwa TNT entschärfen oder Glas wieder zu Sand machen.",
+  "jojo_ripples.skill.revert_state.desc": "Setzt den Zustand mancher Entitäten und platzierter Blöcke zurück, etwa TNT entschärfen oder Glas wieder zu Sand machen.",
   "jojo_ripples.skill.revert_state.controls": "%s + Spezialfähigkeit halten",
   "jojo_ripples.ability.revert_state": "Zustand zurücksetzen",
   "jojo.message.action_condition.item_offhand": "Halte das Item in der Zweithand",

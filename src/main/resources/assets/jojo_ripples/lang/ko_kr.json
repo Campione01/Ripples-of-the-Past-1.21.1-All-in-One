@@ -1216,7 +1216,7 @@
   "jojo.message.action_condition.ge_heal_full_hp": "부상을 입지 않았습니다",
   "jojo.message.action_condition.ge_heal_full_hp.other": "%s은(는) 부상을 입지 않았습니다",
   "jojo_ripples.skill.revert_state": "상태 복원",
-  "jojo_ripples.skill.revert_state.desc": "일부 개체와 아이템의 상태를 되돌립니다. 예를 들어 점화된 TNT의 불을 끄거나 유리를 모래로 되돌립니다.",
+  "jojo_ripples.skill.revert_state.desc": "일부 개체와 설치된 블록의 상태를 되돌립니다. 예를 들어 점화된 TNT의 불을 끄거나 유리를 모래로 되돌립니다.",
   "jojo_ripples.skill.revert_state.controls": "%s + 특수 능력 길게 누르기",
   "jojo_ripples.ability.revert_state": "상태 복원",
   "jojo.message.action_condition.item_offhand": "보조 손에 아이템을 들어야 합니다",
