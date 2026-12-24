@@ -31,8 +31,7 @@ final class FollowerTooltips {
 	/**
 	 * A row's tooltip, {@code elapsed} ticks after the row came: its title, its Stand and Resolve, the life points it holds
 	 * (a lifeform's: until it turns permanent, a gene copy's until it turns back), its health, {@code place}, its orders
-	 * one a line, that it follows and its mode, and last what limits it: too far for orders, or, for a permanent
-	 * lifeform, that its Remove only takes it off the panel.
+	 * one a line, that it follows and its mode, and last that it is too far for orders.
 	 */
 	static List<Component> row(FollowerRow row, long elapsed, Component title, Function<ResourceLocation, Component> standName,
 			Component place) {
@@ -42,11 +41,12 @@ final class FollowerTooltips {
 		if (stand != null) {
 			lines.add(Component.translatable(TEXT + "tooltip.stand", standName.apply(stand), row.standResolveLevel()));
 		}
-		if (row.lifeformPoints() > 0 || row.geneCopyTicksLeft() >= 0 || row.permanent()) {
-			long copyLeft = row.geneCopyTicksLeft() >= 0 ? Math.max(0L, row.geneCopyTicksLeft() - Math.max(0L, elapsed)) : -1L;
-			boolean counts = row.bondLeft() >= 0 && !row.permanent();
-			long countedLeft = Math.max(0L, row.bondLeft() - Math.max(0L, elapsed));
-			lines.add(GoldExperienceLifeformsScreen.holdsLine(copyLeft, counts, countedLeft, row.lifeformPoints()));
+		long copyLeft = row.geneCopyTicksLeft() >= 0 ? Math.max(0L, row.geneCopyTicksLeft() - Math.max(0L, elapsed)) : -1L;
+		boolean counts = row.bondLeft() >= 0 && !row.permanent();
+		long countedLeft = Math.max(0L, row.bondLeft() - Math.max(0L, elapsed));
+		Component holds = GoldExperienceLifeformsScreen.holdsLine(copyLeft, counts, countedLeft, row.lifeformPoints());
+		if (holds != null) {
+			lines.add(holds);
 		}
 		if (row.maxHealth() > 0) {
 			lines.add(Component.translatable(TEXT + "tooltip.health", LifeformTooltip.number(row.health()),
@@ -78,16 +78,10 @@ final class FollowerTooltips {
 		return mode != null ? text.append(FollowerRosterLine.SEPARATOR).append(mode) : text;
 	}
 
-	/** What the row cannot do: a permanent lifeform may only be taken off the panel, one away takes no orders; else null. */
+	/** That one away takes no orders; null for one that is near, and for a permanent lifeform, which takes none anyway. */
 	@Nullable
 	static Component limit(FollowerRow row) {
-		if (row.permanent()) {
-			return Component.translatable(TEXT + "forget.tooltip");
-		}
-		if (!row.loaded()) {
-			return Component.translatable(TEXT + "tooltip.away");
-		}
-		return null;
+		return !row.permanent() && !row.loaded() ? Component.translatable(TEXT + "tooltip.away") : null;
 	}
 
 	/** The rows' tooltips in vanilla's colours, as the lifeform menu's: the title white, the rest grey. */

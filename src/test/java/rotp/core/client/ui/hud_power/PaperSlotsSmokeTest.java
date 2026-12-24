@@ -197,13 +197,9 @@ public final class PaperSlotsSmokeTest {
 				&& compact(skills).contains("MutableComponentstate=Component.empty();"),
 				"the Stand skills page no longer draws the Stand EXP blurb or the passive's no-key line");
 		String compactSkills = compact(skills);
-		require(compactSkills.contains("privatefinalHoverTiphoverTip=HoverTip.onPaper();")
-				&& body(compactSkills, "publicvoidrender(GuiGraphicsguiGraphics,").endsWith("hoverTip.offer(trainSkillButton,mouseX,mouseY,"
-						+ "()->List.of(Component.translatable(\"jojo_ripples.stand_skills.train.creative_only\")));"
-						+ "hoverTip.render(guiGraphics,font,mouseX,mouseY);}")
-				&& !compactSkills.contains("trainSkillButton.setTooltip(")
-				&& count(compactSkills, "hoverTip.cancel();") == 3,
-				"the train button's Creative-only limit is a hover box after 1.5 s, gone on a click, a scroll or a drag");
+		require(!compactSkills.contains("HoverTip") && !compactSkills.contains("trainSkillButton.setTooltip(")
+				&& !compactSkills.contains("hasShiftDown()"),
+				"the Stand skills page has a box on the train button again, or more text behind Shift");
 	}
 
 	private static int constant(String source, String name) {

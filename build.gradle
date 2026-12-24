@@ -719,7 +719,9 @@ tasks.register('networkPayloadSafetySmokeTest', JavaExec) {
     group = 'verification'
     description = 'Runs core network payload bounds and ownership contract tests.'
     dependsOn tasks.named('testClasses')
-    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    // the bootstrap reads the vanilla resources
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath + files(
+            layout.buildDirectory.file("moddev/artifacts/neoforge-${neo_version}-client-extra-aka-minecraft-resources.jar"))
     mainClass = 'rotp.core.network.NetworkPayloadSafetySmokeTest'
 }
 
@@ -1062,7 +1064,7 @@ tasks.register('zhTwLangParitySmokeTest', JavaExec) {
 
 tasks.register('configHoverLayoutSmokeTest', JavaExec) {
     group = 'verification'
-    description = 'Checks that every locale has a hover text for each config option that has one in en_us.'
+    description = 'Checks that no language file of the core holds a text of the six kinds the owner ordered away.'
     dependsOn tasks.named('testClasses')
     classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
     mainClass = 'rotp.core.resource.ConfigHoverLayoutSmokeTest'
@@ -1200,6 +1202,15 @@ tasks.register('standHudOxygenSmokeTest', JavaExec) {
     bootstrapSmoke(it)
     mainClass = 'rotp.core.client.ui.hud_misc.StandHudRegressionSmokeTest'
     args 'oxygen'
+}
+
+tasks.register('borrowedAbilityNameSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Verifies that an ability held from another Stand is named by its own Stand\'s skin.'
+    dependsOn tasks.named('testClasses')
+    bootstrapSmoke(it)
+    mainClass = 'rotp.core.client.standskin.StandSkinIndexSmokeTest'
+    args 'borrowed'
 }
 
 tasks.register('jojoConfigAssignmentFeedbackSmokeTest', JavaExec) {
@@ -1789,6 +1800,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('standOxygenTankHudSmokeTest')
     dependsOn tasks.named('standHudMountSmokeTest')
     dependsOn tasks.named('standHudOxygenSmokeTest')
+    dependsOn tasks.named('borrowedAbilityNameSmokeTest')
     dependsOn tasks.named('soulClientFlowSmokeTest')
     dependsOn tasks.named('jojoConfigAssignmentFeedbackSmokeTest')
     dependsOn tasks.named('sewingScreenFitSmokeTest')

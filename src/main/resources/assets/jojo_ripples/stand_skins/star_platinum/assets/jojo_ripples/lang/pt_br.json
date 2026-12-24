@@ -1,7 +1,6 @@
 {
   "jojo_ripples.skill.time_stop": "\"Star Platinum, O Mundo!\"",
   "jojo_ripples.skill.time_stop.desc": "Star Platinum para o tempo, e só você pode agir nele.\nSegure para carregar: quanto mais carga, mais longa a parada. Um atordoamento ou um empurrão forte a interrompe. Aperte duas vezes rápido para uma parada de emergência.\nCom a carga completa, o Cancelamento Temporário é liberado: segure %s e aperte para pausar.\nSoltar antes da metade da carga não faz nada. As mesmas interrupções entre os dois toques da parada de emergência também a cancelam. O Cancelamento Temporário vem depois da abertura e mantém o resto da parada.",
-  "jojo_ripples.skill.time_stop.stats": "",
   "jojo_ripples.ability.time_stop": "\"Star Platinum, O Mundo!\" (%ss)",
   "jojo_ripples.ability.time_resume": "Tempo Volte",
   "jojo_ripples.ability.time_stop_blink": "\"Teleporte\" no tempo parado"

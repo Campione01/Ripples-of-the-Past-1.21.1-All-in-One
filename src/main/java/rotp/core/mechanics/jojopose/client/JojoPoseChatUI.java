@@ -7,8 +7,6 @@ import java.util.WeakHashMap;
 
 import rotp.core.client.ui.ClassicLook;
 import rotp.core.core.JojoMod;
-import rotp.core.mechanics.jojopose.ClJojoPosePacket;
-import rotp.core.mechanics.jojopose.JojoPoseAction;
 import rotp.core.mechanics.jojopose.JojoPoseSets.PoseRef;
 import rotp.core.mixin.client.screen.ChatScreenSuggestionsAccessor;
 
@@ -27,14 +25,11 @@ import net.minecraft.util.Mth;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
-import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
  * The pose list beside the chat (official ClientJojoPoseChatUI): a column at the right edge of the chat screen with the
- * poses the worn character may strike, scrolled with the mouse wheel; and the pose key (JojoPoseKey), which opens the
- * same list on its own screen, or ends the pose being held.
+ * poses the worn character may strike, scrolled with the mouse wheel.
  */
 @EventBusSubscriber(modid = JojoMod.MOD_ID, value = Dist.CLIENT)
 public final class JojoPoseChatUI {
@@ -155,22 +150,6 @@ public final class JojoPoseChatUI {
 	/** Whether poses are hidden above and below the shown ones: {above, below}. */
 	static boolean[] scrollCues(int first, int shown, int total) {
 		return new boolean[] { first > 0, first + shown < total };
-	}
-
-	@SubscribeEvent
-	public static void onPoseKey(ClientTickEvent.Post event) {
-		Minecraft mc = Minecraft.getInstance();
-		while (JojoPoseKey.KEY.consumeClick()) {
-			if (mc.player == null) {
-				continue;
-			}
-			if (JojoPoseAction.getPose(mc.player) != null) {
-				PacketDistributor.sendToServer(ClJojoPosePacket.stop());
-			}
-			else if (mc.screen == null) {
-				mc.setScreen(new JojoPoseScreen());
-			}
-		}
 	}
 
 	/** The poses stacked up from the chat's input box; as many as fit show, the wheel moves through the rest. */

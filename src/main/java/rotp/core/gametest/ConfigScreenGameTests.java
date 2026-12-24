@@ -40,8 +40,8 @@ public final class ConfigScreenGameTests {
 			Stream.of("title", "category", "page.client", "page.gameplay", "read_only.not_op",
 					"read_only.no_world", "loading", "unsupported", "no_answer", "retry", "reset", "reset_section", "reset_section_title",
 					"reset_all", "reset_all_title", "confirm_reset", "default", "range", "range_from", "range_above_zero", "needs",
-					"flag.sent_to_server", "flag.sent_to_players", "flag.restart_world", "flag.restart_game", "list.empty", "list.values",
-					"list.add", "list.remove", "list.keep", "list.discard", "list.discard_question", "preset_shows_first", "preset_read_only",
+					"flag.restart_world", "flag.restart_game", "list.empty", "list.values",
+					"list.add", "list.remove", "list.keep", "list.discard", "list.discard_question", "preset_read_only",
 					"preview.title", "preview.changes", "preview.none", "preview.apply", "preview.restart", "status.saved", "status.reset",
 					"status.preset_applied", "status.waiting", "status.no_answer", "status.forbidden", "status.invalid_value",
 					"status.unavailable", "status.unknown_key", "status.unknown_group", "status.unknown_preset", "status.save_failed",
@@ -53,9 +53,9 @@ public final class ConfigScreenGameTests {
 					.map(key -> ConfigWidgetRules.SECTION_TEXT + key),
 			Stream.of("standArrowMode.none", "standArrowMode.least_taken", "standArrowMode.not_taken",
 					"standBodyThroughWalls.standard", "standBodyThroughWalls.phasing").map(key -> ConfigWidgetRules.OPTION_TEXT + key),
-			Stream.of("standStatsTranslucency", "standStatsTranslucency.tooltip", "standStatsInvertBnW", "standStatsInvertBnW.tooltip",
-					"toggleDisableHotbars", "toggleDisableHotbars.tooltip").map(key -> ConfigWidgetRules.CLIENT_TEXT + key),
-			Stream.of("defaults", "defaults.desc", "defaults_title").map(key -> "jojo_ripples.config.preset." + key),
+			Stream.of("standStatsTranslucency", "standStatsInvertBnW", "toggleDisableHotbars")
+					.map(key -> ConfigWidgetRules.CLIENT_TEXT + key),
+			Stream.of("defaults", "defaults_title").map(key -> "jojo_ripples.config.preset." + key),
 			// the one chat line of a Resolve music file that cannot play
 			Stream.of("jojo_ripples.resolve_bgm.cannot_play"),
 			// the classic look's own: the official screen's words, and the question before its Reset
@@ -173,17 +173,16 @@ public final class ConfigScreenGameTests {
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 20)
-	public static void presetsNameOnlyRealSettingsAndHaveTheirText(GameTestHelper helper) {
+	public static void presetsNameOnlyRealSettingsAndHaveTheirNames(GameTestHelper helper) {
 		List<String> keys = CommonConfigEditor.entries().stream().map(ConfigEntry::key).toList();
 		List<String> problems = new ArrayList<>();
 		for (CoreConfigPresets.Preset preset : CoreConfigPresets.entries()) {
 			preset.values().keySet().stream().filter(key -> !keys.contains(key)).forEach(key -> problems.add(preset.id() + " names " + key));
 			for (String locale : LOCALES) {
 				JsonObject lang = readLang(locale);
-				for (String key : List.of("jojo_ripples.config.preset." + preset.id(), "jojo_ripples.config.preset." + preset.id() + ".desc")) {
-					if (stringOr(lang, key) == null && !SmallLocales.is(locale)) {
-						problems.add(locale + " " + key);
-					}
+				String key = "jojo_ripples.config.preset." + preset.id();
+				if (stringOr(lang, key) == null && !SmallLocales.is(locale)) {
+					problems.add(locale + " " + key);
 				}
 			}
 		}

@@ -5,6 +5,8 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 
+import javax.annotation.Nullable;
+
 import rotp.core.client.textsymbols.IconSymbols;
 import rotp.core.config.client.screen.PaperKit;
 
@@ -36,21 +38,21 @@ public final class LifeformPointsMeter {
         return Component.translatable(TEXT + (points == 1 ? "points.one" : "points"), points);
     }
 
-    /** A creature's tooltip line for how it stands; over the cap, the meter's own line. */
+    /** A creature's tooltip line for why it cannot be made now; over the cap, the meter's own line; null when nothing is to be said. */
+    @Nullable
     public static MutableComponent statusTooltip(LifeformBudgetView view, LifeformBudgetView.Fit fit, int points) {
         String key = TEXT + "status." + fit.name().toLowerCase(Locale.ROOT) + ".tooltip";
         return switch (fit) {
-            case FITS -> Component.translatable(key, view.left() - points);
+            case FITS, HUMANOID -> null;
             case WAITS -> Component.translatable(key, points, view.left());
             case TOO_BIG -> Component.translatable(key, view.cap());
             case OVER -> Component.translatable(TEXT + "tooltip.over", view.used(), view.cap());
-            case HUMANOID -> Component.translatable(key);
         };
     }
 
     /**
      * Hovering the meter: the points held of the cap, then every record holding some, the one freed soonest first, with
-     * the time it has left counted on by the client (nothing when none holds any); then how points are freed.
+     * the time it has left counted on by the client (nothing when none holds any).
      */
     public static List<Component> tooltip(LifeformBudgetView view, long now) {
         List<Component> lines = new ArrayList<>();
@@ -71,7 +73,6 @@ public final class LifeformPointsMeter {
                 lines.add(Component.translatable(TEXT + "tooltip.more", held.size() - TOOLTIP_RECORDS));
             }
         }
-        lines.add(Component.translatable(TEXT + "tooltip.release"));
         return lines;
     }
 

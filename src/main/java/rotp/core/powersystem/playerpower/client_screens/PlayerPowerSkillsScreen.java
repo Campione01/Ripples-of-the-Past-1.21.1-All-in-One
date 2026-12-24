@@ -26,6 +26,7 @@ import rotp.core.powersystem.playerpower.PlayerPowerData;
 import rotp.core.powersystem.playerpower.PlayerPowerType;
 import rotp.core.powersystem.unlockableskill.ClLearnSkillPacket;
 import rotp.core.powersystem.unlockableskill.UnlockableSkill;
+import rotp.core.util.functions.OptionalText;
 import com.mojang.blaze3d.systems.RenderSystem;
 
 import net.minecraft.ChatFormatting;
@@ -227,12 +228,14 @@ public class PlayerPowerSkillsScreen extends PlaceholderScreen {
 			text.append(learned ? Component.translatable("jojo_ripples.hamon.skills.learned").withStyle(ChatFormatting.DARK_GREEN)
 					: canLearn.isPositive() ? Component.translatable("jojo_ripples.stand_skills.learn")
 							: Component.translatable("jojo_ripples.hamon.skills.locked").withStyle(ChatFormatting.DARK_RED));
-			text.append("\n\n").append(selectedSkill.textDesc);
+			if (OptionalText.says(selectedSkill.textDesc)) {
+				text.append("\n\n").append(selectedSkill.textDesc);
+			}
 			if (!selectedSkill.unlocksAbilities.isEmpty()) {
 				text.append("\n\n").append(Component.translatable("jojo_ripples.hamon.skills.unlocks",
 						String.join(", ", selectedSkill.unlocksAbilities)).withStyle(ChatFormatting.DARK_GRAY));
 			}
-			if (selectedSkill.textControls != null) {
+			if (OptionalText.says(selectedSkill.textControls)) {
 				text.append("\n\n").append(Component.translatable("jojo_ripples.player_power.skills.controls",
 						selectedSkill.textControls).withStyle(ChatFormatting.DARK_GRAY));
 			}

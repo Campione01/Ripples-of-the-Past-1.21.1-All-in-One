@@ -77,11 +77,9 @@ public final class ConfigNoLimitSmokeTest {
 		require(own.contains("&&ConfigWidgetRules.noLimitValue(entry,value);") && !own.contains("1e8")
 						&& !own.contains("bounds()") && !own.contains("getAsDouble"),
 				"the value text keeps a no-limit line of its own");
-		require(compact("src/main/java/rotp/core/config/client/screen/ConfigTooltips.java")
-						.contains("lines.add(Component.translatable(TEXT+\"default\",PaperUi.valueText(entry,entry.defaultValue())));")
-						&& compact("src/main/java/rotp/core/config/client/screen/ConfigRowList.java")
-								.contains("PaperUi.valueText(entry,entry.defaultValue())"),
-				"the default's line does not go by the value text");
+		require(compact("src/main/java/rotp/core/config/client/screen/ConfigRowList.java")
+						.contains("PaperUi.valueText(entry,entry.defaultValue())"),
+				"the reset button's default does not go by the value text");
 	}
 
 	private static ConfigEntry number(String key, Kind kind, JsonElement value, Bounds bounds) {

@@ -380,7 +380,6 @@ public final class HamonPayloadContractSmokeTest {
 				"hamon.strength_stat.desc",
 				"hamon.control_stat.desc",
 				"hamon.breathing_stat.desc",
-				"jojo_ripples.hamon.training.average.desc",
 				"hamon.exercise.all.day_end_increase",
 				"hamon.stat_limited",
 				"mouseAtMeditationBar",

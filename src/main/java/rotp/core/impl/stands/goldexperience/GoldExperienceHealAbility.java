@@ -8,6 +8,7 @@ import rotp.core.api.entity.LivingRevivalKind;
 import rotp.core.api.healing.GoldExperienceHealKind;
 import rotp.core.api.healing.GoldExperienceLivingHealContext;
 import rotp.core.api.healing.GoldExperienceLivingHealExtensions;
+import rotp.core.core.JojoMod;
 import rotp.core.init.power.ModStandAbilities;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.init.ModStatusEffects;
@@ -70,6 +71,13 @@ public class GoldExperienceHealAbility extends NoPoseStandEntityAbility {
 			return abilityName(context, getHealPostfix(user));
 		}
 		return super.getName(context);
+	}
+
+	/** "heal" in the core's texts is Crazy Diamond's. An add-on's Stand with this move names it in its own texts. */
+	@Override
+	public String getTranslationKey(String postfix) {
+		return JojoMod.MOD_ID.equals(getResourceNamespace())
+				? JojoMod.MOD_ID + ".ability.gold_experience." + name() + postfix : super.getTranslationKey(postfix);
 	}
 
 	static String getHealPostfix(LivingEntity entityToHeal) {

@@ -94,11 +94,9 @@ public final class ConfigWidgetRules {
 	// JojoModConfig.BodyScale's section of the COMMON file
 	private static final String BODY_SCALE = "standBodyScale.";
 
-	// A switch that does nothing would lie to the player. This one belongs to the unfinished test key: LmbRmbKeyMapping.setKey
-	// writes it from the key binds screen, and all it gates is a test sound (InputHandler.doTheThing). The HUD layout's
-	// version is the file format's, not a setting: the layout itself is edited on its own screen. So is the Stand skin
-	// presets' version, the presets being picked on the Stand skins tab.
-	private static final Set<String> HIDDEN = Set.of("poseOnLmbRmb", "hudLayout.version", "standSkinPresets.version");
+	// The HUD layout's version is the file format's, not a setting: the layout itself is edited on its own screen. So is the
+	// Stand skin presets' version, the presets being picked on the Stand skins tab.
+	private static final Set<String> HIDDEN = Set.of("hudLayout.version", "standSkinPresets.version");
 
 	// A row that a StandConfigBindings rule names a section for goes there: these lists only order rows. A Stand's row is
 	// listed where it goes when its Stand is not there (phantomMomentLeadTicks, the world's Stand rules).
@@ -958,11 +956,6 @@ public final class ConfigWidgetRules {
 	/** The row's small text under its name: what the setting does, in one line. */
 	public static String tooltipKey(ConfigEntry entry) {
 		return labelKey(entry) + ".tooltip";
-	}
-
-	/** What the row's hover box adds to its small text (limits, costs, what it does to others); optional. */
-	public static String hoverKey(ConfigEntry entry) {
-		return labelKey(entry) + ".hover";
 	}
 
 	/** A readable name for a key that has no text yet: timeStopRangeChunks reads Time Stop Range Chunks. */

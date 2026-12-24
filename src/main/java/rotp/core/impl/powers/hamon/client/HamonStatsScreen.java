@@ -421,7 +421,7 @@ public class HamonStatsScreen extends PlaceholderScreen {
     private void renderExercisesAverageTooltip(GuiGraphics gui, HamonData data, Player player,
             int mouseX, int mouseY) {
         List<Component> tooltip = new ArrayList<>();
-        tooltip.add(Component.translatable("hamon.exercise.all.count.message",
+        tooltip.add(Component.translatable("hamon.exercise.all.count",
                 data.getCompleteExercisesCount(), HamonData.MAX_EXERCISES_NEEDED));
         float breathingIncrease = data.getBreathingIncrease(player, false);
         float breathingBonus = data.getTrainingBonus(player, true);
@@ -443,8 +443,6 @@ public class HamonStatsScreen extends PlaceholderScreen {
         else if (data.getCanSkipTrainingDays() > 0 && data.breathingCanGoDown(player)) {
             tooltip.add(Component.translatable("hamon.exercise.can_skip", data.getCanSkipTrainingDays()));
         }
-        // the bar's rule, once a line under it on the page
-        tooltip.add(Component.translatable("jojo_ripples.hamon.training.average.desc").withStyle(ChatFormatting.GRAY));
         renderWrappedTooltip(gui, tooltip, mouseX, mouseY);
     }
 

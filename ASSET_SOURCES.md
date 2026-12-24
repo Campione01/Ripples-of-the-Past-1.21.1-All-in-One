@@ -231,7 +231,6 @@ assets directly:
 | `assets/jojo_rotp_clothes/jojo_pose/jotaro_p3/data.json` | official file without the cap pose's `voice_line` (moved to the voice pack below) |
 | `assets/jojo_rotp_clothes/voicelines/jotaro_p3/{data,sounds}.json` | the official cap pose's two lines and clips, as a voice pack under the trigger `vl_jojo_pose/jotaro_p3/cap`; subtitles point to this port's existing keys |
 | `assets/jojo_ripples/textures/gui/sprites/widget/pose_slot.png`, `pose_slot_selection.png` | official pose list slot sprites, unchanged |
-| `jojo_ripples.key.jojo_pose(.desc)`, `jojo_ripples.screen.jojo_poses(.none)` (en_us, zh_cn, zh_tw) | written for this port |
 <!-- end OFFPOSES -->
 
 <!-- lane HUD-V1 (R775) -->

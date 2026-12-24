@@ -59,7 +59,6 @@ public class ClientModSettings {
 		public boolean resolveShaders = true;
 		public boolean timeStopAnimation = true;
 		public boolean standMotionTilt = true;
-		public boolean poseOnLmbRmb = true;
 		public boolean standAimMarker = false;
 		public float standTransparency = DEFAULT_STAND_TRANSPARENCY;
 		public float standOthersTransparency = DEFAULT_STAND_TRANSPARENCY;

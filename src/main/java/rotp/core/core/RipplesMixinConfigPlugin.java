@@ -31,7 +31,8 @@ public class RipplesMixinConfigPlugin implements IMixinConfigPlugin {
 		if (!ENABLE_DEBUG_MIXINS && mixinName.startsWith("debughelper.")) {
 			return false;
 		}
-		if (mixinName.startsWith("client.gui.Config") && (mixinName.endsWith("ResetConfirmMixin") || mixinName.equals("client.gui.ConfigSectionScreenAccessor"))) {
+		if (mixinName.startsWith("client.gui.Config") && (mixinName.endsWith("ResetConfirmMixin") || mixinName.equals("client.gui.ConfigSectionScreenAccessor")
+				|| mixinName.equals("client.gui.ConfigSectionCommentMixin"))) {
 			return ConfigResetHooks.present();
 		}
 		return irisRender.shouldApply(mixinName) && bosses.shouldApply(targetClassName, mixinName);

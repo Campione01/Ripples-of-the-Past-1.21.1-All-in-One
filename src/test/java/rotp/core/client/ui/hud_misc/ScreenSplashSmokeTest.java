@@ -117,8 +117,7 @@ public final class ScreenSplashSmokeTest {
 		String[] languages = { "en_us", "es_es", "ja_jp", "ru_ru", "uk_ua", "zh_cn", "zh_tw", "de_de", "fr_fr", "ko_kr" };
 		for (String language : languages) {
 			String text = Files.readString(root.resolve("resources/assets/jojo_ripples/lang/" + language + ".json"));
-			check(text.contains("\"jojo_ripples.config.client.screenSplash\": \"")
-					&& text.contains("\"jojo_ripples.config.client.screenSplash.tooltip\": \""), language + " lacks the setting's text");
+			check(text.contains("\"jojo_ripples.config.client.screenSplash\": \""), language + " lacks the setting's name");
 		}
 
 		System.out.println("Screen splash smoke test passed");

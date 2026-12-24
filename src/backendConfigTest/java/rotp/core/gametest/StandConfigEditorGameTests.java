@@ -121,7 +121,9 @@ public final class StandConfigEditorGameTests {
 		Set<String> texts = new HashSet<>();
 		for (ConfigEntry row : rows) {
 			texts.add(ConfigWidgetRules.labelKey(row));
-			texts.add(ConfigWidgetRules.tooltipKey(row));
+			if (english.has(ConfigWidgetRules.tooltipKey(row))) { // a description is optional
+				texts.add(ConfigWidgetRules.tooltipKey(row));
+			}
 			row.choices().forEach(choice -> texts.add(ConfigWidgetRules.optionKey(row, choice)));
 		}
 		for (String group : ConfigWidgetRules.CARD_GROUPS) {

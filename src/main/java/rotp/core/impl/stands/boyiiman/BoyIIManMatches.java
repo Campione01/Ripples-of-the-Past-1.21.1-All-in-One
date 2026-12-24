@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import javax.annotation.Nullable;
@@ -19,6 +20,7 @@ import rotp.core.api.stand.StandUserSize;
 import rotp.core.command.commands.RockPaperScissorsCommand;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.npc.rps.RockPaperScissorsGame;
+import rotp.core.impl.stands.boyiiman.BoyIIManAbilityMessagePacket.Message;
 import rotp.core.impl.stands.boyiiman.BoyIIManTheft.StolenRef;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.init.ModStatusEffects;
@@ -60,7 +62,7 @@ public final class BoyIIManMatches {
 	public static final double CHALLENGE_RANGE = 8.0;
 	public static final int INACTIVITY_TICKS = 30 * 20;
 	public static final int MAX_RESOLVE_LEVEL = 4;
-	private static final String KEY = "jojo_ripples.boy_ii_man.rps.";
+	static final String KEY = "jojo_ripples.boy_ii_man.rps.";
 	private static final Map<UUID, Match> MATCHES = new HashMap<>();
 
 	private BoyIIManMatches() {}
@@ -276,9 +278,8 @@ public final class BoyIIManMatches {
 				else if (BoyIIManTheft.trySteal(challenger, target, stolen)) {
 					stealEffects(target);
 					voice(challenger, ModSoundEvents.OYANAGI_STEAL);
-					Component name = stolen.displayName();
-					tell(challenger, "ability_stolen_thief", name);
-					tell(target, "ability_stolen_victim", name, challenger.getDisplayName());
+					tellAbility(challenger, Message.STOLEN_THIEF, stolen, null);
+					tellAbility(target, Message.STOLEN_VICTIM, stolen, challenger.getDisplayName());
 				}
 			}
 		}
@@ -288,9 +289,8 @@ public final class BoyIIManMatches {
 			voice(challenger, ModSoundEvents.OYANAGI_MATCH_LOSE);
 			StolenRef returned = BoyIIManTheft.returnOne(challenger, target);
 			if (returned != null) {
-				Component name = returned.displayName();
-				tell(target, "ability_returned_victim", name);
-				tell(challenger, "ability_returned_thief", name);
+				tellAbility(target, Message.RETURNED_VICTIM, returned, null);
+				tellAbility(challenger, Message.RETURNED_THIEF, returned, null);
 			}
 			else {
 				tell(target, "nothing_to_return");
@@ -396,6 +396,13 @@ public final class BoyIIManMatches {
 	private static void tell(@Nullable Entity entity, String key, Object... args) {
 		if (entity instanceof ServerPlayer player) {
 			player.sendSystemMessage(Component.translatable(KEY + key, args));
+		}
+	}
+
+	private static void tellAbility(Entity entity, Message message, StolenRef ability, @Nullable Component thief) {
+		if (entity instanceof ServerPlayer player) {
+			PacketDistributor.sendToPlayer(player,
+					new BoyIIManAbilityMessagePacket(message, ability, Optional.ofNullable(thief)));
 		}
 	}
 

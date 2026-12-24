@@ -106,7 +106,8 @@ public class Ability {
 	protected Component abilityName(Power<?> context, String postfix, Object... args) {
 		String translationKey = getTranslationKey(postfix);
 		if (context instanceof StandPower standPower && StandSkinsLoader.getInstance() != null) {
-			StandSkin skin = StandSkinsLoader.getInstance().getSkin(standPower);
+			StandSkin skin = borrowedFromStand != null ? StandSkinsLoader.getInstance().getDefaultSkin(borrowedFromStand)
+					: StandSkinsLoader.getInstance().getSkin(standPower);
 			if (skin != null) {
 				return skin.translatable(translationKey, args);
 			}

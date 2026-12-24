@@ -21,7 +21,10 @@ import rotp.core.client.util.functions.ShortenText;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.powers.hamon.ModHamonSkills;
 import rotp.core.impl.powers.hamon.client.HamonSkillsText;
+import rotp.core.impl.stands.StandInitCrazyDiamond;
 import rotp.core.init.ModItems;
+import rotp.core.init.power.ModStands;
+import rotp.core.powersystem.MovesetBuilder;
 import rotp.core.powersystem.standpower.StandUnlockableSkill;
 
 import net.minecraft.gametest.framework.GameTest;
@@ -29,6 +32,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
+import net.minecraft.network.chat.contents.KeybindContents;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.DyeColor;
@@ -84,6 +88,25 @@ public final class ShortenedKeyNameGameTests {
 		expect(helper, null, ShortenText.shortenedTranslatable(none), none, null);
 		expect(helper, null, ShortenText.shortenedTranslatable(none, 7), none, null);
 		helper.succeed();
+	}
+
+	// a server knows no keys and writes the mapping's name in their place
+	@GameTest(template = "empty", timeoutTicks = 20)
+	public static void aCardLetsTheClientNameItsKey(GameTestHelper helper) {
+		Component controls = assertAsksForKey(helper, MovesetBuilder.MANUAL_CONTROL, MovesetBuilder.MANUAL_CONTROL_KEY_NAME);
+		helper.assertValueEqual(controls.getString(), MovesetBuilder.MANUAL_CONTROL_KEY_NAME, "The card's line");
+		assertAsksForKey(helper, StandInitCrazyDiamond.UNCRAFT, StandInitCrazyDiamond.UNCRAFT_KEY_NAME);
+		assertAsksForKey(helper, "choose_lifeform", ModStands.SWITCH_SPECIAL.keyMappingName);
+		helper.succeed();
+	}
+
+	private static Component assertAsksForKey(GameTestHelper helper, String skill, String keyName) {
+		Component controls = StandSkillText.controls(null, null, StandUnlockableSkill.startingAbility(skill));
+		helper.assertTrue(controls.getContents() instanceof TranslatableContents text && text.getArgs().length == 1
+				&& text.getArgs()[0] instanceof Component key && key.getContents() instanceof KeybindContents keybind
+				&& keybind.getName().equals(keyName), "The card of " + skill + " does not ask for " + keyName + ": " + controls);
+		helper.assertTrue(controls.getString().contains(keyName), "The card of " + skill + " does not write its key: " + controls.getString());
+		return controls;
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 20)

@@ -9,9 +9,9 @@ import java.util.Set;
 import java.util.function.BooleanSupplier;
 
 /**
- * The raw presses of the mouse buttons in the current client tick, as 1.16's InputHandler took both buttons' clicks at
- * the start of a tick (:343-349), and the presses replayed for a vanilla attack or use click that came with no raw press
- * of its button, kept until their key mapping is up. Free of client classes so that a GameTest can ask it.
+ * The raw presses of the mouse buttons in the current client tick, and the presses replayed for a vanilla attack or use
+ * click that came with no raw press of its button, kept until their key mapping is up. Free of client classes so that a
+ * GameTest can ask it.
  */
 public final class RawMouseClicks<K> {
 	private final Set<K> pressedThisTick = new HashSet<>();
@@ -19,11 +19,6 @@ public final class RawMouseClicks<K> {
 
 	public void rawPress(K button) {
 		pressedThisTick.add(button);
-	}
-
-	/** Whether the button had a raw press since the last client tick ended: 1.16's LMB+RMB pose took both in one tick. */
-	public boolean pressedThisTick(K button) {
-		return pressedThisTick.contains(button);
 	}
 
 	/**

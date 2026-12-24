@@ -1,6 +1,9 @@
 package rotp.core.gametest;
 
 import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.UUID;
 
 import com.mojang.authlib.GameProfile;
@@ -12,6 +15,7 @@ import rotp.core.core.JojoRegistries;
 import rotp.core.entityattachment.PlayerOneTimeNotifications;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.power.ModPlayerPowers;
+import rotp.core.powersystem.MovesetBuilder;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
@@ -19,6 +23,7 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.type.StandType;
 
 import net.minecraft.ChatFormatting;
+import net.minecraft.commands.CommandSource;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -27,6 +32,7 @@ import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.TextColor;
+import net.minecraft.network.chat.contents.KeybindContents;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.players.PlayerList;
@@ -129,6 +135,26 @@ public final class OneTimeNotificationGameTests {
 		helper.assertTrue(click != null && click.getAction() == ClickEvent.Action.SUGGEST_COMMAND
 				&& "/jojocontrols".equals(click.getValue()), "The link does not suggest /jojocontrols");
 		helper.assertTrue(TextColor.fromLegacyFormat(ChatFormatting.GREEN).equals(link.getStyle().getColor()), "The link is not green");
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 20)
+	public static void theTutorialLetsTheClientNameManualControlsKey(GameTestHelper helper) {
+		List<Component> told = new ArrayList<>();
+		CommandSource reader = new CommandSource() {
+			@Override public void sendSystemMessage(Component message) { told.add(message); }
+			@Override public boolean acceptsSuccess() { return true; }
+			@Override public boolean acceptsFailure() { return true; }
+			@Override public boolean shouldInformAdmins() { return false; }
+		};
+		var server = helper.getLevel().getServer();
+		server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSource(reader), JojoControlsCommand.LITERAL + " 4");
+		List<String> keys = told.stream().flatMap(message -> message.getSiblings().stream())
+				.filter(part -> part.getContents() instanceof TranslatableContents page && page.getKey().equals("jojo.chat.command.controls.stand"))
+				.flatMap(page -> Arrays.stream(((TranslatableContents) page.getContents()).getArgs()))
+				.map(key -> key instanceof Component name && name.getContents() instanceof KeybindContents keybind ? keybind.getName() : "no key: " + key)
+				.toList();
+		helper.assertValueEqual(keys, List.of("jojo_ripples.key.toggle_stand", MovesetBuilder.MANUAL_CONTROL_KEY_NAME), "The keys on the Stand's page");
 		helper.succeed();
 	}
 

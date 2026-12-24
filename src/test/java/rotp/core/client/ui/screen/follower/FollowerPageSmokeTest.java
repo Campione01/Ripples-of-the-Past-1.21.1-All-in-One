@@ -129,8 +129,7 @@ public final class FollowerPageSmokeTest {
 		List<Component> texts = List.of(FollowerStandLine.of(standRow(MR_PRESIDENT, 840, 8, 0), 0).detail(),
 				FollowerStandLine.of(standRow(MR_PRESIDENT, -1, 0, 2), 0).detail(),
 				FollowerStandLine.of(standRow(MR_PRESIDENT, 840, 1, 0), 0).detail(),
-				Component.translatable("jojo_ripples.order.president_room"),
-				Component.translatable("jojo_ripples.order.president_room.desc"));
+				Component.translatable("jojo_ripples.order.president_room"));
 		for (String locale : List.of("en_us", "zh_tw", "zh_cn")) {
 			com.google.gson.JsonObject lang = langFile(locale);
 			for (Component text : texts) {
@@ -386,10 +385,8 @@ public final class FollowerPageSmokeTest {
 				GOLD_EXPERIENCE, 10F, 10F, ResourceLocation.withDefaultNamespace("overworld"), Vec3.ZERO, true, false,
 				FollowerMode.IDLE, null, List.of(), List.of(), 0, false, 9000L, -1L, true);
 		List<Component> still = FollowerTooltips.row(permanent, 0L, title, standName, place);
-		check(still.stream().anyMatch(line -> key(line).equals("jojo_ripples.lifeforms.tooltip.holds_none")),
-				"a permanent lifeform holds no points any more");
-		check(key(still.get(still.size() - 1)).equals("jojo_ripples.followers.forget.tooltip"),
-				"a permanent lifeform: view only, it may only be taken off");
+		check(still.size() == 3 && key(still.get(1)).equals("jojo_ripples.followers.tooltip.health") && still.get(2) == place,
+				"a permanent lifeform holds no points and has no limit to tell: title, health, place: " + still);
 		FollowerRow away = new FollowerRow(new UUID(13, 13), -1, ResourceLocation.withDefaultNamespace("cat"), null, null, 10F,
 				10F, ResourceLocation.withDefaultNamespace("overworld"), Vec3.ZERO, false, false, FollowerMode.IDLE, null,
 				List.of(), List.of(), 0);
@@ -607,8 +604,6 @@ public final class FollowerPageSmokeTest {
 			}
 			check(placeholders(lang.get("jojo_ripples.followers.aimed_destination").getAsString()) == 3,
 					locale + " aimed_destination");
-			check(lang.get("jojo_ripples.skill.command_lifeform.desc").getAsString().split("\n").length == 2,
-					locale + " Order does not say Sneak + Order opens the panel");
 		}
 	}
 

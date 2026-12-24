@@ -18,6 +18,10 @@ import rotp.core.powersystem.standpower.entity.EntityStandType;
 import net.minecraft.resources.ResourceLocation;
 
 public class StandInitCrazyDiamond {
+	public static final String UNCRAFT = "uncraft";
+	/** Stands in for the player's own key in a text, as {@link MovesetBuilder#MANUAL_CONTROL_KEY_NAME} does. */
+	public static final String UNCRAFT_KEY_NAME = "jojo_ripples.skill.uncraft";
+	public static final InputKey DEFAULT_UNCRAFT_INPUT = InputKey.I;
 
 	@ApiStatus.Internal
 	public static EntityStandType create(ResourceLocation id) {
@@ -100,7 +104,7 @@ public class StandInitCrazyDiamond {
 				})
 
 				.addAbility("repair_item", ModStandAbilities.CD_REPAIR_ITEM)
-				.addAbility("uncraft", ModStandAbilities.CD_UNCRAFT_ITEM)
+				.addAbility(UNCRAFT, ModStandAbilities.CD_UNCRAFT_ITEM)
 				.addAbility("heal", ModStandAbilities.CD_HEAL, ability -> {
 					ability.resolveLevelToUnlock(1);
 				})
@@ -130,14 +134,14 @@ public class StandInitCrazyDiamond {
 					.bind("grab", InputMethod.CLICK, MovesetBuilder.DEFAULT_GRAB_INPUT)
 					.bind("grab_throw", InputMethod.HOLD, MovesetBuilder.DEFAULT_GRAB_THROW_INPUT)
 					.bind("guard", InputMethod.HOLD, InputKey.RMB)
-					.bind("uncraft", InputMethod.HOLD, InputKey.I)
+					.bind(UNCRAFT, InputMethod.HOLD, DEFAULT_UNCRAFT_INPUT)
 					.makeHotbar(0, USE_SPECIAL, SWITCH_SPECIAL)
 					.addToHotbar("block_bullet", 0, InputMethod.CLICK)
 					.addToHotbar("blood_cutter", 0, InputMethod.CLICK)
 					.addToHotbar("bearing_shot", 0, InputMethod.HOLD)
 					.addToHotbar("repair_item", 0, InputMethod.HOLD)
 					.addHotbarSlotVariation("revert_state", "repair_item", InputKey.Modifier.SHIFT, InputMethod.HOLD)
-					.addToHotbar("uncraft", 0, InputMethod.HOLD)
+					.addToHotbar(UNCRAFT, 0, InputMethod.HOLD)
 					.addToHotbar("heal", 0, InputMethod.HOLD)
 					.addToHotbar("restore_terrain", 0, InputMethod.HOLD)
 					.addToHotbar("block_anchor", 0, InputMethod.HOLD)
@@ -153,7 +157,7 @@ public class StandInitCrazyDiamond {
 					.bind("grab", InputMethod.CLICK, MovesetBuilder.DEFAULT_GRAB_INPUT)
 					.bind("grab_throw", InputMethod.HOLD, MovesetBuilder.DEFAULT_GRAB_THROW_INPUT)
 					.bind("guard", InputMethod.HOLD, InputKey.RMB)
-					.bind("uncraft", InputMethod.HOLD, InputKey.I)
+					.bind(UNCRAFT, InputMethod.HOLD, DEFAULT_UNCRAFT_INPUT)
 				.finalizeControlScheme()
 
 
@@ -175,7 +179,7 @@ public class StandInitCrazyDiamond {
 						.setUnlockedByTraining()
 						.withAbility("revert_state")
 						.prerequisiteSkill("repair_item"))
-				.addSkill(StandUnlockableSkill.unlockableAbility("uncraft", 0)
+				.addSkill(StandUnlockableSkill.unlockableAbility(UNCRAFT, 0)
 						.prerequisiteSkill("repair_item", "revert_state"))
 
 				.addSkill(StandUnlockableSkill.unlockableAbility("heal", 100))

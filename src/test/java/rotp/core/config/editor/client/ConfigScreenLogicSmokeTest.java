@@ -1124,9 +1124,8 @@ public final class ConfigScreenLogicSmokeTest {
 						&& controls.contains("value.getAsString():ConfigWidgetRules.boxNumber(entry,entry.kind(),value);"),
 				"the slider and the number box read and type in the unit");
 		String tooltips = compactSource("src/main/java/rotp/core/config/client/screen/ConfigTooltips.java");
-		check(tooltips.contains("returnPaperUi.withUnit(entry,ConfigWidgetRules.fieldNumber(entry,kind,raw));")
-						&& tooltips.contains("lines.add(Component.translatable(TEXT+\"default\",PaperUi.valueText(entry,entry.defaultValue())));"),
-				"the range and default lines stay, in the unit");
+		check(tooltips.contains("returnPaperUi.withUnit(entry,ConfigWidgetRules.fieldNumber(entry,kind,raw));"),
+				"a refused number names its range in the unit");
 		check(compactSource("src/main/java/rotp/core/config/client/screen/PaperUi.java")
 						.contains("caseINTEGER,DECIMAL->Component.literal(withUnit(entry,ConfigWidgetRules.valueNumber(entry,value)));"),
 				"a value's text carries its unit");
@@ -1573,13 +1572,13 @@ public final class ConfigScreenLogicSmokeTest {
 	}
 
 	private static void deadSwitchesAreNotShown() {
-		ConfigEntry dead = new ConfigEntry("poseOnLmbRmb", "controls", Side.CLIENT, Kind.BOOLEAN, null, new JsonPrimitive(false),
-				new JsonPrimitive(false), null, null, List.of(), Restart.NONE, false, null);
+		ConfigEntry dead = new ConfigEntry("hudLayout.version", "hudLayout", Side.CLIENT, Kind.INTEGER, null, new JsonPrimitive(1),
+				new JsonPrimitive(1), null, null, List.of(), Restart.NONE, false, null);
 		ConfigEntry live = new ConfigEntry("standFadeInView", "standDisplay", Side.CLIENT, Kind.BOOLEAN, null, new JsonPrimitive(false),
 				new JsonPrimitive(false), null, null, List.of(), Restart.NONE, false, null);
 		List<Section> sections = ConfigWidgetRules.sections(Side.CLIENT, List.of(dead, live));
 		check(sections.size() == 1 && sections.getFirst().entries().size() == 1 && sections.getFirst().entries().getFirst() == live,
-				"a switch nothing reads must not be offered");
+				"a file format's version must not be offered as a setting");
 	}
 
 	private static void theFadeWorksWithATranslucentStandOnly() {

@@ -22,41 +22,26 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * zh_cn must translate every en_us key; the 1.16 zh_cn values of the Stand removal items
- * and the Hamon / time-stop voice subtitles stay as they were in 1.16, but for two typo corrections.
+ * zh_cn must translate every en_us key; the 1.16 zh_cn values of the Stand removal items stay as they were in 1.16.
  */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class ZhCnLangParityGameTests {
 	private ZhCnLangParityGameTests() {}
 
-	// 1.16 assets/jojo/lang/zh_cn.json values, namespace jojo -> jojo_ripples; R775 text pass: the removal items and the
-	// bubble launcher subtitle carry the later wording
+	// 1.16 assets/jojo/lang/zh_cn.json values, namespace jojo -> jojo_ripples; R775 text pass: the removal items carry the
+	// later wording
 	private static final Map<String, String> VALUES_116 = new LinkedHashMap<>();
 	static {
 		VALUES_116.put("item.jojo_ripples.stand_remover", "移除替身");
 		VALUES_116.put("item.jojo_ripples.stand_eject", "弹出替身");
-		VALUES_116.put("item.jojo_ripples.stand_full_clear", "彻底清除替身");
+		VALUES_116.put("item.jojo_ripples.stand_full_clear", "清除所有替身数据");
 		VALUES_116.put("item.jojo_ripples.stand_remover_one_time", "移除替身（一次性）");
 		VALUES_116.put("item.jojo_ripples.stand_eject_one_time", "弹出替身（一次性）");
-		VALUES_116.put("item.jojo_ripples.stand_full_clear_one_time", "彻底清除替身（一次性）");
+		VALUES_116.put("item.jojo_ripples.stand_full_clear_one_time", "清除所有替身数据（一次性）");
 		// R775 text pass: the 1.16 hint did not match the English and zh_tw text
 		VALUES_116.put("item.jojo_ripples.stand_full_clear.hint", "同时清除已学的替身技能，并重置『箭』的经验消耗惩罚");
 		VALUES_116.put("item.jojo_ripples.creative_only_tooltip", "仅限创造");
-		VALUES_116.put("jojo_ripples.subtitle.hamon_of_the_sun", "\"太阳的波纹!\"");
-		// R773 corrects two 1.16 typos: the doubled '！!' (the other subtitles end in one '!') and 究级 for 究极
-		VALUES_116.put("jojo_ripples.subtitle.this_is_sendo", "\"这就是仙道!\"");
-		VALUES_116.put("jojo_ripples.subtitle.this_is_sendo_power", "\"这是仙道的力量!\"");
-		VALUES_116.put("jojo_ripples.subtitle.hamon_punch", "\"波纹之拳!\"");
-		VALUES_116.put("jojo_ripples.subtitle.hamon_overdrive_beat", "\"波纹疾走的律动!\"");
-		VALUES_116.put("jojo_ripples.subtitle.sun_vibration", "\"太阳的震动!\"");
-		VALUES_116.put("jojo_ripples.subtitle.hamon_spark", "\"波纹火花!\"");
-		VALUES_116.put("jojo_ripples.subtitle.hamon_of_flame", "\"火焰波纹疾走!\"");
-		VALUES_116.put("jojo_ripples.subtitle.popow_pow_pow", "啵啵,啵,啵");
-		VALUES_116.put("jojo_ripples.subtitle.run_away", "\"你给陆哒呦!!\"");
-		VALUES_116.put("jojo_ripples.subtitle.secret_hamon_bubble_launcher", "\"究极奥义：泡泡发射!\"");
-		VALUES_116.put("jojo_ripples.subtitle.disc_shaped_hamon_cutter", "\"圆盘形泡沫回旋切割!\"");
-		VALUES_116.put("jojo_ripples.subtitle.tomare_toki_yo", "\"时间!停止吧！\"");
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 20)
@@ -75,7 +60,7 @@ public final class ZhCnLangParityGameTests {
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 20)
-	public static void zhCnKeeps116RemoverAndSubtitleText(GameTestHelper helper) {
+	public static void zhCnKeeps116RemoverText(GameTestHelper helper) {
 		JsonObject en = readLang("en_us");
 		JsonObject zh = readLang("zh_cn");
 		for (Map.Entry<String, String> entry : VALUES_116.entrySet()) {

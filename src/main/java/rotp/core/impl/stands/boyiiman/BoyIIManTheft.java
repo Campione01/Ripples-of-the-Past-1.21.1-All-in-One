@@ -108,10 +108,19 @@ public final class BoyIIManTheft {
 			return standId + "|" + name;
 		}
 
-		public Component displayName() {
-			StandType type = StandType.fromId(standId);
-			Ability ability = type != null ? type.getBaseMoveset().getAbility(name) : null;
-			return ability != null ? ability.getName(null) : Component.literal(name);
+		/**
+		 * The name the skill bar of {@code reader} gives the ability: as their own Stand's, in the look it wears, or as one
+		 * they hold from another Stand. Client only: a dedicated server cannot load the looks, and throws.
+		 */
+		public Component displayName(LivingEntity reader) {
+			StandPower power = StandPower.get(reader);
+			if (power == null) {
+				return Component.literal(name);
+			}
+			StandType own = power.getPowerType();
+			Ability ability = own != null && own.getId().equals(standId) ? power.getMoveset().getAbility(name)
+					: borrow(this, own != null ? own.getId() : standId);
+			return ability != null ? ability.getName(power) : Component.literal(name);
 		}
 	}
 

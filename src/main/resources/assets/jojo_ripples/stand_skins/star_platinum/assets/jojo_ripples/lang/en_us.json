@@ -1,7 +1,6 @@
 {
   "jojo_ripples.skill.time_stop": "\"Star Platinum, The World!\"",
-  "jojo_ripples.skill.time_stop.desc": "Star Platinum stops time, and only you can act in it.\nHold to charge: a longer charge stops longer. A stun or a strong knockback breaks it. Press twice fast for an emergency stop.\nA full charge unlocks Temporary Cancel: hold %s and press to pause.",
-  "jojo_ripples.skill.time_stop.stats": "Letting go before half the charge does nothing. The same breaks between the two presses of an emergency stop cancel it too. Temporary Cancel comes after the opening and keeps the rest of the stop.",
+  "jojo_ripples.skill.time_stop.desc": "Star Platinum stops the flow of time for a brief moment, allowing only you to act freely while time is frozen.",
   "jojo_ripples.ability.time_stop": "\"Star Platinum, The World!\" (%ss)",
   "jojo_ripples.ability.time_resume": "Resume time",
   "jojo_ripples.ability.time_stop_blink": "Quick move"
