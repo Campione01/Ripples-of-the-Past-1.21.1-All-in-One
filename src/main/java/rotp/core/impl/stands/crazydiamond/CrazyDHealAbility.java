@@ -171,6 +171,12 @@ public class CrazyDHealAbility extends StandEntityAbility {
 	 */
 	static ActionTarget getCrosshairEntityTarget(LivingEntity user, Level level, Predicate<Entity> worksOn,
 			boolean pressedBlockGivesWay) {
+		ActionTarget target = getCrosshairTarget(user, level, pressedBlockGivesWay);
+		return isValidEntityTarget(user, target, level, worksOn) ? target : ActionTarget.EMPTY;
+	}
+
+	/** What {@link #getCrosshairEntityTarget} looks at before it asks for an entity in range: an entity, a block or nothing. */
+	static ActionTarget getCrosshairTarget(LivingEntity user, Level level, boolean pressedBlockGivesWay) {
 		if (user == null) {
 			return ActionTarget.EMPTY;
 		}
@@ -191,7 +197,7 @@ public class CrazyDHealAbility extends StandEntityAbility {
 		if (pressedBlockGivesWay) {
 			target = pastBlockWithoutCollision(user, target, wallsHideEntities);
 		}
-		return isValidEntityTarget(user, target, level, worksOn) ? target : ActionTarget.EMPTY;
+		return target;
 	}
 
 	// the camera entity of 1.16's crosshair: the Stand under manual control, otherwise its user
@@ -232,7 +238,7 @@ public class CrazyDHealAbility extends StandEntityAbility {
 								.canTarget(target));
 	}
 
-	private static boolean isValidEntityTarget(LivingEntity user, ActionTarget target, Level level,
+	static boolean isValidEntityTarget(LivingEntity user, ActionTarget target, Level level,
 			Predicate<Entity> worksOn) {
 		if (target.getType() != TargetType.ENTITY || target.isEmpty(level)) {
 			return false;

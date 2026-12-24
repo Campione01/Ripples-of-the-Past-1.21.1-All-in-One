@@ -1216,7 +1216,7 @@
   "jojo.message.action_condition.ge_heal_full_hp": "Vous n'êtes pas blessé(e)",
   "jojo.message.action_condition.ge_heal_full_hp.other": "%s n'est pas blessé(e)",
   "jojo_ripples.skill.revert_state": "Rétablir l'état",
-  "jojo_ripples.skill.revert_state.desc": "Rétablit l'état de certaines entités et objets, comme désamorcer la TNT ou rechanger le verre en sable.",
+  "jojo_ripples.skill.revert_state.desc": "Rétablit l'état de certaines entités et de blocs posés, comme désamorcer la TNT ou rechanger le verre en sable.",
   "jojo_ripples.skill.revert_state.controls": "Maintenir %s + capacité spéciale",
   "jojo_ripples.ability.revert_state": "Rétablir l'état",
   "jojo.message.action_condition.item_offhand": "Vous devez tenir l'objet en main secondaire",

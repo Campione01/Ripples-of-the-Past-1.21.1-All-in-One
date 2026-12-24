@@ -1618,7 +1618,7 @@
   "jojo.message.action_condition.ge_heal_full_hp": "負傷していません",
   "jojo.message.action_condition.ge_heal_full_hp.other": "%s は負傷していません",
   "jojo_ripples.skill.revert_state": "状態を戻す",
-  "jojo_ripples.skill.revert_state.desc": "一部のエンティティやアイテムの状態を元に戻す。着火したTNTの解除やガラスを砂に戻すことなどができる。",
+  "jojo_ripples.skill.revert_state.desc": "一部のエンティティや設置されたブロックの状態を元に戻す。着火したTNTの解除やガラスを砂に戻すことなどができる。",
   "jojo_ripples.skill.revert_state.controls": "%s を押しながら特殊能力を長押し",
   "jojo_ripples.ability.revert_state": "状態を戻す",
   "jojo.message.action_condition.item_offhand": "オフハンドにアイテムを持つ必要がある",
