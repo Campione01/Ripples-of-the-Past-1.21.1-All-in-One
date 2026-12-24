@@ -240,7 +240,7 @@ public class InputHandler {
 		if (mc.player == null || mc.screen != null && !(mc.screen instanceof AbilitySelectionWheel)) {
 			return;
 		}
-		ClientControlScheme controlScheme = getActiveControlSchemeForHotbarOperation();
+		ClientControlScheme controlScheme = getActiveControlScheme();
 		if (controlScheme != null) {
 			for (Hotbar hotbar : controlScheme.getCurGroup().hotbars) {
 				hotbar.keepSelectionOnUsableSlot();
@@ -773,17 +773,8 @@ public class InputHandler {
 		if (customKeyScheme != null) {
 			return customKeyScheme;
 		}
-		if (activeControlScheme != null) {
-			return activeControlScheme;
-		}
-		if (curPowerClassToggle != null || !shouldAllowUnsummonedStandHotbarInput(key, heldModifiers)) {
-			return null;
-		}
-		StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
-		if (standPower != null && standPower.hasPower() && standPower.canUsePower() && !standPower.isSummoned()) {
-			return AllControlSchemes.getForPowerType(standPower.getPowerType());
-		}
-		return null;
+		// 1.16 ActionsOverlayGui#isActive: with no bar open the bars' keys belong to the game and to other mods
+		return activeControlScheme;
 	}
 
 	boolean shouldPreserveSemanticVanillaUsePress() {
@@ -986,51 +977,6 @@ public class InputHandler {
 				&& _heldKeys.containsKey(ClientKey.fromVanillaKeybind(vanillaKeybinds.hamonBreath));
 	}
 
-	private boolean shouldAllowUnsummonedStandHotbarInput(ClientKey key, HeldModifiers heldModifiers) {
-		if (vanillaKeybinds == null) {
-			return false;
-		}
-		if (
-				new ClientInputBind(vanillaKeybinds.useAbility).keyMatches(key, heldModifiers)
-				|| new ClientInputBind(vanillaKeybinds.switchSpecial).keyMatches(key, heldModifiers)
-				|| !hotbarsSelection.isEmpty() && hotbarNumberKey(key) >= 0) {
-			return true;
-		}
-		StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
-		if (standPower == null || !standPower.hasPower()) {
-			return false;
-		}
-		ClientControlScheme controlScheme = AllControlSchemes.getForPowerType(standPower.getPowerType());
-		if (controlScheme == null) {
-			return false;
-		}
-		for (Hotbar hotbar : controlScheme.getCurGroup().hotbars) {
-			if (hotbar.useAbilityKey != null && hotbar.useAbilityKey.keyMatches(key, heldModifiers)) {
-				return true;
-			}
-			if (hotbar.switchAbilityKey != null && hotbar.switchAbilityKey.keyMatches(key, heldModifiers)) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	@Nullable
-	ClientControlScheme getActiveControlSchemeForHotbarOperation() {
-		ClientControlScheme activeControlScheme = getActiveControlScheme();
-		if (activeControlScheme != null) {
-			return activeControlScheme;
-		}
-		if (curPowerClassToggle != null) {
-			return null;
-		}
-		StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
-		if (standPower != null && standPower.hasPower() && standPower.canUsePower() && !standPower.isSummoned()) {
-			return AllControlSchemes.getForPowerType(standPower.getPowerType());
-		}
-		return null;
-	}
-	
 	/**
 	 * Handles the direct events of keyboard/mouse inputs to trigger abilities from the player's moveset.
 	 * @return true if the vanilla input should be cancelled.
@@ -1784,7 +1730,7 @@ public class InputHandler {
 		if (!inputsDisabled && ExtraRowControls.onScroll(this, scrollDelta, curWheel)) return true;
 		
 		boolean scrolledAHotbar = false;
-		ClientControlScheme controlScheme = getActiveControlSchemeForHotbarOperation();
+		ClientControlScheme controlScheme = getActiveControlScheme();
 		if (controlScheme != null) {
 			ClientControlScheme.MoveGroup curControls = controlScheme.getCurGroup();
 			for (Hotbar hotbar : curControls.hotbars) {
@@ -1819,7 +1765,7 @@ public class InputHandler {
 		int newIndex = numberKey;
 
 		boolean pickedAHotbarSlot = false;
-		ClientControlScheme controlScheme = getActiveControlSchemeForHotbarOperation();
+		ClientControlScheme controlScheme = getActiveControlScheme();
 		if (controlScheme != null) {
 			ClientControlScheme.MoveGroup curControls = controlScheme.getCurGroup();
 			@Nullable AbilitySelectionWheel curWheel = mc.screen instanceof AbilitySelectionWheel w ? w : null;
@@ -1868,7 +1814,7 @@ public class InputHandler {
 		if (inputsDisabled || mc.player == null) {
 			return false;
 		}
-		ClientControlScheme controlScheme = getActiveControlSchemeForHotbarOperation();
+		ClientControlScheme controlScheme = getActiveControlScheme();
 		if (controlScheme != null) {
 			for (Hotbar hotbar : controlScheme.getCurGroup().hotbars) {
 				if (isSelectingAbility(hotbar)) {

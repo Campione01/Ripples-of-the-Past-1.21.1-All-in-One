@@ -27,7 +27,7 @@ public final class WheelRingControls {
 		if (player == null || input == null || player.isSpectator() || ZeroingSpectatorAccess.isRestricted(player)) {
 			return null;
 		}
-		ClientControlScheme scheme = input.getActiveControlSchemeForHotbarOperation();
+		ClientControlScheme scheme = input.getActiveControlScheme();
 		Power<?> power = scheme != null && scheme.powerClassCosmetic != null ? ClientPowerCache.getPower(scheme.powerClassCosmetic) : null;
 		return SelectionWheelRings.resolve(player, power);
 	}

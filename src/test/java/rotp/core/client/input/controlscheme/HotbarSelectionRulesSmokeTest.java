@@ -210,9 +210,7 @@ public final class HotbarSelectionRulesSmokeTest {
 		check(input.contains(squash("HotbarSelectionRules.numberKeyOfInput(vanillaSlot, tenthKey)"))
 						&& input.contains(squash("new ClientInputBind(vanillaKeybinds.hotbarSlot10).keyMatches(key, getHeldModifiers())")),
 				"a press of the tenth key must count as the tenth number key");
-		check(input.contains(squash("int numberKey = hotbarNumberKey(digitKey);"))
-						&& input.contains(squash("!hotbarsSelection.isEmpty() && hotbarNumberKey(key) >= 0")),
-				"picking a slot and the unsummoned Stand's bar must both know the tenth key");
+		check(input.contains(squash("int numberKey = hotbarNumberKey(digitKey);")), "picking a slot must know the tenth key");
 		check(!input.contains("isVanillaHotbarSlotKey"), "no number key may be read from the vanilla keys alone");
 		check(hud.contains(squash("String numberKeyLabel = modInput.hotbarNumberKeyLabel(slot.numberKey);"))
 						&& !hud.contains(squash("HotbarSlot.numberKey(")),

@@ -61,7 +61,7 @@ public final class ExtraRowControls {
 		if (input == null || input.vanillaKeybinds == null) {
 			return null;
 		}
-		ClientControlScheme scheme = input.getActiveControlSchemeForHotbarOperation();
+		ClientControlScheme scheme = input.getActiveControlScheme();
 		if (scheme == null) {
 			return null;
 		}
