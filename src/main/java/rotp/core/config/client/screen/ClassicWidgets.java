@@ -214,6 +214,11 @@ final class ClassicWidgets {
 			return this;
 		}
 
+		/** Whether the text is wider than the button leaves it, with {@code margin} pixels kept free on either side. */
+		final boolean cutsText(Font font, int margin) {
+			return font.width(getMessage()) > getWidth() - 2 * margin;
+		}
+
 		@Override
 		protected void renderScrollingString(GuiGraphics graphics, Font font, int width, int color) {
 			int x0 = getX() + width;
@@ -223,7 +228,7 @@ final class ClassicWidgets {
 			Component text = getMessage();
 			int textWidth = font.width(text);
 			int y = (y0 + y1 - 9) / 2 + 1;
-			if (textWidth > x1 - x0 && isHovered()) {
+			if (cutsText(font, width) && isHovered()) {
 				switch (align) {
 					case LEFT -> graphics.drawString(font, text, x0, y, color);
 					case CENTER -> graphics.drawString(font, text, (x0 + x1 - textWidth) / 2, y, color);

@@ -846,7 +846,6 @@ public final class ClassicConfigScreen extends Screen implements ConfigDialogPar
 			this.tooltip = tooltipOf(entry);
 			shownBefore = shown(entry);
 			updateMessage(entry, shownBefore);
-			setTooltip(tooltip);
 		}
 
 		private void press() {
@@ -871,6 +870,8 @@ public final class ClassicConfigScreen extends Screen implements ConfigDialogPar
 			};
 			setMessage(message);
 			tooltip.setTitle(message.copy().withStyle(ChatFormatting.BOLD));
+			// with no small text under it the title only repeats a button that shows its whole text
+			setTooltip(tooltip.body.isEmpty() && !cutsText(font, TEXT_MARGIN) ? null : tooltip);
 		}
 
 		@Override
