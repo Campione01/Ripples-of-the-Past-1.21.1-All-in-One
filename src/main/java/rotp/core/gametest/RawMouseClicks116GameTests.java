@@ -14,13 +14,11 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * The client's raw mouse clicks (client item W60-9). 1.16's InputHandler (:343-349) did its LMB+RMB pose only when both
- * buttons were clicked in the same client tick and had no path that replayed a vanilla click as a press, so a lone left
- * click always reached the vanilla attack click (rotp-sex-pistols' revolver closes its cylinder on it). The port's pose
- * asked whether the right button was still held, and a vanilla click whose raw press and release both came before the
- * tick was replayed as a press no raw release let go, so every later left press was taken for the pose and cancelled.
- * InputHandler and StandVanillaClickInput cannot be loaded here: RawMouseClicks, which holds the rules, is asked, and
- * their sources are read for its use.
+ * The client's raw mouse clicks (client item W60-9). 1.16's InputHandler had no path that replayed a vanilla click as a
+ * press, so a lone left click always reached the vanilla attack click (rotp-sex-pistols' revolver closes its cylinder on
+ * it). In the port a vanilla click whose raw press and release both came before the tick was replayed as a press no raw
+ * release let go. InputHandler and StandVanillaClickInput cannot be loaded here: RawMouseClicks, which holds the rules,
+ * is asked, and their sources are read for its use.
  */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -31,26 +29,20 @@ public final class RawMouseClicks116GameTests {
 	private RawMouseClicks116GameTests() {}
 
 	@GameTest(template = "empty", timeoutTicks = 20)
-	public static void theLmbRmbPoseTakesOnlyBothButtonsPressedInOneTickAsIn116(GameTestHelper helper) {
+	public static void aRawPressCountsForItsOwnButtonUntilItsTickEnds(GameTestHelper helper) {
 		RawMouseClicks<String> clicks = new RawMouseClicks<>();
 		clicks.rawPress(RMB);
-		helper.assertTrue(clicks.pressedThisTick(RMB) && !clicks.pressedThisTick(LMB),
-				"1.16 posed for a left click in the tick of a right click: the right press is not counted in its tick");
+		helper.assertTrue(!clicks.replaysVanillaClick(RMB) && clicks.replaysVanillaClick(LMB),
+				"a raw right press is not counted in its tick, or counts for the left button too");
 		clicks.endTick();
-		helper.assertTrue(!clicks.pressedThisTick(RMB),
-				"1.16 posed only for both buttons clicked in one tick: a right press of an earlier tick, held or let go,"
-						+ " still counts once that tick has ended");
+		helper.assertTrue(clicks.replaysVanillaClick(RMB),
+				"a right press of an earlier tick, held or let go, still counts once that tick has ended");
 		clicks.rawPress(LMB);
 		clicks.rawRelease(LMB);
-		helper.assertTrue(clicks.pressedThisTick(LMB),
+		helper.assertTrue(!clicks.replaysVanillaClick(LMB),
 				"a press and release before the tick are both clicks of that tick (1.16 clickCount): the press is forgotten");
 
 		String handler = source(helper, "client/input/InputHandler.java");
-		String pose = body(helper, handler, "private boolean handleDefaultJojoLmbRmb(");
-		helper.assertTrue(pose.contains("rawMouseClicks.pressedThisTick(RMB) && doTheThing()")
-				&& pose.contains("rawMouseClicks.pressedThisTick(LMB) && doTheThing()") && !pose.contains("_heldKeys"),
-				"1.16 did the LMB+RMB pose only for both clicks of one tick: InputHandler.handleDefaultJojoLmbRmb does not ask"
-						+ " RawMouseClicks.pressedThisTick of the other button: " + pose);
 		String mouse = body(helper, handler, "public void handleMouseInput(");
 		helper.assertTrue(mouse.contains("case InputConstants.PRESS -> rawMouseClicks.rawPress(button);")
 				&& mouse.contains("case InputConstants.RELEASE -> rawMouseClicks.rawRelease(button);")

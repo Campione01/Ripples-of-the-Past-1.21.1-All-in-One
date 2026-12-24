@@ -65,7 +65,7 @@ public final class ClientModSettingsSmokeTest {
 	private static void loadPreservesExistingTransparencyAcrossSaveAndReload() throws Exception {
 		for (float[] values : new float[][] {{28.0F, 27.0F}, {50.0F, 50.0F}, {0.0F, 100.0F}}) {
 			withSettingsFile("{\"standTransparency\":" + values[0] + ",\"standOthersTransparency\":" + values[1]
-					+ ",\"standStatsTranslucency\":0.35}", settingsFile -> {
+					+ ",\"standStatsTranslucency\":0.35,\"poseOnLmbRmb\":false}", settingsFile -> {
 				String originalJson = Files.readString(settingsFile);
 				ClientModSettings.init(settingsFile.toFile());
 				assertStandDisplaySettings(ClientModSettings.getSettingsReadOnly(), values[0], values[1],

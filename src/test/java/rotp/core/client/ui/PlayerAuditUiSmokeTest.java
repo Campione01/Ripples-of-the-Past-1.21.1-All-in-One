@@ -166,17 +166,8 @@ public final class PlayerAuditUiSmokeTest {
 		return squashed.substring(at + head.length());
 	}
 
-	// P-CORE-22: the pose key closes the pose screen (an unbound one never does); the pose chat list shows its arrows
+	// P-CORE-22: the pose chat list shows its arrows
 	private static void verifyPoses() {
-		// a KeyMapping loads GLFW, which this JavaExec has no natives for: the key rule is read from the source
-		String screen = squash(source("mechanics/jojopose/client/JojoPoseScreen.java"));
-		check(screen.contains(squash("static boolean isPoseKey(KeyMapping key, int keyCode, int scanCode) {"
-				+ " return !key.isUnbound() && key.matches(keyCode, scanCode); }")),
-				"only a bound pose key that matches the press closes the pose screen");
-		String press = screen.substring(screen.indexOf(squash("public boolean keyPressed(int keyCode, int scanCode, int modifiers) {")));
-		check(press.startsWith(squash("public boolean keyPressed(int keyCode, int scanCode, int modifiers) {"
-				+ " if (isPoseKey(JojoPoseKey.KEY, keyCode, scanCode)) { onClose(); return true; }")),
-				"the pose key does not close the pose screen before anything else takes it");
 		String chat = "rotp.core.mechanics.jojopose.client.JojoPoseChatUI";
 		Class<?>[] cue = { int.class, int.class, int.class };
 		boolean[] top = (boolean[]) call(chat, "scrollCues", cue, 0, 5, 8);

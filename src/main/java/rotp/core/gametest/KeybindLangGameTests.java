@@ -35,8 +35,6 @@ public final class KeybindLangGameTests {
 
 	private static final String KEYBINDS_CLASS = "rotp/core/client/input/VanillaKeybinds.class";
 	private static final Pattern KEY_NAME = Pattern.compile(Pattern.quote(JojoMod.MOD_ID + ".key.") + "[a-z0-9_]+");
-	// registered in a development environment only: no player reads its name
-	private static final Set<String> DEV_ONLY = Set.of(JojoMod.MOD_ID + ".key.jojo_test");
 	private static final Set<String> OFFICIAL_DESCRIPTIONS = Set.of(JojoMod.MOD_ID + ".key.ability_hotbar",
 			JojoMod.MOD_ID + ".key.disable_hotbars", JojoMod.MOD_ID + ".key.jojo_menu", JojoMod.MOD_ID + ".key.non_stand_mode",
 			JojoMod.MOD_ID + ".key.stand_mode", JojoMod.MOD_ID + ".key.toggle_stand", JojoMod.MOD_ID + ".key.use_special_ability");
@@ -51,9 +49,6 @@ public final class KeybindLangGameTests {
 		JsonObject zh = readLang("zh_cn");
 		List<String> missing = new ArrayList<>();
 		for (String name : names) {
-			if (DEV_ONLY.contains(name)) {
-				continue;
-			}
 			boolean described = OFFICIAL_DESCRIPTIONS.contains(name);
 			for (String key : described ? List.of(name, name + ".desc") : List.of(name)) {
 				if (blank(en.get(key))) missing.add("en_us " + key);

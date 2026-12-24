@@ -38,12 +38,10 @@ import com.mojang.blaze3d.platform.InputConstants;
 
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
-import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.EntityHitResult;
-import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.settings.IKeyConflictContext;
 import net.neoforged.neoforge.client.settings.KeyConflictContext;
@@ -154,18 +152,12 @@ public class VanillaKeybinds {
 	public KeyMapping disableHUDControls;
 	public KeyMapping jojoStuffMenu;
 	public KeyMapping hamonMeditation;
-	/** Null in a released game. */
-	public KeyMapping jojoLmbRmb;
 	public KeyMapping standCancelAction;
 	public KeyMapping tossStandItem;
 	public KeyMapping swapStandItemHands;
 	public final Map<StandToggle, KeyMapping> standToggleKeys = new EnumMap<>(StandToggle.class);
 
 	public static VanillaKeybinds register(RegisterKeyMappingsEvent event) {
-		return register(event, FMLEnvironment.production);
-	}
-
-	static VanillaKeybinds register(RegisterKeyMappingsEvent event, boolean production) {
 		VanillaKeybinds binds = new VanillaKeybinds();
 		event.register(binds.summonStand = new Jokerge(
 				JojoMod.MOD_ID + ".key.toggle_stand", KeyConflictContext.IN_GAME, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_R, MAIN_CATEGORY)
@@ -234,12 +226,6 @@ public class VanillaKeybinds {
 		binds.standToggleKeys.put(StandToggle.PICK_UP_ITEMS, unboundKey(JojoMod.MOD_ID + ".key.stand_toggle_pick_up_items"));
 		binds.standToggleKeys.put(StandToggle.BEYOND_EFFECTIVE_RANGE, unboundKey(JojoMod.MOD_ID + ".key.stand_toggle_beyond_effective_range"));
 		binds.standToggleKeys.values().forEach(event::register);
-		// a test key: a released game has neither it nor its handlers
-		if (!production) {
-			event.register(binds.jojoLmbRmb = new LmbRmbKeyMapping(
-					JojoMod.MOD_ID + ".key.jojo_test", KeyConflictContext.IN_GAME, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_UNKNOWN,
-					MAIN_CATEGORY).inInitOrder());
-		}
 		return binds;
 	}
 
@@ -290,10 +276,6 @@ public class VanillaKeybinds {
 			PacketDistributor.sendToServer(new ClHamonMeditationPacket());
 		}
 		
-		while (jojoLmbRmb != null && jojoLmbRmb.consumeClick()) {
-			inputHandler.doTheThing();
-		}
-
 		standToggleKeys.forEach((toggle, key) -> {
 			while (key.consumeClick()) {
 				PowerHud.abilityHUDInstance.standToggles.flipByKey(toggle);
@@ -416,29 +398,4 @@ public class VanillaKeybinds {
 			super.setKeyModifierAndCode(KeyModifier.NONE, keyCode);
 		}
 	}
-
-	public static class LmbRmbKeyMapping extends Jokerge {
-		public LmbRmbKeyMapping(String description, IKeyConflictContext keyConflictContext, InputConstants.Type inputType, int keyCode, String category) {
-			super(description, keyConflictContext, inputType, keyCode, category);
-		}
-		
-		@Override
-		public void setKey(InputConstants.Key key) {
-			super.setKey(key);
-			ClientModSettings.edit(settings -> {
-				settings.poseOnLmbRmb = key.equals(getDefaultKey());
-			}, false);
-		}
-		
-		@Override
-		public boolean isDefault() {
-			return super.isDefault() && ClientModSettings.getSettingsReadOnly().poseOnLmbRmb;
-		}
-		
-		@Override
-		public Component getTranslatedKeyMessage() {
-			return isDefault() ? Component.translatable("key.mouse.lmb_and_rmb") : super.getTranslatedKeyMessage();
-		}
-	}
-	
 }
