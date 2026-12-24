@@ -1,8 +1,13 @@
 package rotp.core.subsystems.scale;
 
+import java.util.List;
+
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
+import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.damagesource.DamageSource;
@@ -21,6 +26,8 @@ import rotp.core.api.stand.StandUserSize;
 import rotp.core.core.JojoMod;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.impl.powers.hamon.HamonBlastExplosion;
+import rotp.core.mixin.entity_like_player.npc.LivingEntityAccessor;
+import rotp.core.mixin.entity_like_player.npc.ServerPlayerAccessor;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandLinkDamageSource;
 
@@ -56,7 +63,8 @@ public final class EntityBodyScaleApplier {
 		if (!active && (state == null || state.bodyScaleMaximum == 0 && state.loadedBodyHealthFraction < 0)) return;
 		if (state == null) state = JojoModLivingVariables.get(user);
 
-		float oldMax = state.bodyScaleMaximum > 0 ? state.bodyScaleMaximum : user.getMaxHealth();
+		float maxBeforeBody = user.getMaxHealth();
+		float oldMax = state.bodyScaleMaximum > 0 ? state.bodyScaleMaximum : maxBeforeBody;
 		double body = size.bodyScale();
 		base(user, Attributes.MAX_HEALTH, size.bodyHealthScale(), active ? PehkuiScaleBridge.health(user) : 1);
 		base(user, Attributes.ATTACK_DAMAGE, body, 1);
@@ -75,9 +83,29 @@ public final class EntityBodyScaleApplier {
 			state.loadedBodyHealthFraction = -1;
 		}
 		else if (newMax != oldMax) {
-			user.setHealth(user.getHealth() / oldMax * newMax);
+			float health = user.getHealth();
+			user.setHealth(health / oldMax * newMax);
+			if (newMax < maxBeforeBody && user.getHealth() < health && user instanceof ServerPlayer player) {
+				shrinkShownHealth(player, maxBeforeBody, newMax);
+			}
 		}
 		state.bodyScaleMaximum = active ? newMax : 0;
+	}
+
+	/**
+	 * A client takes every fall of its player's health in ClientboundSetHealthPacket for a blow (LocalPlayer.hurtTo), but
+	 * not one in the entity data. So the health this client knows shrinks with the body there first, and only what the
+	 * player lost beyond that is left for the health packet.
+	 */
+	private static void shrinkShownHealth(ServerPlayer player, float oldMax, float newMax) {
+		var sent = (ServerPlayerAccessor) player;
+		float shown = sent.jojo_ripples$lastSentHealth();
+		// not above zero: vanilla's mark that this client has been told no health yet
+		if (shown <= 0 || player.connection == null) return;
+		shown = shown / oldMax * newMax;
+		player.connection.send(new ClientboundSetEntityDataPacket(player.getId(),
+				List.of(SynchedEntityData.DataValue.create(LivingEntityAccessor.jojo_ripples$healthData(), shown))));
+		sent.jojo_ripples$setLastSentHealth(shown);
 	}
 
 	public static void beforeHealthClamp(LivingEntity user) {

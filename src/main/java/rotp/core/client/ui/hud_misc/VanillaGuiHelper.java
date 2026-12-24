@@ -58,7 +58,8 @@ public class VanillaGuiHelper {
 		boolean renderHighlight = hudHp.healthBlinkTime > (long) tickCount && (hudHp.healthBlinkTime - (long) tickCount) / 3L % 2L == 1L;
 
 		long time = Util.getMillis();
-		if (hp < hudHp.lastHealth) {
+		// as in Gui: only a blow makes the hearts blink, not a maximum that shrinks with the body
+		if (hp < hudHp.lastHealth && entity.invulnerableTime > 0) {
 			hudHp.lastHealthTime = time;
 			hudHp.healthBlinkTime = (long)(tickCount + 20);
 		} else if (hp > hudHp.lastHealth) {
