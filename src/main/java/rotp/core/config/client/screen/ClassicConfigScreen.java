@@ -870,8 +870,10 @@ public final class ClassicConfigScreen extends Screen implements ConfigDialogPar
 			};
 			setMessage(message);
 			tooltip.setTitle(message.copy().withStyle(ChatFormatting.BOLD));
-			// with no small text under it the title only repeats a button that shows its whole text
-			setTooltip(tooltip.body.isEmpty() && !cutsText(font, TEXT_MARGIN) ? null : tooltip);
+			// with no small text under it the title only repeats a button that shows its whole text; the official's own
+			// settings, those with its icon, keep the box they have there
+			boolean repeats = ConfigWidgetRules.iconName(entry) == null && tooltip.body.isEmpty() && !cutsText(font, TEXT_MARGIN);
+			setTooltip(repeats ? null : tooltip);
 		}
 
 		@Override
