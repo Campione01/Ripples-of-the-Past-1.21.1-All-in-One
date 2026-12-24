@@ -525,6 +525,17 @@
           "members": [
             {"kind": "method", "owner": "com/github/yimeng261/maidspell/compat/irons_spellbooks/entity/winefox/MagicalWinefoxBossEntity", "name": "isChallengerPlayerDamage", "desc": "(Lnet/minecraft/world/damagesource/DamageSource;)Z", "access": ["!static"]}
           ]
+        },
+        {
+          "branch": "winefox-resend",
+          "kind": "mixin",
+          "class": "com/github/yimeng261/maidspell/compat/irons_spellbooks/entity/winefox/MagicalWinefoxBossEntity",
+          "method": "maidspell$onBlockedRemoval",
+          "desc": "(Lnet/minecraft/world/entity/Entity$RemovalReason;)V",
+          "anchors": [],
+          "members": [
+            {"kind": "method", "owner": "com/github/yimeng261/maidspell/compat/irons_spellbooks/entity/winefox/MagicalWinefoxBossEntity", "name": "maidspell$onBlockedRemoval", "desc": "(Lnet/minecraft/world/entity/Entity$RemovalReason;)V", "access": ["!static"]}
+          ]
         }
       ]
     },

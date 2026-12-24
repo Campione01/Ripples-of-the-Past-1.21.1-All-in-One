@@ -28,6 +28,10 @@ public class MagicalWinefoxBossEntity extends Cow implements Enemy, LimitBreakin
 	private float taken, byChallenger;
 	private boolean phaseTwo, transitioning;
 	private final boolean ready;
+	/** Whether she refuses to be removed, as the real one always does. */
+	public boolean staying;
+	/** How often she was shown anew to the players near by. */
+	public int resends;
 
 	public MagicalWinefoxBossEntity(Level level) {
 		super(EntityType.COW, level);
@@ -56,6 +60,14 @@ public class MagicalWinefoxBossEntity extends Cow implements Enemy, LimitBreakin
 		transitioning = false;
 		phaseTwo = true;
 	}
+
+	@Override
+	public void remove(RemovalReason reason) {
+		if (staying) maidspell$onBlockedRemoval(reason);
+		else super.remove(reason);
+	}
+
+	public void maidspell$onBlockedRemoval(RemovalReason reason) { resends++; }
 
 	@Override public float getHealth() { return ready ? record : super.getHealth(); }
 

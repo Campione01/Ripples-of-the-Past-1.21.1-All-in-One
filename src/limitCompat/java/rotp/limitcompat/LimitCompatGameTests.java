@@ -431,6 +431,30 @@ public final class LimitCompatGameTests {
 		});
 	}
 
+	/** World history builds trial bodies beside the level and throws them away. */
+	@GameTest(template = "empty", batch = BATCH)
+	public static void winefoxShowsHerselfAnewOnlyInTheLevel(GameTestHelper helper) {
+		var level = helper.getLevel();
+		var real = new MagicalWinefoxBossEntity(level);
+		var trial = new MagicalWinefoxBossEntity(level);
+		real.staying = trial.staying = true;
+		real.setPos(helper.absoluteVec(new Vec3(1.5, 2, 1.5)));
+		trial.setPos(real.position());
+		try {
+			helper.assertTrue(level.addFreshEntity(real), "Fixture: she did not join the level");
+			real.discard();
+			trial.discard();
+			helper.assertValueEqual(real.resends, 1, "Resends of the one in the level");
+			helper.assertValueEqual(trial.resends, 0, "Resends of the trial body");
+			helper.assertTrue(!real.isRemoved() && !trial.isRemoved(), "Her protection is gone");
+		}
+		finally {
+			real.staying = false;
+			real.discard();
+		}
+		helper.succeed();
+	}
+
 	/** A punch and an emerald of a player's Stand, then a punch of a zombie's. */
 	private static void standBlows(GameTestHelper helper, BiConsumer<StandEntity, Consumer<LivingEntity>> check) {
 		var zombie = EntityType.ZOMBIE.create(helper.getLevel());
