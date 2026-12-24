@@ -11,6 +11,7 @@ import rotp.core.client.ui.AbilitySelectionWheel;
 import rotp.core.powersystem.Power;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.client.settings.KeyModifier;
 
@@ -29,6 +30,12 @@ public final class WheelRingControls {
 		ClientControlScheme scheme = input.getActiveControlSchemeForHotbarOperation();
 		Power<?> power = scheme != null && scheme.powerClassCosmetic != null ? ClientPowerCache.getPower(scheme.powerClassCosmetic) : null;
 		return SelectionWheelRings.resolve(player, power);
+	}
+
+	/** The entry that the open wheel points at on an add-on's ring ({@link SelectionWheelRings#pointedAt}); null without either. */
+	@Nullable
+	public static ResourceLocation pointedAt() {
+		return Minecraft.getInstance().screen instanceof AbilitySelectionWheel wheel ? wheel.ringEntryPointedAt() : null;
 	}
 
 	/**

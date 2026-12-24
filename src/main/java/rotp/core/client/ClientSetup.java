@@ -2,7 +2,9 @@ package rotp.core.client;
 
 import java.io.File;
 
+import rotp.core.api.skillbar.SelectionWheelRings;
 import rotp.core.client.input.InputHandler;
+import rotp.core.client.input.WheelRingControls;
 import rotp.core.client.itemrender.ModItemModelOverrides;
 import rotp.core.client.entityrender.stand.aura.StandAuraFxClient;
 import rotp.core.client.ui.hud_power.CoreHudSpecs;
@@ -43,6 +45,7 @@ public class ClientSetup {
 		StandAuraFxClient.register();
 		SyoFinisherClipTailAnimation.register();
 		JojoMenuTabs.initDefaults();
+		SelectionWheelRings.setOpenWheel(WheelRingControls::pointedAt);
 	}
 
 	@SubscribeEvent

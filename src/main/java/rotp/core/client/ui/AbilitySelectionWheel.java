@@ -384,6 +384,12 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 		return ringSelection.place() >= 0;
 	}
 
+	/** The entry of an add-on's ring that the pointer is on, a locked one included; null for none and on an empty place. */
+	@Nullable
+	public ResourceLocation ringEntryPointedAt() {
+		return ringSelection.id();
+	}
+
 	/** The pointer on the ring's place with this number, held there until the mouse moves, as for the wheel's own; none, no change. */
 	public void pointAtRingNumber(int number) {
 		int place = secondRing != null ? secondRing.ring().placeOfNumber(number) : -1;

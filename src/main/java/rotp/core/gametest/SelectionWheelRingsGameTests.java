@@ -50,6 +50,7 @@ public final class SelectionWheelRingsGameTests {
 			helper.assertTrue(active != null && active.owner().equals(id("low")) && active.ring() == ring,
 					"a provider that fails or has nothing to show leaves the wheel to the next: " + active);
 			helper.assertTrue(SelectionWheelRings.resolve(null, null) == null, "no player, no ring");
+			helper.assertTrue(SelectionWheelRings.pointedAt() == null, "without an open wheel nothing on a ring is pointed at");
 		}
 		finally {
 			SelectionWheelRings.unregister(id("low"));

@@ -465,6 +465,8 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_ADDON_SETTINGS_PAGES_V1), "an add-on's own settings page is not advertised");
 		requirePublicStatic("rotp.core.api.client.AddonSettingsPages", "register", id, side, component, component,
 				java.util.function.Function.class);
+
+		requirePublicStatic("rotp.core.api.skillbar.SelectionWheelRings", "pointedAt");
 	}
 
 	private static void requirePublicStatic(String owner, String name, Object... parameters) {

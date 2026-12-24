@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Supplier;
 
 import javax.annotation.Nullable;
 
@@ -35,6 +36,8 @@ public final class SelectionWheelRings {
 	private static final Map<ResourceLocation, Registration> PROVIDERS = new LinkedHashMap<>();
 	private static final Set<String> REPORTED = new HashSet<>();
 	private static volatile List<Registration> snapshot = List.of();
+	/** The client's own look at its open wheel; a dedicated server has none. */
+	private static volatile Supplier<ResourceLocation> openWheel = () -> null;
 
 	private SelectionWheelRings() {}
 
@@ -70,6 +73,26 @@ public final class SelectionWheelRings {
 			}
 		}
 		return null;
+	}
+
+	/**
+	 * Which entry of an add-on's ring the player points at in the open wheel now, as the wheel itself marks it: the one under
+	 * the pointer, or the one a number key or a scroll step went to. An entry that cannot be picked counts as well. It is for
+	 * showing something about the entry while the player looks at it; what they take comes by {@link SelectionWheelRing#onPick}.
+	 * Client thread; cheap enough for every frame.
+	 *
+	 * @return the entry's {@link SelectionWheelRing.Entry#id id}, which tells the add-on whether it is one of its own; null on an
+	 *         empty place, off the ring, while no wheel is open, and always on a dedicated server
+	 */
+	@Nullable
+	public static ResourceLocation pointedAt() {
+		return openWheel.get();
+	}
+
+	/** Set once by the client's setup, so that this class does not need the client's. */
+	@ApiStatus.Internal
+	public static void setOpenWheel(Supplier<ResourceLocation> pointedAt) {
+		openWheel = Objects.requireNonNull(pointedAt, "pointedAt");
 	}
 
 	/** Calls the add-on back with the entry of this id, if the ring still has it and it can be picked. Whether it did. */
