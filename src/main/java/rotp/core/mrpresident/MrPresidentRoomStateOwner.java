@@ -382,6 +382,11 @@ public class MrPresidentRoomStateOwner extends SavedData {
 				if (inside != null && isInRoom(server, owner, inside)) {
 					returnEntity(server, owner, inside);
 				}
+				else if (inside != null && retiringCopyRooms.contains(owner)) {
+					// back online outside: the retired room waits for them no longer
+					RoomRecord room = roomsByTurtle.get(owner);
+					if (room != null) markEntityReturned(room, victim);
+				}
 			}
 			if (entries.isEmpty()) {
 				kidnappedByOwner.remove(owner);
@@ -429,8 +434,34 @@ public class MrPresidentRoomStateOwner extends SavedData {
 		return null;
 	}
 
+	/**
+	 * Whether the entity is in a room now. Death, a command or another Stand takes somebody out without a return, so a
+	 * record that names them while they stand elsewhere is put right here and keeps nobody out.
+	 */
+	private boolean isHeldInARoom(MinecraftServer server, Entity entity) {
+		UUID id = entity.getUUID();
+		for (RoomRecord record = findRoomByEntity(id); record != null; record = findRoomByEntity(id)) {
+			if (isInRoom(server, record.turtleUuid(), entity)) {
+				return true;
+			}
+			markEntityReturned(record, id);
+		}
+		return false;
+	}
+
+	/** The entity ended in the rooms' dimension (it died, an item was picked up): no record waits for its return. */
+	void forgetEnded(Entity entity) {
+		if (entity.level().dimension() != entryDimension) {
+			return;
+		}
+		UUID id = entity.getUUID();
+		for (RoomRecord record = findRoomByEntity(id); record != null; record = findRoomByEntity(id)) {
+			markEntityReturned(record, id);
+		}
+	}
+
 	public boolean enterRoom(ServerPlayer player, UUID turtleUuid) {
-		if (findRoomByEntity(player.getUUID()) != null) {
+		if (isHeldInARoom(player.server, player)) {
 			return false;
 		}
 		RoomRecord existing = roomsByTurtle.get(turtleUuid);
@@ -493,6 +524,8 @@ public class MrPresidentRoomStateOwner extends SavedData {
 
 	/** Takes the targets into the room of its owner, a turtle or a player who holds Mr. President. */
 	public boolean enterTargets(ServerLevel level, UUID ownerUuid, List<Entity> targets) {
+		// before the record is read: this may put that very record right
+		List<Entity> entering = targets.stream().filter(target -> !isHeldInARoom(level.getServer(), target)).toList();
 		RoomRecord existing = roomsByTurtle.get(ownerUuid);
 		if (existing == null || targets.isEmpty() || isClearingRoom(ownerUuid)) {
 			return false;
@@ -523,10 +556,7 @@ public class MrPresidentRoomStateOwner extends SavedData {
 		List<UUID> enteredEntities = existing.enteredEntities();
 		UUID occupyingPlayer = existing.occupyingPlayer();
 		boolean changed = generated != existing.generated() || !roomLevelId.equals(existing.roomLevel());
-		for (Entity target : targets) {
-			if (findRoomByEntity(target.getUUID()) != null) {
-				continue;
-			}
+		for (Entity target : entering) {
 			if (!teleportEntityToTarget(target, new ReturnTarget(roomLevel, roomLevelId, inside[0], inside[1], inside[2]))) {
 				continue;
 			}
@@ -779,6 +809,11 @@ public class MrPresidentRoomStateOwner extends SavedData {
 		if (kind == RoomWorkKind.EXPEL_ALL || kind == RoomWorkKind.EXPEL_GUESTS) {
 			if (!inRoom) return;
 			MrPresidentPlayerRooms.entityFx(entity);
+		}
+		// as 1.16.5: whoever already left the rooms' dimension some other way is not fetched from where they are
+		if (!inRoom && entity.level() != findRoomLevel(server, record)) {
+			markEntityReturned(record, id);
+			return;
 		}
 		returnEntityFromRoom(server, record, entity, target);
 	}

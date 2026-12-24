@@ -3,16 +3,23 @@ package rotp.core.gametest;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
+import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModBlocks;
 import rotp.core.init.ModItems;
+import rotp.core.init.power.ModStands;
 import rotp.core.mrpresident.MrPresidentRoomStateOwner;
 import rotp.core.mrpresident.MrPresidentRoomStateOwner.RoomRecord;
+import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.standpower.StandInstance;
+import rotp.core.powersystem.standpower.StandPower;
 
 import com.mojang.authlib.GameProfile;
 
+import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
@@ -21,6 +28,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestInfo;
 import net.minecraft.gametest.framework.GameTestListener;
 import net.minecraft.gametest.framework.GameTestRunner;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -30,6 +38,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
@@ -38,6 +47,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.common.util.FakePlayerFactory;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -150,6 +160,115 @@ public final class MrPresidentRoomReuseGameTests {
 					helper.assertTrue(shells == 0, "The retired room dropped " + shells + " pieces of its shell");
 					int planks = count(helper.getLevel(), returns, Items.OAK_PLANKS);
 					helper.assertTrue(planks == 1, "The guest's planks came back " + planks + " times");
+					cleanUp.run();
+				})
+				.thenSucceed();
+	}
+
+	// a batch of its own: a real player holds Mr. President, and the fixture holds the server's room state
+	@GameTest(template = "empty", timeoutTicks = 40, batch = "mr_president_room_death")
+	public static void whoeverDiedInTheRoomOrLeftItOtherwiseEntersItAgain(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		MinecraftServer server = scene.server;
+		ServerPlayer owner = scene.player(1.5D, 2.0D, 1.5D);
+		UUID id = owner.getUUID();
+		try (var fixture = MrPresidentRoomFixture.reserved(helper, id, UUID.randomUUID(), 12)) {
+			MrPresidentRoomStateOwner rooms = fixture.rooms;
+			ServerLevel roomLevel = fixture.level;
+			BlockPos laid = fixture.corner.offset(5, 8, 5);
+			ItemEntity item = new ItemEntity(roomLevel, laid.getX() + 0.5D, laid.getY() + 1.0D, laid.getZ() + 0.5D,
+					new ItemStack(Items.DIAMOND));
+			try {
+				pressEnterRoom(helper, owner);
+				helper.assertTrue(rooms.isInRoom(server, id, owner), "Setup: the owner is not in the room");
+				RoomRecord first = rooms.getForTurtle(id);
+				roomLevel.setBlockAndUpdate(laid, Blocks.GLASS.defaultBlockState());
+				helper.assertTrue(roomLevel.addFreshEntity(item), "Setup: the item was not laid in the room");
+
+				owner.die(owner.damageSources().generic());
+				owner = server.getPlayerList().respawn(owner, false, Entity.RemovalReason.KILLED);
+				owner.connection.player = owner;
+				helper.assertTrue(!rooms.isInRoom(server, id, owner), "Setup: the owner came back to life in the room");
+				pressEnterRoom(helper, owner);
+				assertBackInside(helper, rooms, owner, first, laid, item, "after dying in it");
+
+				// a command, or a world saved before the names were cleared: outside, with the old name in the record
+				leaveByCommand(helper, owner);
+				helper.assertTrue(rooms.getForTurtle(id).enteredEntities().contains(id), "Setup: the old name is gone already");
+				pressEnterRoom(helper, owner);
+				assertBackInside(helper, rooms, owner, first, laid, item, "with an old name in the record");
+				leaveByCommand(helper, owner);
+				helper.assertTrue(rooms.enterTargets(owner.serverLevel(), id, List.of(owner)), "The turtle's way in refused an old name");
+				assertBackInside(helper, rooms, owner, first, laid, item, "by the turtle's way");
+
+				// really inside: neither way takes them in again
+				Vec3 at = Vec3.atBottomCenterOf(fixture.corner.offset(6, 6, 9));
+				owner.teleportTo(at.x, at.y, at.z);
+				pressEnterRoom(helper, owner);
+				helper.assertTrue(!rooms.enterTargets(roomLevel, id, List.of(owner)) && owner.level() == roomLevel
+						&& owner.position().equals(at), "Whoever is inside was taken in again, to " + owner.position());
+			}
+			finally {
+				leaveByCommand(helper, owner);
+				item.discard();
+			}
+		}
+		helper.succeed();
+	}
+
+	private static void assertBackInside(GameTestHelper helper, MrPresidentRoomStateOwner rooms, ServerPlayer owner,
+			RoomRecord first, BlockPos laid, ItemEntity item, String when) {
+		RoomRecord now = rooms.getForTurtle(owner.getUUID());
+		helper.assertTrue(rooms.isInRoom(owner.server, owner.getUUID(), owner), "The owner does not get in " + when + ": "
+				+ owner.level().dimension().location() + " " + owner.position());
+		helper.assertTrue(now.enteredEntities().equals(List.of(owner.getUUID())), "The record names " + now.enteredEntities());
+		helper.assertTrue(now.roomId().equals(first.roomId()) && section(now).equals(section(first)), "It is another room " + when);
+		helper.assertTrue(owner.level().getBlockState(laid).is(Blocks.GLASS) && item.isAlive() && item.level() == owner.level(),
+				"What was laid in the room is gone " + when);
+	}
+
+	private static void leaveByCommand(GameTestHelper helper, ServerPlayer player) {
+		Vec3 out = Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(1, 2, 1)));
+		player.teleportTo(helper.getLevel(), out.x, out.y, out.z, 0.0F, 0.0F);
+	}
+
+	private static void pressEnterRoom(GameTestHelper helper, ServerPlayer player) {
+		StandPower power = PowerClass.STAND.attachGet(player);
+		if (power.getPowerType() != ModStands.MR_PRESIDENT.get()) {
+			helper.assertTrue(StandPowerTransitions.insert(power, new StandInstance(ModStands.MR_PRESIDENT.get())).status()
+					== StandPowerTransitions.Status.APPLIED, "Could not give Mr. President");
+		}
+		power.getAbility("mr_president_enter_room").onClick(player.level(), player, new FriendlyByteBuf(Unpooled.buffer()));
+	}
+
+	// a batch of its own, as the reuse test's
+	@GameTest(template = "empty", timeoutTicks = 400, batch = "mr_president_room_left")
+	public static void aRetiredRoomLetsGoOfWhoDiedInItAndWhoeverLeft(GameTestHelper helper) {
+		MinecraftServer server = helper.getLevel().getServer();
+		Pig owner = pig(helper, 1, 1);
+		Pig dying = pig(helper, 3, 1);
+		Pig leaving = pig(helper, 1, 3);
+		var fixture = MrPresidentRoomFixture.reserved(helper, owner.getUUID(), dying.getUUID(), 13).retiring();
+		Runnable cleanUp = cleanUp(helper, fixture, List.of(owner, dying, leaving), returns(owner));
+		MrPresidentRoomStateOwner rooms = fixture.rooms;
+		rooms.rememberOwnerPosition(owner);
+		helper.assertTrue(rooms.enterTargets(helper.getLevel(), owner.getUUID(), List.of(dying, leaving)), "Setup: the room was refused");
+		Vec3 elsewhere = Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(3, 2, 3)));
+		Entity left = fixture.level.getEntity(leaving.getUUID());
+		Entity dead = fixture.level.getEntity(dying.getUUID());
+		helper.assertTrue(left != null && dead != null, "Setup: the guests are not in the room");
+		left.teleportTo(helper.getLevel(), elsewhere.x, elsewhere.y, elsewhere.z, Set.of(), 0.0F, 0.0F);
+		dead.kill();
+		// the end of LivingEntity.tickDeath: a dimension without players does not tick its mobs
+		dead.remove(Entity.RemovalReason.KILLED);
+		rooms.retireLifeformCopyRoom(server, owner.getUUID());
+		helper.startSequence()
+				.thenWaitUntil(() -> helper.assertTrue(rooms.getForTurtle(owner.getUUID()) == null,
+						"The room waits for " + rooms.getForTurtle(owner.getUUID())))
+				.thenExecute(() -> {
+					Entity stays = helper.getLevel().getEntity(leaving.getUUID());
+					helper.assertTrue(stays != null && stays.position().distanceTo(elsewhere) < 0.1D,
+							"The clearing fetched a guest who had left, to " + (stays == null ? "nowhere" : stays.position()));
 					cleanUp.run();
 				})
 				.thenSucceed();
