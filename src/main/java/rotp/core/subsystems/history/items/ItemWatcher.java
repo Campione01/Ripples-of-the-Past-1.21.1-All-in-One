@@ -1,0 +1,1013 @@
+package rotp.core.subsystems.history.items;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
+
+import javax.annotation.Nullable;
+
+import org.slf4j.Logger;
+
+import com.mojang.logging.LogUtils;
+
+import it.unimi.dsi.fastutil.longs.LongSet;
+
+import rotp.core.api.history.ItemForm;
+import rotp.core.api.history.ItemWatch;
+import rotp.core.api.history.ItemWatch.Holder;
+import rotp.core.api.history.ItemWatch.Kind;
+import rotp.core.api.time.event.RewindAppliedEvent;
+import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.history.copy.ForeignCode;
+import rotp.core.subsystems.history.image.LooseStacks;
+import rotp.core.subsystems.history.items.Difference.Became;
+import rotp.core.subsystems.history.session.WholeWorldSessionImpl;
+import rotp.core.util.mod.LogOnce;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
+
+/**
+ * The one watch over the items of a running server, as {@link ItemWatch} describes it: it tells every open watch, and
+ * the {@link MoveList} of the whole-world sessions. While nobody needs it nothing is looked at. Server thread.
+ */
+public final class ItemWatcher {
+	private static final Logger LOGGER = LogUtils.getLogger();
+	/** So far apart are giver and taker at most: somebody throws an item, or draws it to them. */
+	private static final double REACH_BLOCKS = 16.0;
+	/** So near to a creature or a thing lies what falls out of it. */
+	private static final double SPILL_BLOCKS = 4.0;
+
+	/** Whether anybody needs it. Read by the event handlers before anything else. */
+	static volatile boolean watching;
+
+	private final class Watch implements ItemWatch {
+		private final Account account;
+
+		private Watch(Account account) {
+			this.account = account;
+		}
+
+		@Override
+		public void follow(Entity item) {
+			ItemStack itself = HeldItems.itself(item);
+			if (itself != null) {
+				things.computeIfAbsent(item.getUUID(), uuid -> new Thing(item, itself.copy()));
+			}
+		}
+
+		@Override
+		public void look() {
+			ItemWatcher.this.look();
+		}
+
+		@Override
+		public void close() {
+			watches.remove(this);
+			refresh();
+		}
+	}
+
+	/** An item that lies or flies by itself, or something that somebody set up out of an item. */
+	private static final class Thing {
+		/** Another object once it went through a portal, or its chunk was at rest. */
+		private Entity entity;
+		private final List<ItemStack> last = new ArrayList<>();
+		private boolean cameJustNow;
+		/** Whether the list of moves names it. What the world let fall is followed for a {@link Watch} only. */
+		private boolean listed;
+
+		/** @param last what it was at the last look; empty if it was not there */
+		private Thing(Entity entity, ItemStack last) {
+			this.entity = entity;
+			this.last.add(last);
+		}
+
+		private List<ItemStack> now() {
+			if (HeldItems.hasEnded(entity)) {
+				return List.of();
+			}
+			ItemStack itself = HeldItems.itself(entity);
+			return itself != null ? List.of(itself) : last;
+		}
+
+		/** Whether something took from it: a hopper empties a stack before it lets it go, and a fire does not. */
+		private boolean wasTakenFrom() {
+			ItemStack itself = HeldItems.itself(entity);
+			return !HeldItems.hasEnded(entity) || itself != null && itself.isEmpty();
+		}
+	}
+
+	private static final class OpenMenu {
+		private final UUID player;
+		private final AbstractContainerMenu menu;
+		private final Holder holder;
+		private final List<ItemStack> last;
+		/** The slots of what was opened, as long as the menu has that many of them. */
+		private List<Slot> slots = List.of();
+		private int slotsOfMenu;
+		/** What was in it as it closed; null while it is open. */
+		@Nullable private List<ItemStack> atClose;
+
+		private OpenMenu(ServerPlayer player, AbstractContainerMenu menu, Holder holder) {
+			this.player = player.getUUID();
+			this.menu = menu;
+			this.holder = holder;
+			last = new ArrayList<>();
+			last.addAll(HeldItems.copies(contents()));
+		}
+
+		/** What is in the block or being that was opened. */
+		private List<ItemStack> contents() {
+			List<ItemStack> contents = ForeignCode.get(() -> {
+				if (slotsOfMenu != menu.slots.size()) {
+					slots = menu.slots.stream().filter(slot -> LooseStacks.isOfWhatWasOpened(menu, slot)).toList();
+					slotsOfMenu = menu.slots.size();
+				}
+				return slots.stream().map(Slot::getItem).toList();
+			}, failure -> LogOnce.warn(LOGGER, menu.getClass(), "World history: the menu {} cannot be read, so what "
+					+ "goes into it or out of it is not counted", menu.getClass().getName(), failure));
+			return contents != null ? contents : last;
+		}
+
+		private List<ItemStack> now() {
+			return atClose != null ? atClose : contents();
+		}
+	}
+
+	/** What each had at the last look, place by place, and what they wore the last time somebody asked. */
+	private static final class Bag {
+		private final List<ItemStack> last;
+		private Map<ItemForm, Long> worn;
+
+		private Bag(ServerPlayer player) {
+			last = HeldItems.copies(HeldItems.of(player));
+			worn = HeldItems.wornBy(player);
+		}
+	}
+
+	/**
+	 * What a player used since the last look, or what was broken since: something may have gone in or fallen out.
+	 *
+	 * @param before the block that was there; null for a being
+	 */
+	private record Reached(Holder holder, Set<UUID> by, List<ItemStack> last, Supplier<List<ItemStack>> now,
+			@Nullable BlockState before) {}
+
+	/** A block that a player made out of an item, whose form only the one knows who has one less of it now. */
+	private record Placed(UUID by, Holder place, Item item) {}
+
+	/** Somebody who has more of something than at the last look, or less. */
+	private record Party(Holder holder, List<Vec3> at, Set<UUID> reachedBy, Difference difference,
+			@Nullable ServerPlayer player, @Nullable Thing thing) {
+		private Map<ItemForm, Long> change() {
+			return difference.change;
+		}
+
+		private double distanceTo(Party other) {
+			if (reachedInto(other) || other.reachedInto(this)) {
+				return 0.0;
+			}
+			return holder.level() != other.holder.level() ? Double.MAX_VALUE : at.stream()
+					.flatMapToDouble(one -> other.at.stream().mapToDouble(one::distanceTo))
+					.min().orElse(Double.MAX_VALUE);
+		}
+
+		private boolean reachedInto(Party other) {
+			return player != null && other.reachedBy.contains(player.getUUID());
+		}
+
+		/** How many more there are of each form, or how many fewer. */
+		private Map<ItemForm, Long> counts(boolean more) {
+			Map<ItemForm, Long> counts = new HashMap<>();
+			change().forEach((form, count) -> {
+				if (count > 0L == more) {
+					counts.put(form, Math.abs(count));
+				}
+			});
+			return counts;
+		}
+	}
+
+	private record Pair(Party from, Party to, ItemForm form, double distance) {}
+
+	/**
+	 * Somebody has just turned the world back: whom that reached used nothing up and made nothing, and what they have
+	 * more or less of without another side to it went to the place where they are, or came from it.
+	 *
+	 * @param leftOut players it leaves as they are; what they had put into its place it may have handed back to them
+	 * @param point   the game time it went back to
+	 */
+	private record Rewound(Predicate<Party> reached, Predicate<Party> leftOut, long point) {
+		/** A whole-world rewind, of which the list of moves hears nothing. */
+		private static final Rewound EVERYWHERE = new Rewound(party -> true, party -> false, Long.MIN_VALUE);
+
+		private static Rewound of(RewindAppliedEvent event) {
+			Predicate<Party> leftOut = party -> party.player() != null && event.isExcluded(party.player());
+			return new Rewound(party -> party.holder().level() == event.getLevel()
+					&& party.at().stream().anyMatch(event.getRegion()::contains) && !leftOut.test(party), leftOut,
+					event.getRewindPoint());
+		}
+	}
+
+	private final MinecraftServer server;
+	private final List<Watch> watches = new ArrayList<>();
+	/** For the whole-world sessions. */
+	public final MoveList moves = new MoveList();
+	private final Map<UUID, Bag> bags = new HashMap<>();
+	private final Map<UUID, Thing> things = new HashMap<>();
+	private final List<OpenMenu> menus = new ArrayList<>();
+	/**
+	 * Entities that left a level and did not end: for another one, or with the player they carry. They join as if new.
+	 */
+	private final Set<UUID> away = new HashSet<>();
+	// since the last look; by the being's UUID, or by the place
+	private final Map<Object, Reached> reached = new LinkedHashMap<>();
+	private final List<Placed> placed = new ArrayList<>();
+	private final List<Entity> arrived = new ArrayList<>();
+	private final List<Entity> gone = new ArrayList<>();
+	/** The creature that let an item fall as it died, by the item's UUID. */
+	private final Map<UUID, Holder> droppedBy = new HashMap<>();
+	/** Discs made out of somebody's Stand, by their form, with whoever had it. */
+	private final Map<ItemForm, Holder> putOut = new HashMap<>();
+
+	public ItemWatcher(MinecraftServer server) {
+		this.server = server;
+	}
+
+	/** No server runs, or another one. */
+	public static void resetFlags() {
+		watching = false;
+	}
+
+	// ---- who needs it
+
+	public ItemWatch watch(ItemWatch.Account account) {
+		// what went from one to another until now is the business of those who are there already
+		look();
+		Watch watch = new Watch(account);
+		watches.add(watch);
+		refresh();
+		// for whoever is new to it: what they have now is what they had at the beginning
+		look();
+		return watch;
+	}
+
+	/** Told whenever a whole-world session is opened, marked or closed. */
+	public void keepMovesFor(Collection<WholeWorldSessionImpl> sessions) {
+		moves.keepFor(sessions);
+		refresh();
+	}
+
+	private void refresh() {
+		watching = !watches.isEmpty() || moves.isKept();
+		if (!watching) {
+			forgetAll();
+		}
+	}
+
+	private void forgetAll() {
+		bags.clear();
+		things.clear();
+		menus.clear();
+		away.clear();
+		clearReached();
+	}
+
+	private void clearReached() {
+		reached.clear();
+		placed.clear();
+		arrived.clear();
+		gone.clear();
+		droppedBy.clear();
+		putOut.clear();
+	}
+
+	/** The level is gone, and with it what lies there. */
+	public void forget(ServerLevel level) {
+		things.values().removeIf(thing -> thing.entity.level() == level);
+		menus.removeIf(menu -> menu.holder.level() == level);
+		reached.values().removeIf(one -> one.holder().level() == level);
+		placed.removeIf(one -> one.place().level() == level);
+		arrived.removeIf(entity -> entity.level() == level);
+		gone.removeIf(entity -> entity.level() == level);
+		droppedBy.values().removeIf(holder -> holder.level() == level);
+		putOut.values().removeIf(holder -> holder.level() == level);
+	}
+
+	/**
+	 * The work of the safe point is over: what a whole-world rewind has changed is how things are now, and the list,
+	 * which heard nothing of it, goes on from here.
+	 */
+	public void workDone() {
+		if (moves.isDeaf()) {
+			look(parties -> book(parties, Rewound.EVERYWHERE));
+			moves.hearAgain();
+		}
+	}
+
+	// ---- what the game tells
+
+	void joined(Entity entity, boolean fromDisk) {
+		UUID uuid = entity.getUUID();
+		boolean isNew = !away.remove(uuid) && !fromDisk;
+		Thing known = things.get(uuid);
+		if (known != null) {
+			known.entity = entity;
+		}
+		else if (isNew && HeldItems.itself(entity) != null) {
+			Thing thing = new Thing(entity, ItemStack.EMPTY);
+			thing.cameJustNow = true;
+			things.put(uuid, thing);
+		}
+		else if (isNew) {
+			arrived.add(entity);
+		}
+	}
+
+	/** It left its level and did not end, and not with its chunk. */
+	void wentAway(Entity entity) {
+		away.add(entity.getUUID());
+	}
+
+	/** It goes for good. */
+	void ended(Entity entity) {
+		gone.add(entity);
+		// what lies around a creature that blew up fell out of the blocks
+		if (HeldItems.itself(entity) == null && (entity instanceof ArmorStand || !(entity instanceof LivingEntity))) {
+			reach(holderOf(entity), null, List::of, null);
+		}
+	}
+
+	void dropped(LivingEntity creature, Collection<ItemEntity> items) {
+		Holder holder = holderOf(creature);
+		items.forEach(item -> droppedBy.put(item.getUUID(), holder));
+	}
+
+	/** Somebody's Stand was just put onto a disc: whoever has that at the next look has it from them. */
+	public void putOnDisc(LivingEntity user, ItemStack disc) {
+		if (moves.isKept()) {
+			HeldItems.counted(disc, server.registryAccess()).keySet().forEach(form -> putOut.put(form, holderOf(user)));
+		}
+	}
+
+	/** @param before what it was until the player took from it; one that is followed is known better than that */
+	void pickedUp(ItemEntity item, ItemStack before) {
+		things.computeIfAbsent(item.getUUID(), uuid -> new Thing(item, before));
+	}
+
+	void used(ServerPlayer player, Entity being) {
+		reach(holderOf(being), player.getUUID(), () -> HeldItems.of(being), null);
+	}
+
+	void used(ServerPlayer player, BlockPos pos) {
+		ServerLevel level = player.serverLevel();
+		Holder place = place(level, pos);
+		reach(place, player.getUUID(), () -> HeldItems.of(level, place.pos()), level.getBlockState(pos));
+	}
+
+	private void reach(Holder holder, @Nullable UUID by, Supplier<List<ItemStack>> contents,
+			@Nullable BlockState before) {
+		Reached known = reached.computeIfAbsent(holder.being() != null ? holder.being() : holder,
+				key -> new Reached(holder, new HashSet<>(), new ArrayList<>(contents.get()), contents, before));
+		if (by != null) {
+			known.by().add(by);
+		}
+	}
+
+	/** @param by the player, or their Stand */
+	void placed(@Nullable Entity by, ServerLevel level, BlockPos pos) {
+		Entity user = by instanceof StandEntity stand ? stand.getUser() : by;
+		if (user instanceof ServerPlayer player) {
+			Holder place = place(level, pos);
+			BlockState state = level.getBlockState(pos);
+			placed.add(new Placed(player.getUUID(), place, state.getBlock().asItem()));
+			// what is in it came with it
+			reached.putIfAbsent(place, new Reached(place, new HashSet<>(Set.of(player.getUUID())), new ArrayList<>(),
+					() -> HeldItems.of(level, place.pos()), state));
+		}
+	}
+
+	void opened(ServerPlayer player, AbstractContainerMenu menu) {
+		// the hands of their Stand have a menu of their own beside the one that is open
+		if (menu == player.containerMenu) {
+			opened(player, menu,
+					new Holder(Kind.ELSEWHERE, player.getUUID(), player.serverLevel(), player.blockPosition()));
+		}
+	}
+
+	/** @param unknown who has what is in the menu if nothing tells */
+	private void opened(ServerPlayer player, AbstractContainerMenu menu, Holder unknown) {
+		if (menu != player.inventoryMenu) {
+			menus.add(new OpenMenu(player, menu, whatOpened(player, menu, unknown)));
+		}
+	}
+
+	void closed(AbstractContainerMenu menu) {
+		for (OpenMenu open : menus) {
+			if (open.menu == menu && open.atClose == null) {
+				open.atClose = HeldItems.copies(open.contents());
+			}
+		}
+	}
+
+	private Holder whatOpened(ServerPlayer player, AbstractContainerMenu menu, Holder unknown) {
+		for (Slot slot : menu.slots) {
+			if (slot.container instanceof BlockEntity block && block.getLevel() instanceof ServerLevel level) {
+				return place(level, block.getBlockPos());
+			}
+			if (slot.container instanceof Entity entity) {
+				return holderOf(entity);
+			}
+		}
+		Holder last = null;
+		for (Reached one : reached.values()) {
+			// a click on the ground comes before the use of what is in the hand
+			if (one.by().contains(player.getUUID())
+					&& (one.holder().being() != null || player.level().getBlockEntity(one.holder().pos()) != null)) {
+				last = one.holder();
+			}
+		}
+		return last != null ? last : player.getVehicle() != null ? holderOf(player.getVehicle()) : unknown;
+	}
+
+	/** The player logs out, and takes along what they have. */
+	void left(ServerPlayer player) {
+		look();
+		forget(player.getUUID());
+	}
+
+	/** What the player has now is not what they had, and nobody gave or took it. */
+	public void forget(UUID player) {
+		bags.remove(player);
+		menus.removeIf(open -> open.player.equals(player));
+	}
+
+	/** What a rewind gave back and nobody had room for: the list goes on following it. */
+	public void laid(MoveList.Side owner, ItemEntity item) {
+		if (moves.isKept() && !item.isRemoved()) {
+			Thing thing = new Thing(item, item.getItem().copy());
+			thing.listed = true;
+			things.put(item.getUUID(), thing);
+			moves.laid(owner, holderOf(item), item.getItem(), server.registryAccess());
+		}
+	}
+
+	// ---- once a tick, and before anything is settled
+
+	public void look() {
+		look(parties -> book(parties, false));
+	}
+
+	void turnedBack(RewindAppliedEvent event) {
+		// a whole-world rewind tells it level by level once all of them are back
+		look(parties -> book(parties, moves.isDeaf() ? Rewound.EVERYWHERE : Rewound.of(event)));
+	}
+
+	/** All that has changed since the last look somebody undid out of a record of their own. */
+	void undone() {
+		look(this::bookUndone);
+	}
+
+	/** An area write has changed what these places hold, by packed position, see {@link ItemWatch.Account#written}. */
+	public void written(ServerLevel level, LongSet places, long point) {
+		if (watches.isEmpty()) {
+			return;
+		}
+		look();
+		ForeignCode.run(() -> {
+			for (long pos : places) {
+				Holder place = place(level, BlockPos.of(pos));
+				tell(account -> account.written(place, point));
+			}
+		}, failure -> LogOnce.error(LOGGER, failure.getClass(), "World history: an account of items could not be told "
+				+ "what an area write has changed", failure));
+	}
+
+	private void look(Consumer<List<Party>> booking) {
+		if (watching && !ForeignCode.run(() -> compare(booking), failure -> LogOnce.error(LOGGER, failure.getClass(),
+				"World history: it cannot be told who has what now, so what went from one to another since the last look "
+						+ "is not counted", failure))) {
+			forgetAll();
+		}
+	}
+
+	private void compare(Consumer<List<Party>> booking) {
+		List<Party> parties = new ArrayList<>();
+		for (ServerPlayer player : players()) {
+			Bag bag = bags.get(player.getUUID());
+			if (bag == null) {
+				bags.put(player.getUUID(), new Bag(player));
+				opened(player, player.containerMenu, place(player.serverLevel(), player.blockPosition()));
+				continue;
+			}
+			Difference difference = difference(bag.last, HeldItems.of(player));
+			if (difference != null) {
+				parties.add(new Party(holderOf(player), placesOf(player), Set.of(), difference, player, null));
+			}
+		}
+		for (Reached one : reached.values()) {
+			addPlace(parties, one.holder(), one.by(), difference(one.last(), one.now().get()));
+		}
+		for (OpenMenu menu : menus) {
+			addPlace(parties, menu.holder, Set.of(menu.player), difference(menu.last, menu.now()));
+		}
+		for (Thing thing : things.values()) {
+			Difference difference = difference(thing.last, thing.now());
+			if (difference != null) {
+				parties.add(new Party(holderOf(thing.entity), List.of(thing.entity.position()), Set.of(), difference,
+						null, thing));
+			}
+		}
+		bookPutOut(parties);
+		if (!parties.isEmpty()) {
+			booking.accept(parties);
+		}
+
+		things.values().removeIf(thing -> HeldItems.hasEnded(thing.entity) || !thing.listed && watches.isEmpty());
+		things.values().forEach(thing -> thing.cameJustNow = false);
+		for (Entity entity : gone) {
+			// one with its UUID is the same, put back by a rewind
+			if (((ServerLevel) entity.level()).getEntity(entity.getUUID()) == null) {
+				tell(account -> account.ended(entity.getUUID()));
+			}
+		}
+		if (!menus.isEmpty()) {
+			Set<AbstractContainerMenu> open = Collections.newSetFromMap(new IdentityHashMap<>());
+			players().forEach(player -> open.add(player.containerMenu));
+			menus.removeIf(menu -> menu.atClose != null || !open.contains(menu.menu));
+		}
+		clearReached();
+	}
+
+	private static void addPlace(List<Party> parties, Holder holder, Set<UUID> reachedBy,
+			@Nullable Difference difference) {
+		if (difference != null) {
+			parties.add(new Party(holder, List.of(Vec3.atCenterOf(holder.pos())), reachedBy, difference, null, null));
+		}
+	}
+
+	/** Only the list of moves hears whose Stand is on a new disc: for an account there was no such item before. */
+	private void bookPutOut(List<Party> parties) {
+		putOut.forEach((form, user) -> {
+			Party taker = parties.stream().filter(party -> party.change().getOrDefault(form, 0L) > 0L).findFirst()
+					.orElse(null);
+			// where nobody looks it goes with the world
+			Holder to = taker != null ? taker.holder()
+					: new Holder(Kind.ITEM, UUID.randomUUID(), user.level(), user.pos());
+			if (moves.moved(user, to, form, 1L) && taker != null && taker.thing() != null) {
+				taker.thing().listed = true;
+			}
+		});
+	}
+
+	private void book(List<Party> parties, Rewound rewound) {
+		Map<Boolean, List<Party>> turnedBack = parties.stream()
+				.collect(Collectors.partitioningBy(rewound.reached()));
+		bookTurnedBack(turnedBack.get(true), rewound.point());
+		List<Party> others = turnedBack.get(false);
+		bookOtherSides(others, false);
+		others.stream().filter(rewound.leftOut()).forEach(party -> bookHandedBack(party, rewound.point()));
+		bookRest(others, false);
+	}
+
+	private void bookHandedBack(Party party, long point) {
+		if (!party.player().hasInfiniteMaterials()) {
+			bookFound(party, place(party.holder().level(), party.holder().pos()));
+		}
+		party.counts(true).forEach((form, count) -> {
+			moves.turnedBack(party.holder(), form, count, point);
+			party.change().remove(form);
+		});
+	}
+
+	/** The list of moves has to know what is in whose hands again, and since when, and not by whose loss. */
+	private void bookTurnedBack(List<Party> parties, long point) {
+		for (Party party : parties) {
+			if (party.player() != null) {
+				Map<ItemForm, Long> change = new HashMap<>(party.change());
+				for (Became one : party.difference().became) {
+					if (change.getOrDefault(one.from(), 0L) < 0L && change.getOrDefault(one.to(), 0L) > 0L) {
+						HeldItems.add(change, one.from(), 1L);
+						HeldItems.add(change, one.to(), -1L);
+						moves.made(party.holder(), Map.of(one.from(), 1L), Map.of(one.to(), 1L));
+					}
+				}
+				change.forEach((form, more) -> moves.turnedBack(party.holder(), form, more, point));
+				party.difference().boxes.forEach(box -> moves.parted(party.holder(), box.stack()));
+			}
+		}
+		boolean deaf = moves.isDeaf();
+		moves.goDeaf();
+		try {
+			book(parties, true);
+		}
+		finally {
+			if (!deaf) {
+				moves.hearAgain();
+			}
+		}
+	}
+
+	private void bookUndone(List<Party> parties) {
+		bookPairs(parties, true);
+		parties.stream().filter(party -> party.player() != null || party.thing() != null).forEach(party -> {
+			for (Became one : party.difference().became) {
+				if (bookChanged(party, one.from(), one.to(), 1L, true)) {
+					unmade(party, Map.of(one.from(), 1L), Map.of(one.to(), 1L));
+				}
+			}
+			unmade(party, party.counts(false), party.counts(true));
+		});
+	}
+
+	private void book(List<Party> parties, boolean turnedBack) {
+		bookOtherSides(parties, turnedBack);
+		bookRest(parties, turnedBack);
+	}
+
+	/** What went from one to another. */
+	private void bookOtherSides(List<Party> parties, boolean turnedBack) {
+		bookDropped(parties);
+		bookSetUp(parties);
+		// what a player wears is theirs, also if it is shown by a menu that nobody knows where it keeps things
+		List<Party> known = new ArrayList<>(parties);
+		known.removeIf(party -> party.holder().kind() == Kind.ELSEWHERE);
+		bookPairs(known, false);
+		// what is most of all that happens in a bag needs no look at what is worn
+		known.stream().filter(party -> party.player() != null).forEach(party -> party.difference().became.stream()
+				.filter(Became::isWear).forEach(one -> bookChanged(party, one.from(), one.to(), 1L, turnedBack)));
+		known.addAll(wardrobes(known));
+		bookPairs(known, false);
+		parties.stream().filter(party -> party.holder().kind() == Kind.ELSEWHERE).forEach(known::add);
+		bookPairs(known, false);
+	}
+
+	private void bookRest(List<Party> parties, boolean turnedBack) {
+		parties.forEach(party -> bookRest(party, turnedBack));
+		parties.stream().filter(party -> party.player() != null)
+				.forEach(party -> party.difference().boxes.forEach(box -> moves.parted(party.holder(), box.stack())));
+	}
+
+	/** What a creature let fall as it died. */
+	private void bookDropped(List<Party> parties) {
+		for (Party party : parties) {
+			Holder creature = droppedBy.get(party.holder().being());
+			if (creature != null) {
+				book(party, creature, null);
+				party.change().clear();
+			}
+		}
+	}
+
+	/** What a player has one less of stands there as a block now, or as a boat, a frame, a stand. */
+	private void bookSetUp(List<Party> parties) {
+		List<Party> players = parties.stream().filter(party -> party.player() != null).toList();
+		if (players.isEmpty()) {
+			return;
+		}
+		for (Placed one : placed) {
+			players.stream().filter(party -> party.player().getUUID().equals(one.by())).findFirst()
+					.ifPresent(party -> setUp(party, one.item(), one.place()));
+		}
+		for (Entity entity : arrived) {
+			ItemStack item = ForeignCode.get(entity::getPickResult, failure -> LogOnce.warn(LOGGER, entity.getType(),
+					"World history: {} does not say what item it is made of, so that is not counted", entity.getType(),
+					failure));
+			if (item == null || item.isEmpty()) {
+				continue;
+			}
+			Party there = new Party(holderOf(entity), List.of(entity.position()), Set.of(), new Difference(), null,
+					null);
+			List<Party> nearestFirst = players.stream().filter(party -> party.distanceTo(there) <= REACH_BLOCKS)
+					.sorted(Comparator.comparingDouble(there::distanceTo)).toList();
+			for (Party party : nearestFirst) {
+				ItemForm form = setUp(party, item.getItem(), there.holder());
+				if (form != null) {
+					Thing thing = new Thing(entity, form.stack(1));
+					thing.listed = true;
+					things.put(entity.getUUID(), thing);
+					break;
+				}
+			}
+		}
+	}
+
+	/** @return what the player gave for it; null if they have no less of such an item */
+	@Nullable
+	private ItemForm setUp(Party player, Item item, Holder what) {
+		for (Map.Entry<ItemForm, Long> less : player.change().entrySet()) {
+			ItemForm form = less.getKey();
+			if (less.getValue() < 0L && form.item() == item) {
+				moved(player.holder(), what, form, 1L);
+				HeldItems.add(player.change(), form, 1L);
+				return form;
+			}
+		}
+		return null;
+	}
+
+	/** @param undone out of a record, for which it does not matter how far apart the two are by now */
+	private void bookPairs(List<Party> parties, boolean undone) {
+		List<Pair> pairs = new ArrayList<>();
+		for (Party from : parties) {
+			from.change().forEach((form, count) -> {
+				if (count < 0L) {
+					parties.stream().filter(to -> to.change().getOrDefault(form, 0L) > 0L)
+							.map(to -> new Pair(from, to, form, from.distanceTo(to)))
+							.filter(pair -> undone || pair.distance() <= REACH_BLOCKS).forEach(pairs::add);
+				}
+			});
+		}
+		pairs.sort(Comparator.comparingDouble(Pair::distance));
+		for (Pair pair : pairs) {
+			ItemForm form = pair.form();
+			long count = Math.min(-pair.from().change().getOrDefault(form, 0L),
+					pair.to().change().getOrDefault(form, 0L));
+			if (count > 0L) {
+				Holder from = pair.from().holder();
+				Holder to = pair.to().holder();
+				boolean listed = undone ? takenBack(from, to, form, count) : moved(from, to, form, count);
+				if (listed && pair.to().thing() != null) {
+					pair.to().thing().listed = true;
+				}
+				HeldItems.add(pair.from().change(), form, count);
+				HeldItems.add(pair.to().change(), form, -count);
+			}
+		}
+	}
+
+	/**
+	 * What players put on or took off since, in a slot that another mod gives them or in those for clothes. To ask
+	 * takes long, so only those are asked who have something left to explain, or near whom something fell that may have
+	 * come out of such a slot.
+	 */
+	private List<Party> wardrobes(List<Party> parties) {
+		List<Party> open = parties.stream().filter(party -> !party.change().isEmpty()
+				&& (party.player() != null || party.thing() != null && party.thing().cameJustNow)).toList();
+		if (open.isEmpty()) {
+			return List.of();
+		}
+		List<Party> wardrobes = new ArrayList<>();
+		for (ServerPlayer player : players()) {
+			Holder worn = new Holder(Kind.WORN, player.getUUID(), player.serverLevel(), player.blockPosition());
+			Party wardrobe = new Party(worn, placesOf(player), Set.of(player.getUUID()), new Difference(), null, null);
+			boolean mayDrop = !watches.isEmpty() || player.isDeadOrDying()
+					|| player.containerMenu != player.inventoryMenu;
+			if (open.stream().anyMatch(party -> party.player() == player
+					|| party.player() == null && mayDrop && party.distanceTo(wardrobe) <= SPILL_BLOCKS)) {
+				Bag bag = bags.get(player.getUUID());
+				Map<ItemForm, Long> then = bag.worn;
+				bag.worn = HeldItems.wornBy(player);
+				bag.worn.forEach((form, count) -> HeldItems.add(wardrobe.change(), form, count));
+				then.forEach((form, count) -> HeldItems.add(wardrobe.change(), form, -count));
+				wardrobes.add(wardrobe);
+			}
+		}
+		return wardrobes;
+	}
+
+	/** What has no other side. */
+	private void bookRest(Party party, boolean turnedBack) {
+		Holder holder = party.holder();
+		Holder place = place(holder.level(), holder.pos());
+		if (party.thing() != null) {
+			Holder source = party.thing().cameJustNow ? sourceOf(party) : null;
+			if (source != null) {
+				book(party, source, null);
+			}
+			else if (turnedBack || party.thing().wasTakenFrom()) {
+				book(party, null, place);
+			}
+			return;
+		}
+		if (party.player() == null) {
+			return;
+		}
+		bookChanged(party, turnedBack);
+		if (turnedBack || party.player().isDeadOrDying()) {
+			// what falls out of the bag of the dead may lie in a grave
+			book(party, null, place);
+			bookFound(party, place);
+			return;
+		}
+		Holder open = openedBy(party.player());
+		if (open != null) {
+			// nobody eats or crafts with a chest open
+			book(party, open, open);
+			return;
+		}
+		if (!bookMade(party) && !party.player().hasInfiniteMaterials()) {
+			bookFound(party, place);
+			Holder on = usedOn(party.player());
+			if (on != null) {
+				party.counts(false).forEach((form, count) -> moves.moved(holder, on, form, count));
+			}
+		}
+	}
+
+	/** @return whether a player has less of something and more of something else, which they made out of it */
+	private boolean bookMade(Party party) {
+		Map<ItemForm, Long> used = party.counts(false);
+		Map<ItemForm, Long> made = party.counts(true);
+		if (used.isEmpty() || made.isEmpty()) {
+			return false;
+		}
+		made(party.player(), used, made);
+		return true;
+	}
+
+	/**
+	 * @param from who gave what became more; null if nobody did
+	 * @param to   who got what became less; null likewise
+	 */
+	private void book(Party party, @Nullable Holder from, @Nullable Holder to) {
+		party.change().forEach((form, count) -> {
+			if (count > 0L && from != null) {
+				boolean listed = moved(from, party.holder(), form, count);
+				if (listed && party.thing() != null) {
+					party.thing().listed = true;
+				}
+			}
+			else if (count < 0L && to != null) {
+				moved(party.holder(), to, form, -count);
+			}
+		});
+	}
+
+	/**
+	 * What a player has out of nothing, as far as can be told: mined, or given by a mod. A watch hears where that was.
+	 * In the list of moves it is theirs: if it counted as taken from there, they would lose it with the next chest they
+	 * put it into.
+	 */
+	private void bookFound(Party party, Holder place) {
+		party.change().forEach((form, count) -> {
+			if (count > 0L) {
+				tell(account -> account.moved(place, party.holder(), form, count));
+			}
+		});
+	}
+
+	/** What let an item fall: a creature that was shorn, a cart that was broken. */
+	@Nullable
+	private Holder sourceOf(Party item) {
+		Vec3 at = item.at().getFirst();
+		return reached.values().stream().map(Reached::holder)
+				.filter(one -> one.being() != null && one.level() == item.holder().level()
+						&& Vec3.atCenterOf(one.pos()).distanceTo(at) <= SPILL_BLOCKS)
+				.min(Comparator.comparingDouble(one -> Vec3.atCenterOf(one.pos()).distanceTo(at))).orElse(null);
+	}
+
+	/** What the player has open and can put something into; null for nothing. */
+	@Nullable
+	private Holder openedBy(ServerPlayer player) {
+		for (OpenMenu open : menus) {
+			if (open.player.equals(player.getUUID()) && !open.last.isEmpty()) {
+				return open.holder;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * What a player used something up on: the pot with the flower in it, the pig with the saddle, the field with the
+	 * bone meal. Null if they only ate or threw it.
+	 */
+	@Nullable
+	private Holder usedOn(ServerPlayer player) {
+		UUID uuid = player.getUUID();
+		for (Placed one : placed) {
+			if (one.by().equals(uuid)) {
+				return one.place();
+			}
+		}
+		for (Reached one : reached.values()) {
+			if (one.by().contains(uuid) && (one.before() == null || one.before().hasBlockEntity()
+					|| one.before() != one.holder().level().getBlockState(one.holder().pos()))) {
+				return one.holder();
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * What is worn by use or changed in the hands of a player is still the same thing. An account hears what it became:
+	 * later nothing tells it from another of its kind.
+	 */
+	private void bookChanged(Party party, boolean turnedBack) {
+		party.difference().became.forEach(one -> bookChanged(party, one.from(), one.to(), 1L, turnedBack));
+		// out of the grid of an anvil, a thing goes to another place as it changes
+		for (ItemForm less : List.copyOf(party.change().keySet())) {
+			for (ItemForm more : List.copyOf(party.change().keySet())) {
+				if (less.standsFor(more)) {
+					bookChanged(party, less, more, Long.MAX_VALUE, turnedBack);
+				}
+			}
+		}
+	}
+
+	/** @return whether they have less of the one and more of the other */
+	private boolean bookChanged(Party party, ItemForm less, ItemForm more, long most, boolean turnedBack) {
+		Map<ItemForm, Long> change = party.change();
+		long count = Math.min(most, Math.min(-change.getOrDefault(less, 0L), change.getOrDefault(more, 0L)));
+		if (count > 0L) {
+			HeldItems.add(change, less, count);
+			HeldItems.add(change, more, -count);
+			if (!turnedBack) {
+				made(party.player(), Map.of(less, count), Map.of(more, count));
+			}
+		}
+		return count > 0L;
+	}
+
+	private void tell(Consumer<ItemWatch.Account> what) {
+		watches.forEach(watch -> what.accept(watch.account));
+	}
+
+	/** @return whether the list of moves has it now */
+	private boolean moved(Holder from, Holder to, ItemForm form, long count) {
+		tell(account -> account.moved(from, to, form, count));
+		return moves.moved(from, to, form, count);
+	}
+
+	/** @return whether the list of moves has it now */
+	private boolean takenBack(Holder from, Holder to, ItemForm form, long count) {
+		tell(account -> account.takenBack(from, to, form, count));
+		return moves.moved(from, to, form, count);
+	}
+
+	private void unmade(Party party, Map<ItemForm, Long> gone, Map<ItemForm, Long> back) {
+		boolean isChange = !gone.isEmpty() && !back.isEmpty();
+		// what came to a creative player out of nothing was not told of either, nor who let an item fall just now
+		if (isChange || party.player() != null && (!back.isEmpty() || !gone.isEmpty()
+				&& !party.player().hasInfiniteMaterials())) {
+			tell(account -> account.unmade(party.holder().being(), gone, back));
+		}
+		if (isChange && party.player() != null) {
+			moves.made(party.holder(), gone, back);
+		}
+	}
+
+	private void made(ServerPlayer player, Map<ItemForm, Long> used, Map<ItemForm, Long> made) {
+		tell(account -> account.made(player.getUUID(), used, made));
+		moves.made(holderOf(player), used, made);
+	}
+
+	// ---- who has what
+
+	@Nullable
+	private Difference difference(List<ItemStack> last, List<ItemStack> now) {
+		return Difference.since(last, now, server.registryAccess());
+	}
+
+	/** The bodies in the levels: the player list does not hold every one of them. */
+	private List<ServerPlayer> players() {
+		List<ServerPlayer> players = new ArrayList<>();
+		server.getAllLevels().forEach(level -> players.addAll(level.players()));
+		return players;
+	}
+
+	private static List<Vec3> placesOf(ServerPlayer player) {
+		StandPower power = StandPower.get(player);
+		StandEntity stand = power != null ? power.getSummonedStandEntity() : null;
+		return stand != null && !stand.isRemoved()
+				? List.of(player.position(), stand.position()) : List.of(player.position());
+	}
+
+	private static Holder holderOf(Entity entity) {
+		Kind kind = entity instanceof ServerPlayer ? Kind.PLAYER
+				: HeldItems.itself(entity) != null ? Kind.ITEM : Kind.BEING;
+		return new Holder(kind, entity.getUUID(), (ServerLevel) entity.level(), entity.blockPosition());
+	}
+
+	private static Holder place(ServerLevel level, BlockPos pos) {
+		return new Holder(Kind.PLACE, null, level, pos.immutable());
+	}
+}

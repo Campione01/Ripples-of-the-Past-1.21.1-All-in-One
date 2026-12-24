@@ -469,11 +469,13 @@ public final class BlockCopies {
 		List<ItemStack> items = inParts(copy) ? OutsideContents.items(copy.getCompound(PARTS), registries, proofItemsStay) : List.of();
 		if (items.isEmpty()) {
 			items = new ArrayList<>();
-			CompoundTag own = copy.copy();
-			own.remove(PARTS);
-			own.remove(COMPONENTS);
 			List<ItemStack> all = new ArrayList<>();
-			collectItems(own, registries, all);
+			// by its entries: a type with a count of its own, named like an item, would pass for a stack
+			for (String key : ShownItems.heldIn(copy)) {
+				if (isOwnContent(key)) {
+					collectItems(copy.get(key), registries, all);
+				}
+			}
 			for (ItemStack stack : all) {
 				ItemStack goesBack = proofItemsStay ? StandProofHistory.withoutProof(stack, registries) : stack;
 				if (!goesBack.isEmpty()) {
@@ -495,10 +497,15 @@ public final class BlockCopies {
 			return;
 		}
 		for (String key : held) {
-			if (Loss.isContent(key) && !key.equals(COMPONENTS)) {
+			if (isOwnContent(key)) {
 				eachStack(copy.get(key), visit);
 			}
 		}
+	}
+
+	/** Whether a value right in a copy may say what the block holds. The components are those its item had. */
+	static boolean isOwnContent(String topLevelKey) {
+		return Loss.isContent(topLevelKey) && !topLevelKey.equals(COMPONENTS);
 	}
 
 	/** The state of a block of the game that shows whether something is in it, for data in which that is another. */

@@ -4,9 +4,13 @@ import static rotp.core.gametest.AreaBooksGameTests.looseIn;
 import static rotp.core.gametest.AreaHistoryGameTests.WAIT_TICKS;
 import static rotp.core.gametest.AreaHistoryGameTests.atSafePoint;
 import static rotp.core.gametest.AreaHistoryGameTests.container;
+import static rotp.core.gametest.AreaHistoryGameTests.fill;
+import static rotp.core.gametest.AreaHistoryGameTests.holds;
 import static rotp.core.gametest.AreaHistoryGameTests.label;
+import static rotp.core.gametest.AreaHistoryGameTests.labelOf;
 import static rotp.core.gametest.AreaHistoryGameTests.pig;
 import static rotp.core.gametest.AreaHistoryGameTests.set;
+import static rotp.core.gametest.AreaHistoryGameTests.startAgain;
 import static rotp.core.gametest.AreaMomentGameTests.LONGEST_BEAT_TICKS;
 import static rotp.core.gametest.AreaMomentGameTests.move;
 import static rotp.core.gametest.AreaMomentGameTests.shapeOf;
@@ -16,24 +20,33 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import io.netty.buffer.Unpooled;
 
 import rotp.core.api.history.AreaHistory;
+import rotp.core.api.history.AreaLabel;
+import rotp.core.api.history.AreaPlan;
 import rotp.core.api.history.AreaRules;
 import rotp.core.api.history.AreaWritten;
 import rotp.core.api.history.EntityCopy;
 import rotp.core.api.history.ProofItems;
 import rotp.core.api.history.WorldCopies;
 import rotp.core.core.JojoMod;
+import rotp.core.impl.stands.crazydiamond.AngeloRockEntity;
+import rotp.core.impl.stands.crazydiamond.brokenblocks.PrevBlockInfo;
 import rotp.core.impl.stands.goldexperience.GECreatedLifeformEffect;
 import rotp.core.impl.stands.goldexperience.GETransformationEntity;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformState;
+import rotp.core.init.ModItems;
 import rotp.core.init.power.ModStandAbilities;
 import rotp.core.init.power.ModStands;
+import rotp.core.mechanics.standarrow.StandArrowItem;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.standpower.StandPower;
@@ -41,16 +54,21 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entity_externalcontainer._stand.input.StandItemInput;
 import rotp.core.subsystems.target.ActionTarget;
 
+import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.Container;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -63,6 +81,8 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.ItemContainerContents;
+import net.minecraft.world.item.enchantment.Enchantment;
+import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.BlockHitResult;
@@ -72,8 +92,9 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * Whose something is when a place goes back to a moment, where that is not plain to see: two who stay have parted with the
- * same, a box was half emptied, somebody's data still shows what they threw away, their Stand had it in its hand, or it was
- * given life.
+ * same, a box was half emptied, somebody's data still shows what they threw away, their Stand had it in its hand, whoever
+ * goes back has brought it from elsewhere, it is only like what somebody has lost, its block does not come back, it was
+ * given life, or the write that gave it back is undone.
  */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -81,6 +102,8 @@ public final class AreaOwnersGameTests {
 	private static final String BATCH = "jojo_ripples_area_owners_";
 	/** An entry of a player's data that only shows an item. */
 	private static final String PICTURE = "jojo_ripples:gametest_thrown_away";
+	/** Up from the place, so that nobody can reach into it and it is still remembered around them. */
+	static final double FAR_BLOCKS = 40.0;
 
 	static {
 		WorldCopies.nameShownItems(PICTURE);
@@ -88,11 +111,15 @@ public final class AreaOwnersGameTests {
 
 	private AreaOwnersGameTests() {}
 
+	private static void goBack(WorldHistoryScene scene, AreaLabel write, Runnable then) {
+		goBack(scene, write, AreaRules.NONE, then);
+	}
+
 	/** The place goes back to the first moment that is known of it. */
-	private static void goBack(WorldHistoryScene scene, Runnable then) {
+	private static void goBack(WorldHistoryScene scene, AreaLabel write, AreaRules rules, Runnable then) {
 		atSafePoint(scene, () -> {
 			int ago = AreaHistory.rememberedTicks(scene.level, shapeOf(scene));
-			AreaWritten written = AreaHistory.planMoment(scene.level, shapeOf(scene), ago, AreaRules.NONE).write(label());
+			AreaWritten written = AreaHistory.planMoment(scene.level, shapeOf(scene), ago, rules).write(write);
 			scene.helper.assertTrue(written.written(), "the place goes back: " + written);
 		}, then);
 	}
@@ -155,7 +182,7 @@ public final class AreaOwnersGameTests {
 				stand.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
 				giveToStand(fourth, 1, stand);
 
-				helper.runAfterDelay(1, () -> goBack(scene, () -> {
+				helper.runAfterDelay(1, () -> goBack(scene, label(), () -> {
 					requireBag(scene, "whoever ate bread and placed the boxes", first,
 							Map.of(Items.BREAD, 5, Items.DIAMOND, 64, Items.RED_SHULKER_BOX, 2));
 					requireBag(scene, "whoever put bread and iron into the chest", second,
@@ -201,7 +228,8 @@ public final class AreaOwnersGameTests {
 		player.getInventory().selected = slot;
 		BlockHitResult click = new BlockHitResult(pos.getBottomCenter(), Direction.UP, pos.below(), false);
 		scene.helper.assertTrue(player.gameMode.useItemOn(player, scene.level, player.getMainHandItem(),
-				InteractionHand.MAIN_HAND, click).consumesAction(), "Fixture: a box is placed");
+				InteractionHand.MAIN_HAND, click).consumesAction(), "Fixture: a block is placed at " + pos + ", where there is "
+						+ scene.level.getBlockState(pos));
 	}
 
 	private static void throwDown(WorldHistoryScene scene, ServerPlayer player, BlockPos to) {
@@ -215,7 +243,7 @@ public final class AreaOwnersGameTests {
 	}
 
 	/** What somebody throws from outside has come in from there and stays, so they step in for it and out again. */
-	private static void goInside(ServerPlayer player, BlockPos at, Runnable work) {
+	static void goInside(ServerPlayer player, BlockPos at, Runnable work) {
 		Vec3 outside = player.position();
 		player.moveTo(at.getBottomCenter());
 		work.run();
@@ -231,6 +259,282 @@ public final class AreaOwnersGameTests {
 	private static void giveToStand(ServerPlayer user, int slot, StandEntity stand) {
 		user.getInventory().selected = slot;
 		StandItemInput.handlePacket(StandItemInput.Action.SWAP_USER_AND_STAND, stand, user);
+	}
+
+	// ---- things from elsewhere
+
+	// One goes back with the place and was far away in between. From there they have cobblestone and bread, and some of both
+	// is in the chest of the place by now. The other one stays beside it. They have parted with the same: built with
+	// cobblestone beside the place and eaten bread, and used up arrows just as many others went from the chest into the
+	// barrel. All that is no concern of the place, and only the diamonds they have put into the chest are theirs again. The
+	// data of a virus shows the arrow it came from, and that of a rock what fell out of its stone: neither is there.
+	@GameTest(template = "empty", timeoutTicks = 3 * WAIT_TICKS, batch = BATCH + "brought")
+	public static void whatSomebodyBroughtIsTheirsWhoeverHasLostTheSame(GameTestHelper helper) {
+		WorldHistoryScene scene = AreaHistoryGameTests.scene(helper);
+		AreaHistoryGameTests.whenLoaded(scene, shapeOf(scene), () -> bringThings(scene));
+	}
+
+	private static void bringThings(WorldHistoryScene scene) {
+		GameTestHelper helper = scene.helper;
+		ServerLevel level = scene.level;
+		scene.floor(2);
+		BlockPos chest = scene.at(2, 2, 1);
+		BlockPos barrel = scene.at(2, 2, 3);
+		List<BlockPos> beside = List.of(scene.at(0, 2, 4), scene.at(0, 3, 4), scene.at(4, 2, 4), scene.at(4, 3, 4));
+		set(scene, chest, Blocks.CHEST.defaultBlockState());
+		set(scene, barrel, Blocks.BARREL.defaultBlockState());
+		fill(scene, chest, Items.ARROW, 6);
+		ServerPlayer goer = stayer(scene, 2.5, 2.5);
+		ServerPlayer stayer = stayer(scene, 0.5, 0.5, new ItemStack(Items.COBBLESTONE, 4), new ItemStack(Items.BREAD, 8),
+				new ItemStack(Items.ARROW, 6), new ItemStack(Items.DIAMOND, 2));
+
+		whenRemembered(scene, stayer, () -> {
+			Vec3 inside = goer.position();
+			goer.moveTo(inside.add(0.0, FAR_BLOCKS, 0.0));
+			// the trail has looked at everybody in between
+			helper.runAfterDelay(LONGEST_BEAT_TICKS + 1, () -> {
+				goer.getInventory().setItem(0, new ItemStack(Items.COBBLESTONE, 8));
+				goer.getInventory().setItem(1, new ItemStack(Items.BREAD, 6));
+				goer.moveTo(inside);
+				beside.forEach(pos -> place(scene, stayer, 0, pos));
+				stayer.getInventory().removeItem(1, 5);
+				stayer.getInventory().removeItem(2, 6);
+				move(container(level, chest), 0, 6, container(level, barrel));
+
+				helper.runAfterDelay(LONGEST_BEAT_TICKS + 1, () -> {
+					move(goer.getInventory(), 0, 5, container(level, chest));
+					move(goer.getInventory(), 1, 2, container(level, chest));
+					move(stayer.getInventory(), 3, 2, container(level, chest));
+					helper.assertTrue(StandArrowItem.onPiercedByArrow(goer, new ItemStack(ModItems.STAND_ARROW.get()), level,
+							Optional.empty()), "Fixture: an arrow gives somebody the virus");
+					makeRock(scene, scene.at(3, 2, 2));
+
+					helper.runAfterDelay(1, () -> goBack(scene, label(), () -> {
+						requireBag(scene, "whoever brought cobblestone and bread", scene.online(goer.getUUID()),
+								Map.of(Items.COBBLESTONE, 8, Items.BREAD, 6));
+						requireBag(scene, "whoever stays", stayer, Map.of(Items.BREAD, 3, Items.DIAMOND, 2));
+						List<Entity> there = looseIn(scene, Entity.class);
+						helper.assertTrue(holds(level, chest, Items.ARROW, 6) && container(level, barrel).isEmpty()
+								&& countOf(level, beside) == beside.size() && there.stream().allMatch(ServerPlayer.class::isInstance),
+								"the place is as it was, and what was built beside it stands; there are " + there);
+						helper.succeed();
+					}));
+				});
+			});
+		});
+	}
+
+	private static void makeRock(WorldHistoryScene scene, BlockPos at) {
+		PrevBlockInfo stone = new PrevBlockInfo(at, Blocks.STONE.defaultBlockState(), List.of(new ItemStack(Items.COBBLESTONE)));
+		AngeloRockEntity.turnIntoRock(scene.level, pig(scene.level, at.getBottomCenter()), at.getBottomCenter(), 0.0F, stone);
+	}
+
+	// Two go back with the place and were far away in between: one has left their pickaxe at home and taken another one, the
+	// other one has brought theirs and exchanged it for the plain one in the chest. Somebody who stays has put iron into the
+	// chest and taken it out again, and later as much came into it that nobody here has had. Whoever goes back has what they
+	// brought, and the plain pickaxe and the iron that came last are in the chest.
+	@GameTest(template = "empty", timeoutTicks = 3 * WAIT_TICKS, batch = BATCH + "alike")
+	public static void whatIsOnlyLikeSomethingIsNotTakenForIt(GameTestHelper helper) {
+		WorldHistoryScene scene = AreaHistoryGameTests.scene(helper);
+		AreaHistoryGameTests.whenLoaded(scene, shapeOf(scene), () -> bringLikeThings(scene));
+	}
+
+	private static void bringLikeThings(WorldHistoryScene scene) {
+		GameTestHelper helper = scene.helper;
+		ServerLevel level = scene.level;
+		scene.floor(2);
+		BlockPos chest = scene.at(2, 2, 1);
+		set(scene, chest, Blocks.CHEST.defaultBlockState());
+		fill(scene, chest, Items.DIAMOND_PICKAXE, 1);
+		ServerPlayer changes = stayer(scene, 2.5, 2.5, pickaxe(scene, Enchantments.FORTUNE));
+		ServerPlayer exchanges = stayer(scene, 3.5, 2.5);
+		ServerPlayer stays = stayer(scene, 0.5, 0.5, new ItemStack(Items.IRON_INGOT, 10));
+
+		whenRemembered(scene, stays, () -> {
+			Vec3 up = new Vec3(0.0, FAR_BLOCKS, 0.0);
+			List.of(changes, exchanges).forEach(player -> player.moveTo(player.position().add(up)));
+			move(stays.getInventory(), 0, 10, container(level, chest));
+			// the trail has looked at everybody in between
+			helper.runAfterDelay(LONGEST_BEAT_TICKS + 1, () -> {
+				changes.getInventory().setItem(0, pickaxe(scene, Enchantments.SILK_TOUCH));
+				exchanges.getInventory().setItem(0, pickaxe(scene, Enchantments.EFFICIENCY));
+				List.of(changes, exchanges).forEach(player -> player.moveTo(player.position().subtract(up)));
+				move(container(level, chest), 1, 10, stays.getInventory());
+
+				helper.runAfterDelay(LONGEST_BEAT_TICKS + 1, () -> {
+					move(exchanges.getInventory(), 0, 1, container(level, chest));
+					move(container(level, chest), 0, 1, exchanges.getInventory());
+					container(level, chest).setItem(5, new ItemStack(Items.IRON_INGOT, 10));
+					helper.assertTrue(pickaxesIn(exchanges.getInventory()).equals(List.of("[]"))
+							&& pickaxesIn(container(level, chest)).equals(List.of("[minecraft:efficiency]")),
+							"Fixture: two pickaxes are exchanged");
+
+					helper.runAfterDelay(1, () -> goBack(scene, label(), () -> {
+						List<String> both = pickaxesIn(scene.online(changes.getUUID()).getInventory());
+						helper.assertTrue(both.equals(List.of("[minecraft:fortune]", "[minecraft:silk_touch]")),
+								"whoever took another pickaxe at home has " + both);
+						List<String> brought = pickaxesIn(scene.online(exchanges.getUUID()).getInventory());
+						helper.assertTrue(brought.equals(List.of("[minecraft:efficiency]")),
+								"whoever put theirs into the chest has " + brought);
+						requireBag(scene, "whoever took their iron out again", stays, Map.of(Items.IRON_INGOT, 10));
+						helper.assertTrue(pickaxesIn(container(level, chest)).equals(List.of("[]"))
+								&& container(level, chest).countItem(Items.IRON_INGOT) == 10
+								&& looseIn(scene, ItemEntity.class).isEmpty(), "in the chest are " + pickaxesIn(container(level, chest))
+										+ " and " + container(level, chest).countItem(Items.IRON_INGOT) + " iron, there lies "
+										+ looseIn(scene, ItemEntity.class));
+						helper.succeed();
+					}));
+				});
+			});
+		});
+	}
+
+	private static ItemStack pickaxe(WorldHistoryScene scene, ResourceKey<Enchantment> enchantment) {
+		ItemStack pickaxe = new ItemStack(Items.DIAMOND_PICKAXE);
+		pickaxe.enchant(scene.level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(enchantment), 1);
+		return pickaxe;
+	}
+
+	/** By their enchantments. */
+	private static List<String> pickaxesIn(Container holder) {
+		return IntStream.range(0, holder.getContainerSize()).mapToObj(holder::getItem)
+				.filter(stack -> stack.is(Items.DIAMOND_PICKAXE)).map(stack -> stack.getEnchantments().keySet().stream()
+						.map(Holder::getRegisteredName).toList().toString()).sorted().toList();
+	}
+
+	// ---- what is left alone
+
+	// Two chests with the same in them are broken. The ability leaves the cell of one as it is now: that chest and what was
+	// in it still lie there afterwards, and of the other one nothing does.
+	@GameTest(template = "empty", timeoutTicks = 2 * WAIT_TICKS, batch = BATCH + "left_alone")
+	public static void aBlockThatDoesNotComeBackStillLiesThere(GameTestHelper helper) {
+		WorldHistoryScene scene = AreaHistoryGameTests.scene(helper);
+		AreaHistoryGameTests.whenLoaded(scene, shapeOf(scene), () -> breakTwoChests(scene));
+	}
+
+	private static void breakTwoChests(WorldHistoryScene scene) {
+		GameTestHelper helper = scene.helper;
+		ServerLevel level = scene.level;
+		scene.floor(2);
+		BlockPos comesBack = scene.at(2, 2, 1);
+		BlockPos leftAlone = scene.at(2, 2, 3);
+		List<BlockPos> chests = List.of(comesBack, leftAlone);
+		for (BlockPos chest : chests) {
+			set(scene, chest, Blocks.CHEST.defaultBlockState());
+			fill(scene, chest, Items.DIAMOND, 4);
+		}
+		AreaRules rules = new AreaRules() {
+			@Override
+			public boolean leavesBlock(ServerLevel level, BlockPos pos) {
+				return pos.equals(leftAlone);
+			}
+		};
+		whenRemembered(scene, stayer(scene, 0.5, 0.5), () -> {
+			chests.forEach(chest -> level.destroyBlock(chest, true));
+			looseIn(scene, ItemEntity.class).forEach(item -> lie(item, item.blockPosition()));
+
+			helper.runAfterDelay(1, () -> goBack(scene, label(), rules, () -> {
+				Map<Item, Integer> lying = looseIn(scene, ItemEntity.class).stream().map(ItemEntity::getItem)
+						.collect(Collectors.toMap(ItemStack::getItem, ItemStack::getCount, Integer::sum));
+				helper.assertTrue(lying.equals(Map.of(Items.CHEST, 1, Items.DIAMOND, 4)), "there lies " + lying);
+				helper.assertTrue(holds(level, comesBack, Items.DIAMOND, 4) && level.getBlockState(leftAlone).isAir(),
+						"there are " + level.getBlockState(comesBack) + " and " + level.getBlockState(leftAlone));
+				helper.succeed();
+			}));
+		});
+	}
+
+	// ---- the write that gave it back is undone
+
+	// Whoever writes stays beside the place. They have set a chest boat with emeralds down in it, built a column of three
+	// and mined dirt; a friend has built one of the same stone, and somebody in the place has mined a diamond. With the write
+	// everybody has their own again. They use one stone up and undo it: their boat and two of their stones stand where they
+	// stood and are out of their bag. The friend's stones and the dirt are in the bags only, and the diamond is in its ore.
+	@GameTest(template = "empty", timeoutTicks = 3 * WAIT_TICKS, batch = BATCH + "undone")
+	public static void theUndoGivesNothingASecondTime(GameTestHelper helper) {
+		WorldHistoryScene scene = AreaHistoryGameTests.scene(helper);
+		AreaHistoryGameTests.whenLoaded(scene, shapeOf(scene), () -> buildAndMine(scene));
+	}
+
+	private static void buildAndMine(WorldHistoryScene scene) {
+		GameTestHelper helper = scene.helper;
+		ServerLevel level = scene.level;
+		scene.floor(2);
+		BlockPos ore = scene.at(2, 2, 1);
+		BlockPos dirt = scene.at(3, 4, 2);
+		List<BlockPos> column = List.of(scene.at(1, 2, 1), scene.at(1, 3, 1), scene.at(1, 4, 1));
+		List<BlockPos> ofTheFriend = List.of(scene.at(3, 2, 1), scene.at(3, 3, 1));
+		set(scene, ore, Blocks.DIAMOND_ORE.defaultBlockState());
+		set(scene, dirt, Blocks.DIRT.defaultBlockState());
+		// a barrier of the test's own frame
+		set(scene, column.getFirst(), Blocks.AIR.defaultBlockState());
+		ServerPlayer writer = stayer(scene, 0.5, 0.5, new ItemStack(Items.COBBLESTONE, 3),
+				new ItemStack(Items.OAK_CHEST_BOAT), new ItemStack(Items.EMERALD, 5));
+		ServerPlayer friend = stayer(scene, 4.5, 0.5, new ItemStack(Items.COBBLESTONE, 2));
+		ServerPlayer miner = stayer(scene, 2.5, 2.5, new ItemStack(Items.IRON_PICKAXE));
+		AreaLabel write = labelOf(writer.getUUID());
+
+		whenRemembered(scene, writer, () -> {
+			ChestBoat boat = setDownBoat(scene, writer, 1, scene.at(2, 2, 3).getBottomCenter().add(0.0, 0.0, 0.2));
+			move(writer.getInventory(), 2, 5, boat);
+			column.forEach(pos -> place(scene, writer, 0, pos));
+			ofTheFriend.forEach(pos -> place(scene, friend, 0, pos));
+			mine(scene, writer, dirt);
+			mine(scene, miner, ore);
+
+			helper.runAfterDelay(1, () -> goBack(scene, write, () -> {
+				Map<Item, Integer> ofFriend = Map.of(Items.COBBLESTONE, 2);
+				Map<Item, Integer> ofMiner = Map.of(Items.IRON_PICKAXE, 1);
+				requireBag(scene, "whoever wrote", writer,
+						Map.of(Items.COBBLESTONE, 3, Items.OAK_CHEST_BOAT, 1, Items.EMERALD, 5, Items.DIRT, 1));
+				requireBag(scene, "the friend", friend, ofFriend);
+				requireBag(scene, "whoever mined the diamond", scene.online(miner.getUUID()), ofMiner);
+				helper.assertTrue(level.getBlockState(ore).is(Blocks.DIAMOND_ORE) && level.getBlockState(dirt).is(Blocks.DIRT)
+						&& countOf(level, column) == 0 && countOf(level, ofTheFriend) == 0
+						&& level.getEntity(boat.getUUID()) == null, "the place is as it was");
+				writer.getInventory().clearOrCountMatchingItems(stack -> stack.is(Items.COBBLESTONE), 1,
+						writer.inventoryMenu.getCraftSlots());
+
+				Supplier<AreaPlan> undo = () -> AreaHistory.planUndo(scene.server, write.id(), AreaRules.NONE);
+				startAgain(scene, undo, () -> atSafePoint(scene, () -> {
+					AreaWritten undone = undo.get().write(label());
+					helper.assertTrue(undone.written(), "the write is undone: " + undone);
+				}, () -> {
+					requireBag(scene, "whoever wrote and undid it", writer, Map.of(Items.EMERALD, 5, Items.DIRT, 1));
+					requireBag(scene, "the friend", friend, ofFriend);
+					requireBag(scene, "whoever mined the diamond", scene.online(miner.getUUID()), ofMiner);
+					helper.assertTrue(countOf(level, column) == 2 && countOf(level, ofTheFriend) == 0,
+							"there stand " + countOf(level, column) + " of three and " + countOf(level, ofTheFriend) + " of the friend's");
+					helper.assertTrue(level.getBlockState(ore).is(Blocks.DIAMOND_ORE) && level.getBlockState(dirt).isAir(),
+							"there are " + level.getBlockState(ore) + " and " + level.getBlockState(dirt));
+					helper.assertTrue(level.getEntity(boat.getUUID()) instanceof ChestBoat back && back.isEmpty()
+							&& looseIn(scene, ItemEntity.class).isEmpty(), "there are " + looseIn(scene, Entity.class));
+					helper.succeed();
+				}));
+			}));
+		});
+	}
+
+	private static ChestBoat setDownBoat(WorldHistoryScene scene, ServerPlayer player, int slot, Vec3 at) {
+		player.getInventory().selected = slot;
+		player.lookAt(EntityAnchorArgument.Anchor.EYES, at);
+		scene.helper.assertTrue(player.gameMode.useItem(player, scene.level, player.getMainHandItem(), InteractionHand.MAIN_HAND)
+				.consumesAction(), "Fixture: a boat is set down");
+		return looseIn(scene, ChestBoat.class).getFirst();
+	}
+
+	/** Breaks a block and picks up what falls out of it. */
+	private static void mine(WorldHistoryScene scene, ServerPlayer player, BlockPos pos) {
+		scene.helper.assertTrue(player.gameMode.destroyBlock(pos), "Fixture: the block at " + pos + " is broken");
+		List<ItemEntity> fallen = looseIn(scene, ItemEntity.class);
+		scene.helper.assertTrue(fallen.size() == 1, "Fixture: one thing falls out of it: " + fallen);
+		fallen.getFirst().setNoPickUpDelay();
+		fallen.getFirst().playerTouch(player);
+		scene.helper.assertTrue(!fallen.getFirst().isAlive(), "Fixture: it is picked up");
+	}
+
+	private static long countOf(ServerLevel level, List<BlockPos> stones) {
+		return stones.stream().filter(pos -> level.getBlockState(pos).is(Blocks.COBBLESTONE)).count();
 	}
 
 	// ---- things that were given life
@@ -282,7 +586,7 @@ public final class AreaOwnersGameTests {
 						List<ItemEntity> lying = looseIn(scene, ItemEntity.class);
 						helper.assertTrue(!boat.isAlive() && lying.size() == 1 && lying.getFirst().getItem().is(Items.GOLD_NUGGET),
 								"nothing falls out of a boat that is given life; there lies " + lying);
-						helper.runAfterDelay(2, () -> goBack(scene, () -> helper.runAfterDelay(3, () -> {
+						helper.runAfterDelay(2, () -> goBack(scene, label(), () -> helper.runAfterDelay(3, () -> {
 							requireLives(scene, Set.of(ofGold, ofTheHand));
 							helper.assertTrue(level.getEntity(boat.getUUID()) instanceof ChestBoat back
 									&& ItemStack.matches(back.getItem(0), new ItemStack(Items.DIAMOND, 5)),

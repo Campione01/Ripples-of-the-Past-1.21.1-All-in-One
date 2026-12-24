@@ -394,6 +394,16 @@ public final class StandUniqueness {
 	}
 
 	/**
+	 * Puts back the entry of an offline player whom a rewind of the whole world leaves as they are: it goes back with
+	 * the world's saved data, and what the player holds does not.
+	 *
+	 * @param before their entry right before the rewind; null for none
+	 */
+	public static void keepOffline(MinecraftServer server, UUID player, @Nullable Holding before) {
+		PlayerStandRegistry.get(server).replace(player, before);
+	}
+
+	/**
 	 * Takes Stands out of the saved data of a creature or a player.
 	 *
 	 * @param saved   the data, which is changed
@@ -417,7 +427,8 @@ public final class StandUniqueness {
 		return own || extra;
 	}
 
-	private static Set<ResourceLocation> savedStands(CompoundTag saved) {
+	/** The Stands in the saved data of a creature or a player, by id, those in extra slots too. */
+	public static Set<ResourceLocation> savedStands(CompoundTag saved) {
 		Set<ResourceLocation> stands = new LinkedHashSet<>();
 		List<CompoundTag> powers = new ArrayList<>(
 				StandSlotHolder.savedPowers(savedAttachment(saved, ModDataAttachmentTypes.STAND_SLOTS.get())));

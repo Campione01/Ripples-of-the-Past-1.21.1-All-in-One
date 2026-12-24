@@ -112,8 +112,8 @@ final class TrailPlan {
 		this.without = without;
 		this.forWrite = forWrite;
 		this.gameTime = past.getFirst().moment().gameTime;
-		this.planner = new AreaPlanner(chunks, rules, gameTime, shape::contains, this::contentsAsThen, true, without,
-				forWrite);
+		this.planner = new AreaPlanner(chunks, rules, rules.rewinder(), gameTime, shape::contains, this::contentsAsThen, true,
+				without, forWrite);
 		this.stands = new AreaStands(level.getServer(), this::leaving);
 		this.lives = new Lives(trail.comings().changesAfter(level.dimension(), tick), this::belongsHere, this::goesAlong,
 				pos -> shape.contains(pos) && !planner.isLeftAlone(pos));
@@ -138,9 +138,15 @@ final class TrailPlan {
 		past.forEach(this::contents);
 		beings();
 		DueTicks ticks = ChunkTicks.together(past.stream().map(part -> part.moment().ticks).toList(), shape::contains);
-		AreaChange change = planner.finish(ticks, new AreaChange.Rewind(gameTime, players, standsOut, kept, letOut,
-				new AreaGifts.Handout(gifts, Map.of()), staying()));
-		return forWrite ? new AreaBooks(change, shape, trail, past, since, without).balance() : change;
+		AreaChange change = planner.finish(ticks, new AreaGifts.Handout(List.of(), gifts, Map.of()),
+				new AreaChange.Rewind(tick, gameTime, players, standsOut, kept, letOut, staying(), false));
+		return forWrite ? new AreaBooks(change, shape, trail, past, since, without, isBackAsBefore(change)).balance() : change;
+	}
+
+	/** Whether a creature that goes is in the place again all the same: as who it was, in a hive or on a shoulder. */
+	private Predicate<UUID> isBackAsBefore(AreaChange change) {
+		Set<UUID> coming = change.delta().beingsAfter().keySet();
+		return uuid -> lives.isBackAsBefore(uuid, coming::contains) || pets.comesOnShoulder(uuid);
 	}
 
 	// ---- blocks
@@ -365,7 +371,7 @@ final class TrailPlan {
 
 	private boolean isLeftAlone(Entity entity) {
 		return entity.isSpectator() || !(entity instanceof ServerPlayer) && entity.getEncodeId() == null
-				|| StandProofHistory.isItself(entity) || TimeImmunities.exemptFromRewind(entity, gameTime)
+				|| StandProofHistory.isItself(entity) || TimeImmunities.exemptFromRewind(entity, gameTime, rules.rewinder())
 				|| rules.leavesEntity(entity);
 	}
 
@@ -440,7 +446,7 @@ final class TrailPlan {
 	/** Whether somebody who was in the place and is not there now has come to an end or went on as somebody who goes. */
 	private boolean comesBack(UUID uuid) {
 		if (now.containsKey(uuid) || NotedBeings.find(level.getServer(), uuid) != null
-				|| TimeImmunities.exemptFromRewind(level, uuid, gameTime)) {
+				|| TimeImmunities.exemptFromRewind(level, uuid, gameTime, rules.rewinder())) {
 			return false;
 		}
 		Lives.Life life = lives.startedAs(uuid);

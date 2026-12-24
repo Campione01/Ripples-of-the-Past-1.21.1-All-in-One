@@ -2,29 +2,38 @@ package rotp.core.subsystems.history;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.List;
 
+import javax.annotation.Nullable;
+
+import rotp.core.api.time.event.RewindAppliedEvent;
 import rotp.core.core.JojoMod;
 import rotp.core.subsystems.fate.FateRuntime;
 import rotp.core.subsystems.history.apply.PlayerWork;
 import rotp.core.subsystems.history.area.AreaRuntime;
 import rotp.core.subsystems.history.area.NotedBeings;
+import rotp.core.subsystems.history.copy.Halves;
 import rotp.core.subsystems.history.copy.ReloadProof;
 import rotp.core.subsystems.history.pending.PendingStore;
 import rotp.core.subsystems.history.pending.PendingWork;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.trading.MerchantOffer;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.common.util.BlockSnapshot;
 import net.neoforged.neoforge.event.TagsUpdatedEvent;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
@@ -34,6 +43,7 @@ import net.neoforged.neoforge.event.entity.living.LivingDropsEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerRespawnPositionEvent;
 import net.neoforged.neoforge.event.entity.player.TradeWithVillagerEvent;
+import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.event.level.ChunkDataEvent;
 import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.event.level.ChunkWatchEvent;
@@ -311,6 +321,40 @@ public final class HistoryEvents {
 		return stacks.stream().filter(stack -> !stack.isEmpty()).map(ItemStack::copy).toList();
 	}
 
+	@SubscribeEvent(priority = EventPriority.LOWEST)
+	public static void onPlaced(BlockEvent.EntityPlaceEvent event) {
+		if (!AreaRuntime.remembering() || !(event.getEntity() instanceof ServerPlayer player)) {
+			return;
+		}
+		ItemStack used = madeOf(player, event.getPlacedBlock().getBlock());
+		HistoryRuntime runtime = used != null ? runtimeOf(player.serverLevel()) : null;
+		if (runtime != null) {
+			runtime.areas.placed(player, event instanceof BlockEvent.EntityMultiPlaceEvent several
+					? partsOf(several.getReplacedBlockSnapshots()) : List.of(event.getPos()), used);
+		}
+	}
+
+	/** Where the parts of a block stand; first that which carries its item. */
+	private static List<BlockPos> partsOf(List<BlockSnapshot> snapshots) {
+		return snapshots.stream().sorted(Comparator.comparing(part -> !Halves.carriesItem(part.getCurrentState())))
+				.map(BlockSnapshot::getPos).toList();
+	}
+
+	/**
+	 * What a player gives for a block they set; until the event is over they still have it in their hand. Null if they give
+	 * nothing, or if it is a block that came of something else they did, as a tree grows or a field is hoed.
+	 */
+	@Nullable
+	private static ItemStack madeOf(Player player, Block block) {
+		for (InteractionHand hand : InteractionHand.values()) {
+			ItemStack held = player.getItemInHand(hand);
+			if (!held.isEmpty() && held.is(block.asItem())) {
+				return player.hasInfiniteMaterials() ? null : held.copyWithCount(1);
+			}
+		}
+		return null;
+	}
+
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
 	public static void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
 		if (event.getEntity() instanceof ServerPlayer player) {
@@ -331,6 +375,15 @@ public final class HistoryEvents {
 			if (runtime != null) {
 				runtime.playerLoggedOut(player);
 			}
+		}
+	}
+
+	@SubscribeEvent
+	public static void onRewindApplied(RewindAppliedEvent event) {
+		HistoryRuntime runtime = runtimeOf(event.getLevel());
+		// a rewind of the whole world tells the area writes by itself
+		if (runtime != null && !runtime.rewindingWorld()) {
+			runtime.areas.rewoundElsewhere(event);
 		}
 	}
 

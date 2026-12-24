@@ -27,6 +27,13 @@ public interface ChainSession extends HistorySession {
 	int landingAge();
 
 	/**
+	 * The game time, in ticks, of the checkpoint a rewind would land on now. -1 while there is none. No rewind sets game
+	 * time back, so after one this can lie further back than {@link #landingAge()} ticks: whether something came after
+	 * the checkpoint is a question for this one.
+	 */
+	long landingGameTime();
+
+	/**
 	 * Stages a rewind to the newest checkpoint at least the depth old, as {@link WholeWorldSession#prepareRewind}.
 	 * Refused with {@link HistoryRefusal#NO_CHECKPOINT} while there is none, and with
 	 * {@link HistoryRefusal#SESSION_LIMIT} while as many whole-world sessions are open as the server allows: the

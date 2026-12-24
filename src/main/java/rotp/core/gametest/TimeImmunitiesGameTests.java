@@ -7,6 +7,7 @@ import com.mojang.authlib.GameProfile;
 import rotp.core.api.time.EntityTimeRates;
 import rotp.core.api.time.TimeEraseWitnesses;
 import rotp.core.api.time.TimeImmunities;
+import rotp.core.api.time.TimeImmunities.Rewinder;
 import rotp.core.core.JojoMod;
 
 import net.minecraft.core.BlockPos;
@@ -33,8 +34,12 @@ public final class TimeImmunitiesGameTests {
 	private static final String SLOW_EXEMPT = "jojo_ripples.gametest.time_immunity_slow_exempt";
 	private static final String ERASE_WITNESS = "jojo_ripples.gametest.time_immunity_erase_witness";
 	private static final String ERASE_ATTACKER = "jojo_ripples.gametest.time_immunity_erase_attacker";
+	private static final String OWN_POWER_ONLY = "jojo_ripples.gametest.time_immunity_own_power_only";
+	private static final Rewinder OWN_POWER = new Rewinder(JojoMod.resLoc("gametest_own_power"), UUID.randomUUID());
 	private static boolean registered;
 	private static JournalEntry journal;
+	/** Like {@link #journal}, but the holder's own power reaches it. */
+	private static JournalEntry ownJournal;
 
 	private TimeImmunitiesGameTests() {}
 
@@ -172,6 +177,38 @@ public final class TimeImmunitiesGameTests {
 		helper.succeed();
 	}
 
+	// A rule may let one power reach what it keeps from all others. Who does not say who it is counts as one of the others.
+	@GameTest(template = "empty", timeoutTicks = 20)
+	public static void aRuleAnswersEachPowerByItself(GameTestHelper helper) {
+		register();
+		ServerLevel level = helper.getLevel();
+		long point = level.getGameTime();
+		BlockPos pos = helper.absolutePos(new BlockPos(1, 1, 1));
+		UUID absent = UUID.randomUUID();
+		Rewinder foreign = new Rewinder(JojoMod.resLoc("gametest_foreign_power"), OWN_POWER.user());
+		FakePlayer holder = player(helper, "OwnPowerOnly", OWN_POWER_ONLY);
+		ownJournal = new JournalEntry(level, absent, pos, point + 1);
+		try {
+			helper.assertTrue(TimeImmunities.exemptFromRewind(holder, point, foreign)
+							&& TimeImmunities.exemptFromRewind(level, absent, point, foreign)
+							&& TimeImmunities.exemptFromRewind(level, pos, point, foreign),
+					"The rules did not keep somebody, somebody absent or a block from a foreign power");
+			helper.assertTrue(TimeImmunities.exemptFromRewind(holder, point)
+							&& TimeImmunities.exemptFromRewind(level, absent, point)
+							&& TimeImmunities.exemptFromRewind(level, pos, point),
+					"A rewind that does not say who it is was not taken for a foreign power");
+			helper.assertTrue(!TimeImmunities.exemptFromRewind(holder, point, OWN_POWER)
+							&& !TimeImmunities.exemptFromRewind(level, absent, point, OWN_POWER)
+							&& !TimeImmunities.exemptFromRewind(level, pos, point, OWN_POWER),
+					"The own power did not reach what the rules keep from foreign ones only");
+		}
+		finally {
+			ownJournal = null;
+			holder.discard();
+		}
+		helper.succeed();
+	}
+
 	@GameTest(template = "empty", timeoutTicks = 20)
 	public static void eraseWitnessCanActWithoutImplyingOtherAnswers(GameTestHelper helper) {
 		register();
@@ -211,6 +248,15 @@ public final class TimeImmunitiesGameTests {
 		TimeImmunities.registerRewindBlocks(owner, (level, pos, rewindPoint) ->
 				journal != null && journal.level() == level && pos.equals(journal.pos())
 						&& journal.changedAt() > rewindPoint);
+		var ownPowerOnly = JojoMod.resLoc("gametest_time_immunities_own_power");
+		TimeImmunities.register(ownPowerOnly, (entity, question, rewindPoint, rewinder) ->
+				question == TimeImmunities.Question.EXEMPT_FROM_REWIND && tagged(entity, OWN_POWER_ONLY)
+						&& !rewinder.equals(OWN_POWER));
+		TimeImmunities.registerRewindEntities(ownPowerOnly, (level, entityId, rewindPoint, rewinder) ->
+				ownJournal != null && entityId.equals(ownJournal.entityId()) && !rewinder.equals(OWN_POWER));
+		TimeImmunities.registerRewindBlocks(ownPowerOnly, (level, pos, rewindPoint, rewinder) ->
+				ownJournal != null && level == ownJournal.level() && pos.equals(ownJournal.pos())
+						&& !rewinder.equals(OWN_POWER));
 		EntityTimeRates.register(owner, (entity, channel) -> {
 			if (!tagged(entity, ACCELERATOR) && !TimeImmunities.sharesAcceleration(entity)) {
 				return EntityTimeRates.NO_RATE;

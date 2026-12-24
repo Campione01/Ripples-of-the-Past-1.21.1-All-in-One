@@ -1,6 +1,7 @@
 package rotp.core.subsystems.history.area;
 
 import java.util.Objects;
+import java.util.OptionalLong;
 import java.util.UUID;
 
 import javax.annotation.Nullable;
@@ -64,6 +65,8 @@ final class PlannedWrite implements AreaPlan {
 	final AreaShape shape;
 	/** The write this undoes; null for any other plan. */
 	@Nullable final UUID undoes;
+	/** When the place was noted, in game time; empty for any plan that writes no note. */
+	final OptionalLong notedAt;
 	final Planner planner;
 	private final AreaRuntime areas;
 	private final AreaRefusal refusal;
@@ -71,11 +74,12 @@ final class PlannedWrite implements AreaPlan {
 	private boolean written;
 
 	PlannedWrite(AreaRuntime areas, ResourceKey<Level> dimension, AreaShape shape, @Nullable UUID undoes,
-			Planner planner) {
+			OptionalLong notedAt, Planner planner) {
 		this.areas = areas;
 		this.dimension = dimension;
 		this.shape = shape;
 		this.undoes = undoes;
+		this.notedAt = notedAt;
 		this.planner = planner;
 		Planned first = planner.look();
 		this.refusal = first.refusal();

@@ -2,6 +2,7 @@ package rotp.core.subsystems.history.area;
 
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.function.Predicate;
 import java.util.stream.IntStream;
 
 import io.netty.buffer.Unpooled;
@@ -75,6 +76,16 @@ final class ChunkDelta {
 	/** The index of a cell, or below zero if it does not change. */
 	int indexOf(BlockPos pos) {
 		return Arrays.binarySearch(cells, 0, size, ChunkPage.pack(pos, minBuildHeight));
+	}
+
+	ChunkDelta only(Predicate<BlockPos> wanted) {
+		ChunkDelta some = new ChunkDelta(chunk, minBuildHeight);
+		for (int index = 0; index < size; index++) {
+			if (wanted.test(pos(index))) {
+				some.append(cells[index], before[index], after[index]);
+			}
+		}
+		return some;
 	}
 
 	/** Collects cells in any order. */

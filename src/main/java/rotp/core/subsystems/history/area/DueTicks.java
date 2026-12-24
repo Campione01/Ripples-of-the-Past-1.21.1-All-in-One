@@ -5,6 +5,7 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 import rotp.core.mixin.timestop.ServerLevelBlockEventsInvoker;
 import rotp.core.subsystems.timestop.TimeStopScheduledTickHold;
@@ -85,6 +86,15 @@ record DueTicks(List<Due<Block>> blocks, List<Due<Fluid>> fluids, List<BlockEven
 		return new DueTicks(blocks.stream().filter(due -> cells.test(due.pos())).toList(),
 				fluids.stream().filter(due -> cells.test(due.pos())).toList(),
 				events.stream().filter(event -> cells.test(event.pos())).toList());
+	}
+
+	/** These and then the others, which have to be of other cells. */
+	DueTicks and(DueTicks others) {
+		return new DueTicks(all(blocks, others.blocks), all(fluids, others.fluids), all(events, others.events));
+	}
+
+	private static <E> List<E> all(List<E> some, List<E> others) {
+		return Stream.concat(some.stream(), others.stream()).toList();
 	}
 
 	/** Takes every tick and event of the accepted cells out of these chunks. */

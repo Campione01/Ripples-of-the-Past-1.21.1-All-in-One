@@ -26,15 +26,18 @@ import rotp.core.api.history.HistorySession;
 import rotp.core.api.history.OpenResult;
 import rotp.core.api.history.RangedMarkRequest;
 import rotp.core.api.history.RangedMarkSession;
+import rotp.core.api.history.RewindRequest;
 import rotp.core.api.history.WholeWorldRequest;
 import rotp.core.api.history.WholeWorldSession;
 import rotp.core.api.history.event.HistorySessionClosedEvent;
+import rotp.core.api.time.TimeImmunities.Rewinder;
 import rotp.core.subsystems.history.apply.MadeBeings;
 import rotp.core.subsystems.history.apply.PlayerWork;
 import rotp.core.subsystems.history.area.AreaRuntime;
 import rotp.core.subsystems.history.copy.ReloadProof;
 import rotp.core.subsystems.history.image.EntityImage;
 import rotp.core.subsystems.history.image.HistoryImagePool;
+import rotp.core.subsystems.history.items.ItemWatcher;
 import rotp.core.subsystems.history.journal.BlockJournal;
 import rotp.core.subsystems.history.journal.SavedDataJournal;
 import rotp.core.subsystems.history.pending.PendingStore;
@@ -81,6 +84,8 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 	public final HistoryImagePool images = new HistoryImagePool();
 	/** The noted places and the area writes. */
 	public final AreaRuntime areas;
+	/** Who has which items, while somebody needs to know. */
+	public final ItemWatcher items;
 	public final MadeBeings madeBeings = new MadeBeings(this);
 	private final Set<WholeWorldSessionImpl> failedSamples = new LinkedHashSet<>();
 	private final Set<WholeWorldSessionImpl> pinned = new HashSet<>();
@@ -102,6 +107,8 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 	private int safePointSerial;
 	private boolean applying;
 	private int applySerial;
+	/** The parts of whole-world rewinds that run now, one inside the other. */
+	private int worldRewinds;
 	private final List<Runnable> afterApply = new ArrayList<>();
 	private final Set<Entity> ownWork = Collections.newSetFromMap(new IdentityHashMap<>());
 	@Nullable private List<ItemEntity> caught;
@@ -117,6 +124,7 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 	private HistoryRuntime(MinecraftServer server) {
 		this.server = server;
 		this.areas = new AreaRuntime(this);
+		this.items = new ItemWatcher(server);
 	}
 
 	// ---- life
@@ -152,6 +160,7 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 		SavedDataJournal.active = false;
 		PendingStore.clearFlags();
 		AreaRuntime.resetFlags();
+		ItemWatcher.resetFlags();
 		anySession = false;
 		guardingJoins = false;
 		anyNearPlayers = false;
@@ -232,6 +241,16 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 	public void rewoundTo(WholeWorldSessionImpl session) {
 		worldClock = session.worldClockAtMark();
 		areas.rewoundTo(session);
+	}
+
+	/**
+	 * The last thing a committed whole-world rewind does, after its listeners were told.
+	 *
+	 * @param request  what took effect: whom a rule exempts is among its untouched
+	 * @param rewinder who rewound, as the rules were told
+	 */
+	public void worldRewound(WholeWorldSessionImpl session, RewindRequest request, Rewinder rewinder) {
+		areas.worldRewound(session, request, rewinder);
 	}
 
 	/** The whole-world sessions add-ons hold, without the chains' checkpoints. */
@@ -322,7 +341,8 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 
 	/** What the chains' checkpoints hold together. */
 	public long chainBytes() {
-		long bytes = images.chainBytes();
+		// one list for every whole-world session: those that add-ons hold bear it, or the chains if there are none
+		long bytes = images.chainBytes() + (ownSessionCount() == 0 ? items.moves.bytes() : 0L);
 		for (WholeWorldSessionImpl session : wholeWorld) {
 			if (session.chained()) {
 				bytes += session.bytes();
@@ -418,11 +438,12 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 			near |= session.ranged();
 		}
 		anyNearPlayers = near;
+		items.keepMovesFor(wholeWorld);
 	}
 
 	/** What the whole-world sessions add-ons hold take together; the chains have a cap of their own. */
 	public long wholeWorldBytes() {
-		long bytes = images.ownBytes();
+		long bytes = images.ownBytes() + (ownSessionCount() > 0 ? items.moves.bytes() : 0L);
 		for (WholeWorldSessionImpl session : wholeWorld) {
 			if (!session.chained()) {
 				bytes += session.bytes();
@@ -444,6 +465,7 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 		worldClock++;
 		// before anything is marked: a mark has to hold it
 		finishTickWork();
+		items.look();
 		closeFailedSamples();
 		for (AbstractSession session : sessions()) {
 			try {
@@ -513,6 +535,7 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 				}
 				finally {
 					areas.workDone();
+					items.workDone();
 					pinned.clear();
 					if (!afterRewind.isEmpty()) {
 						List<Runnable> deferred = List.copyOf(afterRewind);
@@ -572,6 +595,23 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 
 	public boolean applying() {
 		return applying;
+	}
+
+	/**
+	 * Whether a whole-world rewind is being staged, applied, taken back or committed. It takes everything back to its
+	 * mark, what an area write holds over the rewinds of others included: that is written once more at its end
+	 * ({@link #worldRewound}). So a rule that keeps such cells and beings out of a rewind answers no to this one.
+	 */
+	public boolean rewindingWorld() {
+		return worldRewinds > 0;
+	}
+
+	public void beginWorldRewind() {
+		worldRewinds++;
+	}
+
+	public void endWorldRewind() {
+		worldRewinds--;
 	}
 
 	// The outer journal can still roll back after endApply, until the safe-point callback returns.
@@ -719,6 +759,7 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 
 	public void levelUnloaded(ServerLevel level) {
 		pendingRelief.cancel(level);
+		items.forget(level);
 		if (!anySession) {
 			return;
 		}
@@ -749,6 +790,7 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 				// whatever comes of it: the player goes on from here, and no later save may write this over it
 				store.removePlayer(uuid);
 				player = PlayerWork.reloadAtLogin(this, player, image);
+				items.forget(uuid);
 			}
 			ServerPlayer restored = player;
 			sampleAll(session -> session.playerLoggedIn(restored));

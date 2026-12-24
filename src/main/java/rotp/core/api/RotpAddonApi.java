@@ -458,7 +458,8 @@ public final class RotpAddonApi {
 	 * The world-history service (rotp.core.api.history.WorldHistory): sessions that remember the world from a mark on
 	 * and put it back. A whole-world session rewinds blocks, block entities, entities, players, chunk and level
 	 * attachments, day time, weather and world saved data, through WholeWorldSession#prepareRewind at
-	 * WorldHistory#runAtSafePoint; RewindRequest#untouched names who is left as he is; a HistoryParticipant carries an
+	 * WorldHistory#runAtSafePoint; RewindRequest#untouched names who is left as he is, and RewindTransaction#request
+	 * whom a rule of TimeImmunities leaves out besides; a HistoryParticipant carries an
 	 * add-on's own state over; WorldRewindEvent and HistorySessionClosedEvent tell the rest. A ranged mark session
 	 * journals the blocks of a square of chunks, whatever changes them (RangedMarkSession#changedBlocks,
 	 * #changedBlockEntities, #prepareRestore). SilentBlocks puts a block back without its reactions, so nothing drops,
@@ -473,7 +474,8 @@ public final class RotpAddonApi {
 	 * (EntityCopy) taken and put back, those of other mods included, also where their own saved data is not enough
 	 * (CopyWay); blocks go back in one step with its inverse (WorldCopies#prepareBlocks, BlockRestore).
 	 * RangedMarkSession#changedCopies gives a mark's changed blocks as such records. WorldCopies#nameShownItems names saved
-	 * data that only shows items, so that nobody is given one.
+	 * data that only shows items, so that nobody is given one. WorldHistory#watchItems tells an account which items go
+	 * from whom to whom, for whoever puts only some of them back (ItemWatch, ItemForm).
 	 */
 	public static final String FEATURE_WORLD_COPIES_V1 =
 			"world_copies_v1";
@@ -507,7 +509,8 @@ public final class RotpAddonApi {
 	 * (AreaPlan, AreaCounts, AreaRules), AreaPlan#write does it in one tick at the safe point, wholly or not at all, and
 	 * #planUndo undoes such a write later. A write interrupted by a crash is finished at the next start. #remember keeps the
 	 * last seconds of the places near somebody, and #planMoment takes such a place back to one of them; #turnedInto tells it
-	 * who became whom, and StandEffectInstance#targetMadeOf what a being was made of.
+	 * who became whom, and StandEffectInstance#targetMadeOf what a being was made of. #hold lets an ability say whether its
+	 * writes stand when somebody else rewinds (AreaHold), and AreaRules#rewinder who a write is by.
 	 * SilentBlocks#listen tells an add-on with a block journal of its own about writes the game does not announce.
 	 */
 	public static final String FEATURE_AREA_HISTORY_V1 =

@@ -83,6 +83,21 @@ public final class WorldHistory {
 	}
 
 	/**
+	 * Tells an account from now on which items go from whom to whom; what happened before is not told. The caller
+	 * closes the watch when nobody needs it any more, for while one is open everybody's bag is looked at once a tick.
+	 *
+	 * @throws IllegalStateException if the server is not running or this is not its thread
+	 */
+	public static ItemWatch watchItems(MinecraftServer server, ItemWatch.Account account) {
+		Objects.requireNonNull(account, "account");
+		HistoryRuntime runtime = runtime(server);
+		if (runtime == null) {
+			throw new IllegalStateException("No watch of items: " + refusalWithoutRuntime(server));
+		}
+		return runtime.items.watch(account);
+	}
+
+	/**
 	 * Queues work for the safe point: the end of the present server tick, after every level, player and listener has
 	 * finished it. A whole-world rewind replaces player and entity objects and may only run there. Work queued from
 	 * inside the safe point runs in the same one.
@@ -122,7 +137,7 @@ public final class WorldHistory {
 		return closed;
 	}
 
-	/** Whether a whole-world rewind is being applied or taken back right now. */
+	/** Whether a whole-world rewind or a write of {@link AreaHistory} is being applied or taken back right now. */
 	public static boolean isApplying(MinecraftServer server) {
 		HistoryRuntime runtime = runtime(server);
 		return runtime != null && runtime.applying();

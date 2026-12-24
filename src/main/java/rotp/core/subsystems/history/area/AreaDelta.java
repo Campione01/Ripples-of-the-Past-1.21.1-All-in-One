@@ -1,11 +1,14 @@
 package rotp.core.subsystems.history.area;
 
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
@@ -24,6 +27,7 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 
 /**
  * Everything one write changes, as it is before and as it is after. The writer works from it, and its saved form is the
@@ -37,10 +41,11 @@ import net.minecraft.world.level.block.state.BlockState;
  * @param ticksAfter   what they are about to do after the write
  * @param beingsBefore creatures and things that go, as they are
  * @param beingsAfter  creatures and things that come, as they will be
+ * @param notUndone    what of all this its undo does not turn back
  */
 record AreaDelta(List<ChunkDelta> cells, Long2ObjectMap<CompoundTag> dataBefore, Long2ObjectMap<CompoundTag> dataAfter,
 		DueTicks ticksBefore, DueTicks ticksAfter, Map<UUID, EntityImage> beingsBefore,
-		Map<UUID, EntityImage> beingsAfter) {
+		Map<UUID, EntityImage> beingsAfter, NotUndone notUndone) {
 
 	int cellCount() {
 		int count = 0;
@@ -82,6 +87,44 @@ record AreaDelta(List<ChunkDelta> cells, Long2ObjectMap<CompoundTag> dataBefore,
 		return chunks;
 	}
 
+	/** Whether a block belongs to a region: its middle says so. */
+	static boolean isIn(AABB region, BlockPos pos) {
+		return region.contains(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
+	}
+
+	/** What of it lies outside a region. Whoever stood in there before the write or after it is in it no more. */
+	AreaDelta outside(AABB region) {
+		Predicate<BlockPos> stays = pos -> !isIn(region, pos);
+		Set<UUID> inside = new HashSet<>();
+		for (Map<UUID, EntityImage> beings : List.of(beingsBefore, beingsAfter)) {
+			beings.forEach((uuid, image) -> {
+				if (region.contains(AreaCopies.position(image))) {
+					inside.add(uuid);
+				}
+			});
+		}
+		return new AreaDelta(cells.stream().map(part -> part.only(stays)).filter(part -> part.size() > 0).toList(),
+				only(dataBefore, stays), only(dataAfter, stays), ticksBefore.only(stays), ticksAfter.only(stays),
+				without(beingsBefore, inside), without(beingsAfter, inside),
+				new NotUndone(only(notUndone.cells(), stays), without(notUndone.beings(), inside)));
+	}
+
+	private static <V> Long2ObjectMap<V> only(Long2ObjectMap<V> byPos, Predicate<BlockPos> wanted) {
+		Long2ObjectMap<V> some = new Long2ObjectLinkedOpenHashMap<>();
+		for (Long2ObjectMap.Entry<V> entry : byPos.long2ObjectEntrySet()) {
+			if (wanted.test(BlockPos.of(entry.getLongKey()))) {
+				some.put(entry.getLongKey(), entry.getValue());
+			}
+		}
+		return some;
+	}
+
+	private static <V> Map<UUID, V> without(Map<UUID, V> beings, Set<UUID> these) {
+		Map<UUID, V> others = new LinkedHashMap<>(beings);
+		others.keySet().removeAll(these);
+		return others;
+	}
+
 	CompoundTag save() {
 		CompoundTag saved = new CompoundTag();
 		StatePalette palette = new StatePalette();
@@ -98,6 +141,7 @@ record AreaDelta(List<ChunkDelta> cells, Long2ObjectMap<CompoundTag> dataBefore,
 		saved.put("ticksAfter", ticksAfter.save());
 		saved.put("beingsBefore", SavedBeings.save(beingsBefore));
 		saved.put("beingsAfter", SavedBeings.save(beingsAfter));
+		saved.put("notUndone", notUndone.save());
 		return saved;
 	}
 
@@ -111,7 +155,8 @@ record AreaDelta(List<ChunkDelta> cells, Long2ObjectMap<CompoundTag> dataBefore,
 				loadData(saved.getList("dataAfter", Tag.TAG_COMPOUND)), DueTicks.load(saved.getCompound("ticksBefore")),
 				DueTicks.load(saved.getCompound("ticksAfter")),
 				SavedBeings.load(saved.getList("beingsBefore", Tag.TAG_COMPOUND), dimension),
-				SavedBeings.load(saved.getList("beingsAfter", Tag.TAG_COMPOUND), dimension));
+				SavedBeings.load(saved.getList("beingsAfter", Tag.TAG_COMPOUND), dimension),
+				NotUndone.load(saved.getCompound("notUndone")));
 	}
 
 	private static ListTag saveData(Long2ObjectMap<CompoundTag> data) {

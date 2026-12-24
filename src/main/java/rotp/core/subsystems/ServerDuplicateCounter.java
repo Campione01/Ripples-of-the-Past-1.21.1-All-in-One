@@ -190,7 +190,7 @@ public class ServerDuplicateCounter {
 	 * Read by the standArrowMode pool filter (LEAST_TAKEN / NOT_TAKEN).
 	 */
 	public static class StandHolders extends SavedData {
-		private static final String FILE_NAME = JojoMod.MOD_ID + "-stands_taken";
+		public static final String FILE_NAME = JojoMod.MOD_ID + "-stands_taken";
 		private final Map<UUID, ResourceLocation> holders = new HashMap<>();
 		private final LinkedHashMap<UUID, ResourceLocation> discs = new LinkedHashMap<>();
 		// Both count indexes are rebuilt from the individual records on load.

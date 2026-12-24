@@ -101,29 +101,33 @@ public final class AreaMomentGameTests {
 	/** On a slow machine the moments lie this far apart at most. */
 	static final int LONGEST_BEAT_TICKS = 80;
 
-	/** Around whom the recent past is kept; null for nobody. */
-	@Nullable private static UUID remembered;
+	/** Around whom the recent past is kept, and how much of it. */
+	private static final Map<UUID, AreaMemory> REMEMBERED = new HashMap<>();
 
 	static {
-		AreaHistory.remember(JojoMod.resLoc("gametest_area_moment"),
-				player -> player.getUUID().equals(remembered) ? new AreaMemory(8, REMEMBERED_TICKS) : null);
+		AreaHistory.remember(JojoMod.resLoc("gametest_area_moment"), player -> REMEMBERED.get(player.getUUID()));
 	}
 
 	private AreaMomentGameTests() {}
 
 	/** From when it runs the past is kept around somebody. The scenes share their chunks: an earlier one's is gone by then. */
-	private static void rememberAround(WorldHistoryScene scene, ServerPlayer player, Runnable then) {
+	private static void rememberAround(WorldHistoryScene scene, List<ServerPlayer> players, int ticks, Runnable then) {
 		scene.when(() -> AreaHistory.rememberedTicks(scene.level, shapeOf(scene)) == 0, WAIT_TICKS,
 				"the past of an earlier scene is forgotten", () -> {
-			remembered = player.getUUID();
-			scene.afterTest(() -> remembered = null);
+			players.forEach(player -> REMEMBERED.put(player.getUUID(), new AreaMemory(8, ticks)));
+			scene.afterTest(REMEMBERED::clear);
 			then.run();
 		});
 	}
 
 	/** Runs the step once the place can go back to what it is now. */
 	static void whenRemembered(WorldHistoryScene scene, ServerPlayer around, Runnable then) {
-		rememberAround(scene, around, () -> scene.when(() -> AreaHistory.rememberedTicks(scene.level, shapeOf(scene)) > 0,
+		whenRemembered(scene, List.of(around), REMEMBERED_TICKS, then);
+	}
+
+	/** @param around for each of them the trail looks at the place once a second */
+	static void whenRemembered(WorldHistoryScene scene, List<ServerPlayer> around, int ticks, Runnable then) {
+		rememberAround(scene, around, ticks, () -> scene.when(() -> AreaHistory.rememberedTicks(scene.level, shapeOf(scene)) > 0,
 				WAIT_TICKS, "the place is remembered", then));
 	}
 
@@ -272,7 +276,8 @@ public final class AreaMomentGameTests {
 			Consumer<RewindAppliedEvent> listener = rewinds::add;
 			NeoForge.EVENT_BUS.addListener(RewindAppliedEvent.class, listener);
 			scene.afterTest(() -> NeoForge.EVENT_BUS.unregister(listener));
-			rememberAround(scene, scene.online(player), () -> watch(() -> AreaHistory.rememberedTicks(level, shape) > 0, () -> {},
+			rememberAround(scene, List.of(scene.online(player)), REMEMBERED_TICKS, () -> watch(
+					() -> AreaHistory.rememberedTicks(level, shape) > 0, () -> {},
 					() -> live(FIRST_LIFE_TICKS, FIRST_LIFE_TICKS - AGO_TICKS / 2, () -> {
 						turnOver();
 						killTheVictim();
@@ -424,7 +429,8 @@ public final class AreaMomentGameTests {
 		}
 
 		private void dropOrPickUp() {
-			List<ItemEntity> lying = lying();
+			// what one lets fall and another picks up before the next look may stay with both of them
+			List<ItemEntity> lying = lying().stream().filter(item -> !item.getItem().is(Items.GOLDEN_APPLE)).toList();
 			if (!lying.isEmpty() && random.nextBoolean()) {
 				ItemEntity item = lying.get(random.nextInt(lying.size()));
 				ItemStack rest = HopperBlockEntity.addItem(null, bag(), item.getItem().copy(), null);
@@ -439,10 +445,10 @@ public final class AreaMomentGameTests {
 			int slot = anySlot(bag(), random);
 			if (slot >= 0) {
 				Vec3 spot = spot();
-				ItemEntity item = new ItemEntity(level, spot.x, spot.y, spot.z,
-						bag().removeItem(slot, 1 + random.nextInt(bag().getItem(slot).getCount())), 0.0, 0.0, 0.0);
-				item.setNoGravity(true);
-				level.addFreshEntity(item);
+				ItemEntity item = scene.online(player).drop(
+						bag().removeItem(slot, 1 + random.nextInt(bag().getItem(slot).getCount())), false);
+				item.setPos(spot);
+				keepStill();
 			}
 		}
 

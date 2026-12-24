@@ -27,6 +27,10 @@ public final class ShownItems {
 		// what a spawner will make, with all it will have
 		List.of("SpawnData", "SpawnPotentials", "spawn_data", "spawn_potentials").forEach(name -> add(name, ALWAYS));
 		add("minecraft:item_display", ALWAYS);
+		// the arrow somebody has the virus from
+		add("StandArrowItem", ALWAYS);
+		// what fell out of the blocks a rock was made of, and out of those that are about to be whole again
+		List.of("RockBlocks", "FixBlocks").forEach(name -> add(name, ALWAYS));
 	}
 
 	private ShownItems() {}

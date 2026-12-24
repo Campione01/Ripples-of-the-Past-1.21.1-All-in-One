@@ -22,6 +22,7 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import rotp.core.api.history.AreaCounts;
 import rotp.core.api.history.AreaRules;
 import rotp.core.api.time.TimeImmunities;
+import rotp.core.api.time.TimeImmunities.Rewinder;
 import rotp.core.subsystems.history.copy.Halves;
 import rotp.core.subsystems.history.image.EntityImage;
 import rotp.core.subsystems.history.journal.ChunkPage;
@@ -47,6 +48,7 @@ final class AreaPlanner {
 	private final ServerLevel level;
 	private final AreaChunks chunks;
 	private final AreaRules rules;
+	private final Rewinder rewinder;
 	private final long gameTime;
 	private final int minBuildHeight;
 	private final StateTraits traits = new StateTraits();
@@ -81,7 +83,8 @@ final class AreaPlanner {
 	private record Refill(@Nullable CompoundTag before, CompoundTag after, @Nullable AreaCopies.Made made) {}
 
 	/**
-	 * @param gameTime the moment of the wanted state, for the rules about what a rewind leaves alone
+	 * @param rewinder who writes, for the rules about what a rewind leaves alone
+	 * @param gameTime the moment of the wanted state, for the same rules
 	 * @param asWanted whether a cell the caller does not name holds the wanted state already
 	 * @param dataOf   what a block holds in the wanted state, by its position; null for nothing of its own. The list gets
 	 *                 what has no place in the block any more
@@ -90,11 +93,12 @@ final class AreaPlanner {
 	 * @param without  what an earlier try of the same write was refused
 	 * @param forWrite whether the plan will be written: it then also carries what the blocks hold and are about to do
 	 */
-	AreaPlanner(AreaChunks chunks, AreaRules rules, long gameTime, Predicate<BlockPos> asWanted,
+	AreaPlanner(AreaChunks chunks, AreaRules rules, Rewinder rewinder, long gameTime, Predicate<BlockPos> asWanted,
 			BiFunction<BlockPos, List<ItemStack>, CompoundTag> dataOf, boolean whole, NotTaken without, boolean forWrite) {
 		this.level = chunks.level;
 		this.chunks = chunks;
 		this.rules = rules;
+		this.rewinder = rewinder;
 		this.gameTime = gameTime;
 		this.asWanted = asWanted;
 		this.dataOf = dataOf;
@@ -157,7 +161,7 @@ final class AreaPlanner {
 
 	/** Whether this cell stays as it is now, whatever the wanted state says of it. */
 	boolean isLeftAlone(BlockPos pos) {
-		return TimeImmunities.exemptFromRewind(level, pos, gameTime) || rules.leavesBlock(level, pos)
+		return TimeImmunities.exemptFromRewind(level, pos, gameTime, rewinder) || rules.leavesBlock(level, pos)
 				|| without.contains(pos);
 	}
 
@@ -316,11 +320,14 @@ final class AreaPlanner {
 
 	/** @param ticks what the wanted state was about to do */
 	AreaChange finish(DueTicks ticks) {
-		return finish(ticks, null);
+		return finish(ticks, AreaGifts.Handout.NOTHING, null);
 	}
 
-	/** @param rewind see {@link AreaChange#rewind} */
-	AreaChange finish(DueTicks ticks, @Nullable AreaChange.Rewind rewind) {
+	/**
+	 * @param handout see {@link AreaChange#handout}
+	 * @param rewind  see {@link AreaChange#rewind}
+	 */
+	AreaChange finish(DueTicks ticks, AreaGifts.Handout handout, @Nullable AreaChange.Rewind rewind) {
 		keepPartsTogether();
 		List<ChunkDelta> cells = cells();
 		List<AreaCopies.Made> fills = new ArrayList<>();
@@ -381,11 +388,13 @@ final class AreaPlanner {
 		AreaCounts counts = new AreaCounts(changed, takenAway, contentsChanged, left.size(), containersLeft, blocksUnknown,
 				creaturesReturned(), creaturesGone, beingsLeft, rewind != null ? rewind.players().size() : 0);
 		beingsAfter.putAll(letOut);
-		AreaDelta delta = new AreaDelta(cells, dataBefore, dataAfter, ticksBefore, ticksAfter, beingsBefore, beingsAfter);
-		return new AreaChange(chunks, delta, List.copyOf(fills), written, this::isSettled, counts, rewind);
+		AreaDelta delta = new AreaDelta(cells, dataBefore, dataAfter, ticksBefore, ticksAfter, beingsBefore, beingsAfter,
+				NotUndone.NOTHING);
+		return new AreaChange(chunks, delta, List.copyOf(fills), written, this::isSettled, counts, handout, rewind);
 	}
 
-	private static boolean isEmpty(BlockState state) {
+	/** Whether there is nothing in a cell but air or a liquid. */
+	static boolean isEmpty(BlockState state) {
 		return state.isAir() || state.getBlock() instanceof LiquidBlock;
 	}
 

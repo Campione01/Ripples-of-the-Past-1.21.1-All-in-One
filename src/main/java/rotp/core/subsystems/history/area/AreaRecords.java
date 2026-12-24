@@ -5,9 +5,11 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -16,7 +18,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiPredicate;
-import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -28,10 +29,16 @@ import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.mojang.logging.LogUtils;
 
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMaps;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+
 import rotp.core.api.history.AreaEntry;
 import rotp.core.api.history.AreaLabel;
 import rotp.core.api.history.AreaShape;
 import rotp.core.api.rollback.AtomicRollbackJournal;
+import rotp.core.subsystems.history.image.EntityImage;
+import rotp.core.subsystems.history.image.TagBytes;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
@@ -40,6 +47,8 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.common.IOUtilities;
 
 /**
@@ -50,8 +59,10 @@ import net.neoforged.neoforge.common.IOUtilities;
  * known to have been saved with the write: when the server stops in order, or at the next start, which looks it up
  * ({@link AreaCompletion}). One the add-on forgets before that is kept as {@code <id>.gone} until then. One a start could
  * not finish is {@code <id>.late.done} or {@code <id>.late.gone} from there on. A file that should be gone and cannot be
- * deleted has an empty {@code <id>.void} beside it: nothing comes of it any more. Nothing in a file ever changes; that a
- * write was undone is known by the file of its undo. Server thread only.</p>
+ * deleted has an empty {@code <id>.void} beside it: nothing comes of it any more. An empty {@code <id>.kept} beside a file
+ * says {@link #keepBlocks}. Nothing in a file ever changes, but a write that is made once more after a rewind of others,
+ * or of which others have taken a part back, gets a new one ({@link #prepareAgain}, {@link #takenBack}); that a write was
+ * undone is known by the file of its undo. Server thread only.</p>
  */
 final class AreaRecords {
 	private static final Logger LOGGER = LogUtils.getLogger();
@@ -60,7 +71,20 @@ final class AreaRecords {
 	private static final String FORGOTTEN = ".gone";
 	private static final String LATE = ".late";
 	private static final String VOID = ".void";
+	private static final String KEPT = ".kept";
 	private static final int BODIES_KEPT = 4;
+
+	/**
+	 * What making a write once more takes and no file has. A mark to go back to lives in this run of the server only, and so
+	 * does this.
+	 *
+	 * @param players who went back with the place
+	 * @param images  those of them as the write left them; empty once no rewind can go back to before the write
+	 * @param kept    see {@link AreaChange.Rewind#kept}; empty from then on as well
+	 */
+	record Memory(Set<UUID> players, Map<UUID, EntityImage> images, Map<UUID, TagBytes> kept) {
+		static final Memory NOTHING = new Memory(Set.of(), Map.of(), Map.of());
+	}
 
 	static final class Stored {
 		final AreaHeader header;
@@ -69,10 +93,24 @@ final class AreaRecords {
 		private boolean inWorld;
 		/** The number of the apply that made it; zero for a write of an earlier run of the server. */
 		private int applySerial;
+		private Memory memory = Memory.NOTHING;
+		private Long2ObjectMap<BlockState> refilled = Long2ObjectMaps.emptyMap();
+		private boolean keepsBlocks;
 
 		private Stored(AreaHeader header, Path file) {
 			this.header = header;
 			this.file = file;
+		}
+
+		/** The same write with another record in its file. */
+		private Stored with(AreaHeader header) {
+			Stored same = new Stored(header, file);
+			same.inWorld = inWorld;
+			same.applySerial = applySerial;
+			same.memory = memory;
+			same.refilled = refilled;
+			same.keepsBlocks = keepsBlocks;
+			return same;
 		}
 
 		private boolean is(String suffix) {
@@ -88,6 +126,19 @@ final class AreaRecords {
 		boolean late() {
 			return is(LATE + FRESH) || is(LATE + FORGOTTEN);
 		}
+
+		int applySerial() {
+			return applySerial;
+		}
+
+		Memory memory() {
+			return memory;
+		}
+
+		/** By packed position, the blocks it has left standing and only filled anew, as it left them; none after a restart. */
+		Long2ObjectMap<BlockState> refilled() {
+			return refilled;
+		}
 	}
 
 	/** A write that is about to happen: its file is one of the write's steps, and it is listed once it is kept. */
@@ -102,6 +153,7 @@ final class AreaRecords {
 	/** Files that should be gone and could not be deleted yet. */
 	private final Set<Path> toDelete = new LinkedHashSet<>();
 	private long highestNumber;
+	private int changes;
 
 	AreaRecords(MinecraftServer server, Path folder) {
 		this.server = server;
@@ -120,8 +172,8 @@ final class AreaRecords {
 		List<Stored> found = new ArrayList<>();
 		try (Stream<Path> files = Files.list(folder)) {
 			List<Path> all = files.toList();
-			Set<String> dead = all.stream().filter(file -> file.toString().endsWith(VOID)).map(AreaRecords::idOf)
-					.collect(Collectors.toSet());
+			Set<String> dead = idsWith(VOID, all);
+			Set<String> kept = idsWith(KEPT, all);
 			for (Path file : all) {
 				String name = file.getFileName().toString();
 				if (Stream.of(FRESH, SAVED, FORGOTTEN).noneMatch(name::endsWith)) {
@@ -132,11 +184,16 @@ final class AreaRecords {
 					continue;
 				}
 				try {
-					found.add(new Stored(AreaFile.readHeader(file), file));
+					Stored stored = new Stored(AreaFile.readHeader(file), file);
+					stored.keepsBlocks = kept.remove(idOf(file));
+					found.add(stored);
 				}
 				catch (IOException exception) {
 					LOGGER.error("The area write in {} is left out: its file cannot be read", file, exception);
 				}
+			}
+			for (String id : kept) {
+				Files.deleteIfExists(folder.resolve(id + KEPT));
 			}
 			for (String id : dead) {
 				if (toDelete.stream().noneMatch(file -> idOf(file).equals(id))) {
@@ -151,7 +208,13 @@ final class AreaRecords {
 		found.forEach(this::list);
 	}
 
+	private static Set<String> idsWith(String suffix, List<Path> files) {
+		return files.stream().filter(file -> file.toString().endsWith(suffix)).map(AreaRecords::idOf)
+				.collect(Collectors.toCollection(HashSet::new));
+	}
+
 	private void list(Stored stored) {
+		changes++;
 		byId.put(stored.header.id(), stored);
 		highestNumber = Math.max(highestNumber, stored.header.number());
 		if (stored.header.undoes() != null) {
@@ -160,11 +223,16 @@ final class AreaRecords {
 	}
 
 	private void unlist(Stored stored) {
-		byId.remove(stored.header.id());
-		bodies.invalidate(stored.header.id());
+		changes++;
+		byId.remove(stored.header.id(), stored);
 		if (stored.header.undoes() != null) {
 			undos.remove(stored.header.undoes(), stored);
 		}
+	}
+
+	/** Another number than before says that the list is no longer the same. */
+	int changes() {
+		return changes;
 	}
 
 	// ---- a write
@@ -188,14 +256,9 @@ final class AreaRecords {
 		ServerLevel level = change.chunks().level;
 		AreaDelta delta = change.delta();
 		List<ChunkPos> chunks = List.copyOf(delta.chunks());
-		long number = Math.max(System.currentTimeMillis(), highestNumber + 1);
-		for (ChunkPos chunk : chunks) {
-			// a world whose files were deleted still has its stamps
-			number = Math.max(number, AreaStamps.of(change.chunks().at(chunk)) + 1);
-		}
 		AreaHeader header = new AreaHeader(new AreaEntry(label, level.dimension(), shape, level.getGameTime(),
-				System.currentTimeMillis()), number, undoes, change.rewind() != null, chunks, Set.of(),
-				AreaHeader.currentDataVersion());
+				System.currentTimeMillis()), nextNumber(change.chunks(), chunks), undoes, change.rewind() != null, chunks,
+				Set.of(), AreaHeader.currentDataVersion());
 		Path file = folder.resolve(label.id() + FRESH);
 		return new Prepared(new Stored(header, file), delta, AtomicRollbackJournal.entry("area.record", () -> {
 			try {
@@ -214,12 +277,64 @@ final class AreaRecords {
 		}, () -> delete(file)));
 	}
 
+	private long nextNumber(AreaChunks area, List<ChunkPos> written) {
+		long number = Math.max(System.currentTimeMillis(), highestNumber + 1);
+		for (ChunkPos chunk : written) {
+			// a world whose files were deleted still has its stamps
+			number = Math.max(number, AreaStamps.of(area.at(chunk)) + 1);
+		}
+		return number;
+	}
+
+	/**
+	 * For a write that is made once more: whose it is and when it was made stay, and its file gets a new record. Its step
+	 * has to be the last one, for nothing brings the old record back.
+	 *
+	 * @param record what the write has changed from here on, more than what is written now
+	 */
+	Prepared prepareAgain(Stored known, AreaChunks area, AreaDelta record) {
+		List<ChunkPos> chunks = List.copyOf(record.chunks());
+		AreaHeader old = known.header;
+		AreaHeader header = new AreaHeader(old.entry(), nextNumber(area, chunks), old.undoes(), old.whole(), chunks, Set.of(),
+				AreaHeader.currentDataVersion());
+		return new Prepared(known.with(header), record, AtomicRollbackJournal.entry("area.record_again", () -> {
+			try {
+				AreaFile.write(known.file, header, record.save());
+			}
+			catch (IOException exception) {
+				throw new UncheckedIOException("Could not write " + known.file, exception);
+			}
+		}, () -> {}));
+	}
+
 	/** The write stands. */
 	void add(Prepared prepared, int applySerial) {
 		prepared.stored().applySerial = applySerial;
 		prepared.stored().inWorld = true;
 		list(prepared.stored());
 		bodies.put(prepared.stored().header.id(), prepared.delta());
+	}
+
+	/**
+	 * Notes how the blocks stand that the write has only filled anew, for its record does not say. To be called right after the
+	 * write. One that is gone already, where a second writing has not reached, stays known from the first.
+	 */
+	void noteRefilled(Prepared prepared, AreaChunks chunks) {
+		Long2ObjectMap<ChunkDelta> cells = prepared.delta().byChunk();
+		Long2ObjectMap<BlockState> refilled = new Long2ObjectOpenHashMap<>();
+		for (long packed : prepared.delta().dataAfter().keySet()) {
+			BlockPos pos = BlockPos.of(packed);
+			ChunkDelta written = cells.get(ChunkPos.asLong(pos));
+			if (written != null && written.indexOf(pos) >= 0) {
+				continue;
+			}
+			BlockState now = chunks.state(pos);
+			BlockState block = now.hasBlockEntity() ? now : prepared.stored().refilled.get(packed);
+			if (block != null) {
+				refilled.put(packed, block);
+			}
+		}
+		prepared.stored().refilled = refilled;
 	}
 
 	/** The write happened, but something else has undone it before it could be listed. */
@@ -248,14 +363,20 @@ final class AreaRecords {
 		return stored != null && isUndoable(stored) ? stored.header : null;
 	}
 
-	/** What a write changed; null if its file cannot be used, which is logged. */
+	/** {@link #body(Stored)} of a listed write. */
 	@Nullable
 	AreaDelta body(UUID id) {
+		return body(Objects.requireNonNull(byId.get(id), "stored"));
+	}
+
+	/** What a write changed; null if its file cannot be used, which is logged. */
+	@Nullable
+	AreaDelta body(Stored stored) {
+		UUID id = stored.header.id();
 		AreaDelta known = bodies.getIfPresent(id);
 		if (known != null) {
 			return known;
 		}
-		Stored stored = Objects.requireNonNull(byId.get(id), "stored");
 		if (stored.header.dataVersion() != AreaHeader.currentDataVersion()) {
 			LOGGER.warn("Area write {} was saved by another version of the game and cannot be used", id);
 			return null;
@@ -324,20 +445,131 @@ final class AreaRecords {
 		return rename(stored, stored.late() ? LATE + FORGOTTEN : FORGOTTEN);
 	}
 
-	private void drop(Stored stored) {
+	/** The write has not happened: nothing of it stays, listed or set aside. A write whose undo it was stands again. */
+	void drop(Stored stored) {
 		unlist(stored);
+		bodies.invalidate(stored.header.id());
 		delete(stored.file);
+		stopKeeping(stored);
+	}
+
+	// ---- when others rewind
+
+	/** The writes that were made after the apply with this number, the oldest first. */
+	List<Stored> madeAfter(int applySerial) {
+		return byId.values().stream().filter(stored -> stored.applySerial > applySerial).toList();
+	}
+
+	/** The writes in a dimension that were made at this game time or later, the oldest first. */
+	List<Stored> since(ResourceKey<Level> dimension, long gameTime) {
+		return byId.values().stream().filter(stored -> stored.header.entry().dimension().equals(dimension)
+				&& stored.header.entry().gameTime() >= gameTime).toList();
+	}
+
+	/** Whether the write is an undo or was undone, and its counterpart is one of these as well. */
+	static boolean isUndoneAmong(Collection<Stored> writes, Stored write) {
+		return writes.stream().anyMatch(other -> other.header.id().equals(write.header.undoes())
+				|| write.header.id().equals(other.header.undoes()));
+	}
+
+	/** Takes a write off the list that may be made once more. Its file stays until it is {@link #drop dropped}. */
+	void setAside(Stored stored) {
+		unlist(stored);
+	}
+
+	/** One that was set aside stands after all. */
+	void listAgain(Stored stored) {
+		list(stored);
+		List<Stored> all = new ArrayList<>(byId.values());
+		all.sort(Comparator.comparingLong(one -> one.header.number()));
+		byId.clear();
+		all.forEach(one -> byId.put(one.header.id(), one));
+	}
+
+	void remember(Stored stored, Memory memory) {
+		changes++;
+		stored.memory = memory;
+	}
+
+	/** The listed writes that hold images of players. */
+	List<Stored> withImages() {
+		return byId.values().stream().filter(stored -> !stored.memory.images().isEmpty()).toList();
 	}
 
 	/**
-	 * The world is what it was after the apply with this number: these later writes have not happened. A write whose undo
-	 * is among them stands again.
+	 * Others have gone back to before the write and left what it holds as it is. What somebody had carried off before the
+	 * write is then no longer with them, so its undo takes no block away that it had brought: nobody has that any more.
 	 */
-	void dropAfter(int applySerial, Predicate<AreaHeader> undone) {
-		for (Stored stored : List.copyOf(byId.values())) {
-			if (stored.applySerial > applySerial && undone.test(stored.header)) {
-				drop(stored);
-			}
+	void keepBlocks(Stored stored) {
+		if (stored.keepsBlocks) {
+			return;
+		}
+		stored.keepsBlocks = true;
+		try {
+			Files.write(folder.resolve(stored.header.id() + KEPT), new byte[0]);
+		}
+		catch (IOException exception) {
+			LOGGER.warn("Could not mark area write {}: undone after the next start, it takes blocks away that nobody has"
+					+ " any more", stored.header.id(), exception);
+		}
+	}
+
+	/** See {@link #keepBlocks}. */
+	boolean keepsBlocks(UUID id) {
+		Stored stored = byId.get(id);
+		return stored != null && stored.keepsBlocks;
+	}
+
+	/**
+	 * Others have taken back what the write had changed in a region. From here on it is the write of what lies outside, and
+	 * one that lay in there as a whole is over. An undo that did not know this would take away what has just come back.
+	 */
+	void takenBack(Stored known, ServerLevel level, AABB region) {
+		AreaHeader old = known.header;
+		boolean isWhole = old.chunks().stream().allMatch(chunk -> covers(region, level, chunk));
+		if (!isWhole && old.undoes() != null) {
+			// what this one had undone cannot stand again in a part
+			return;
+		}
+		AreaDelta written = isWhole ? null : body(known);
+		AreaDelta rest = written != null ? written.outside(region) : null;
+		if (rest == null || rest.isEmpty()) {
+			drop(known);
+			return;
+		}
+		AreaHeader header = new AreaHeader(old.entry(), old.number(), old.undoes(), old.whole(), List.copyOf(rest.chunks()),
+				old.beings(), old.dataVersion());
+		try {
+			AreaFile.write(known.file, header, rest.save());
+		}
+		catch (IOException exception) {
+			LOGGER.error("What others have left of area write {} cannot be written down, so it can no longer be undone",
+					header.id(), exception);
+			drop(known);
+			return;
+		}
+		list(known.with(header));
+		bodies.put(header.id(), rest);
+	}
+
+	private static boolean covers(AABB region, ServerLevel level, ChunkPos chunk) {
+		return region.minX <= chunk.getMinBlockX() && region.maxX >= chunk.getMaxBlockX() + 1
+				&& region.minZ <= chunk.getMinBlockZ() && region.maxZ >= chunk.getMaxBlockZ() + 1
+				&& region.minY <= level.getMinBuildHeight() && region.maxY >= level.getMaxBuildHeight();
+	}
+
+	/** The write is made again, and its record says itself what its undo leads to. */
+	void stopKeeping(Stored stored) {
+		if (!stored.keepsBlocks) {
+			return;
+		}
+		stored.keepsBlocks = false;
+		try {
+			Files.deleteIfExists(folder.resolve(stored.header.id() + KEPT));
+		}
+		catch (IOException exception) {
+			LOGGER.warn("Could not take the mark off area write {}: undone after the next start, it leaves the blocks it had"
+					+ " brought", stored.header.id(), exception);
 		}
 	}
 

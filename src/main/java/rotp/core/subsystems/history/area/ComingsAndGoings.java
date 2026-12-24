@@ -13,6 +13,10 @@ import java.util.function.ToLongFunction;
 
 import javax.annotation.Nullable;
 
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+
+import rotp.core.api.history.AreaShape;
 import rotp.core.subsystems.history.image.AttachmentHistory;
 import rotp.core.subsystems.history.image.EntityImages;
 import rotp.core.subsystems.history.image.ReadFromData;
@@ -23,6 +27,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.level.ChunkPos;
@@ -34,7 +39,7 @@ import net.minecraft.world.level.chunk.LevelChunk;
  * Which creatures and things came into being, arrived, left or ended in the remembered chunks, who of them went on as
  * somebody else, and what players made, in the order it happened. Two moments alone cannot tell somebody born in a place
  * from somebody who walked in, nor a death from a departure. Walking about inside loaded chunks is no event. Of players
- * only what they made is a part of it.
+ * only what they made and where they set blocks is a part of it.
  */
 final class ComingsAndGoings {
 	/** Of each kind of row, about. */
@@ -55,8 +60,8 @@ final class ComingsAndGoings {
 	 * @param tick in the trail's own count
 	 * @param at   the block they stood in, packed
 	 * @param kept for one who ended, the data attachments a rewind leaves alone, as they were last; null for none
-	 * @param made for a loose item that began, a copy of its stack; null if it was there before: thrown by somebody, or
-	 *             spilled by the container it was in
+	 * @param made for a loose item that began, a copy of its stack; null if it was there before: thrown by somebody, let
+	 *             fall by a player who died, or spilled by the container it was in
 	 * @param from who it fell from as they died, or whose hands it left; null if from nobody
 	 */
 	record Event(long tick, ResourceKey<Level> dimension, UUID uuid, What what, long at, @Nullable TagBytes kept,
@@ -80,13 +85,34 @@ final class ComingsAndGoings {
 	record Exchange(long tick, ResourceKey<Level> dimension, UUID player, long at, List<ItemStack> got,
 			List<ItemStack> given) {}
 
+	/**
+	 * A player set a block with their own hands.
+	 *
+	 * @param used one of the item it was made of and that they have no longer; null for another part of the same block
+	 */
+	record Placed(long tick, ResourceKey<Level> dimension, UUID player, long at, @Nullable ItemStack used) {}
+
+	/**
+	 * A write took a place back to an earlier tick, and some players with it. What has happened in the place since then and
+	 * what these players have done is undone.
+	 *
+	 * @param to the place is again what it was at the end of this tick
+	 */
+	private record WentBack(long tick, ResourceKey<Level> dimension, long to, AreaShape shape, Set<UUID> players) {
+		private boolean undid(long then) {
+			return to < then && then <= tick;
+		}
+	}
+
 	private final ArrayDeque<Event> events = new ArrayDeque<>();
 	private final ArrayDeque<Change> changes = new ArrayDeque<>();
 	private final ArrayDeque<Exchange> exchanges = new ArrayDeque<>();
+	private final ArrayDeque<Placed> placed = new ArrayDeque<>();
+	private final ArrayDeque<WentBack> wentBack = new ArrayDeque<>();
 	/** Who existed before and will join before the tick is over: out of another dimension, or let out by a write. */
 	private final Set<UUID> underway = new HashSet<>();
 	/** By the id of a loose item that joins in this tick, who it fell from. */
-	private final Map<UUID, UUID> droppedBy = new HashMap<>();
+	private final Map<UUID, Entity> droppedBy = new HashMap<>();
 
 	// ---- what the hooks report
 
@@ -101,7 +127,7 @@ final class ComingsAndGoings {
 		boolean arrives = underway.remove(entity.getUUID()) || fromDisk
 				|| !ownWork && ((ReadFromData) entity).jojo_ripples$hasReadItsId();
 		boolean isNewItem = !arrives && !ownWork && entity instanceof ItemEntity item && item.getOwner() == null
-				&& !isSpilled(item);
+				&& !(droppedBy.get(item.getUUID()) instanceof Player) && !isSpilled(item);
 		add(tick, entity, arrives ? What.ARRIVED : What.BEGAN, null, isNewItem ? ((ItemEntity) entity).getItem().copy() : null,
 				covered);
 	}
@@ -116,7 +142,7 @@ final class ComingsAndGoings {
 
 	/** These items are about to fall from somebody who dies, or out of a player's hands. */
 	void dropped(Entity from, Collection<ItemEntity> items) {
-		items.forEach(item -> droppedBy.put(item.getUUID(), from.getUUID()));
+		items.forEach(item -> droppedBy.put(item.getUUID(), from));
 	}
 
 	/** What these creatures were in or on goes back without them; they are about to join. */
@@ -144,8 +170,9 @@ final class ComingsAndGoings {
 			LongPredicate covered) {
 		BlockPos pos = TrailMoment.standsAt(entity);
 		if (covered.test(ChunkPos.asLong(pos))) {
+			Entity from = droppedBy.get(entity.getUUID());
 			events.add(new Event(tick, entity.level().dimension(), entity.getUUID(), what, pos.asLong(), kept, made,
-					droppedBy.get(entity.getUUID())));
+					from != null ? from.getUUID() : null));
 		}
 	}
 
@@ -166,9 +193,38 @@ final class ComingsAndGoings {
 				given));
 	}
 
+	void placed(long tick, Entity player, BlockPos pos, @Nullable ItemStack used) {
+		placed.add(new Placed(tick, player.level().dimension(), player.getUUID(), pos.asLong(), used));
+	}
+
+	/** @param to see {@link WentBack} */
+	void wentBack(long tick, ResourceKey<Level> dimension, long to, AreaShape shape, Set<UUID> players) {
+		wentBack.add(new WentBack(tick, dimension, to, shape, players));
+	}
+
 	// ---- looking back
 
-	/** Everything that happened to somebody after the end of this tick, by their id. */
+	/** Whether a write has undone since what happened in this cell at a tick. Asked for each of many cells. */
+	boolean isUndone(ResourceKey<Level> dimension, long at, long tick) {
+		for (WentBack write : wentBack) {
+			if (write.undid(tick) && write.dimension().equals(dimension) && write.shape().contains(BlockPos.of(at))) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Whether a write has undone since what a player did at a tick, wherever that was.
+	 *
+	 * @param notBefore only a write counts that put them back to the end of this tick or a later one
+	 */
+	boolean isUndone(UUID player, long tick, long notBefore) {
+		return wentBack.stream().anyMatch(write -> write.undid(tick) && write.to() >= notBefore
+				&& write.players().contains(player));
+	}
+
+	/** Everything that happened to somebody after the end of this tick, by their id; what a failed write did to them too. */
 	Map<UUID, Since> after(ResourceKey<Level> dimension, long tick) {
 		Map<UUID, Since> since = new HashMap<>();
 		for (Event event : events) {
@@ -189,9 +245,23 @@ final class ComingsAndGoings {
 		return changes.stream().filter(change -> change.tick() > tick && change.dimension().equals(dimension)).toList();
 	}
 
-	/** In every dimension: what somebody makes elsewhere is in their bag when they come back. */
+	/** In every dimension, but for what is undone: what somebody makes elsewhere is in their bag when they come back. */
 	List<Exchange> exchangesAfter(long tick) {
-		return exchanges.stream().filter(exchange -> exchange.tick() > tick).toList();
+		return exchanges.stream().filter(exchange -> exchange.tick() > tick
+				&& !isUndone(exchange.player(), exchange.tick(), Long.MIN_VALUE)).toList();
+	}
+
+	/** The blocks that were set by hand after the end of this tick, whatever has become of them. */
+	List<Placed> placedAfter(ResourceKey<Level> dimension, long tick) {
+		return placed.stream().filter(block -> block.tick() > tick && block.dimension().equals(dimension)).toList();
+	}
+
+	/** By packed position, who was the last to set a block there after the end of this tick, but for what is undone. */
+	Long2ObjectMap<UUID> buildersAfter(ResourceKey<Level> dimension, long tick) {
+		Long2ObjectMap<UUID> builders = new Long2ObjectOpenHashMap<>();
+		placedAfter(dimension, tick).stream().filter(block -> !isUndone(dimension, block.at(), block.tick()))
+				.forEach(block -> builders.put(block.at(), block.player()));
+		return builders;
 	}
 
 	// ---- forgetting
@@ -206,6 +276,8 @@ final class ComingsAndGoings {
 		forgetBefore(events, Event::tick, tick);
 		forgetBefore(changes, Change::tick, tick);
 		forgetBefore(exchanges, Exchange::tick, tick);
+		forgetBefore(placed, Placed::tick, tick);
+		forgetBefore(wentBack, WentBack::tick, tick);
 	}
 
 	private static <T> void forgetBefore(ArrayDeque<T> rows, ToLongFunction<T> tickOf, long tick) {
@@ -218,11 +290,13 @@ final class ComingsAndGoings {
 		events.clear();
 		changes.clear();
 		exchanges.clear();
+		placed.clear();
+		wentBack.clear();
 		underway.clear();
 		droppedBy.clear();
 	}
 
 	long bytes() {
-		return (long) (events.size() + changes.size() + exchanges.size()) * BYTES_PER_ROW;
+		return (long) (events.size() + changes.size() + exchanges.size() + placed.size() + wentBack.size()) * BYTES_PER_ROW;
 	}
 }

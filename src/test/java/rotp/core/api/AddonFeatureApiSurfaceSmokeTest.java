@@ -242,6 +242,13 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 		requireOverridable("rotp.core.powersystem.standpower.effect.StandEffectInstance", "endsOnNullification");
 		requirePublicStaticField("rotp.core.init.ModEntityTypeTags", "NULLIFICATION_EXEMPT");
 
+		String zeroingStart = "rotp.core.api.stand.ZeroingStartEvent";
+		requirePublicStatic(zeroingStart, "post", living, "net.minecraft.server.level.ServerLevel",
+				"net.minecraft.world.phys.AABB", long.class);
+		for (String getter : new String[] { "getUser", "getLevel", "getRegion", "getRewindPoint" }) {
+			requirePublic(zeroingStart, getter);
+		}
+
 		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_PHANTOM_MOMENTS_V1),
 				"the phantom moments are not advertised");
 		String moments = "rotp.core.api.phantom.PhantomMoments";
@@ -269,7 +276,8 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 		Method openChain = find("rotp.core.api.history.WorldHistory", "openChain", server, "rotp.core.api.history.ChainRequest");
 		check(Modifier.isPublic(openChain.getModifiers()) && Modifier.isStatic(openChain.getModifiers()),
 				"WorldHistory#openChain must stay public static");
-		for (String method : new String[] { "running", "checkpoints", "canRewind", "landingAge", "takeLanding" }) {
+		for (String method : new String[] { "running", "checkpoints", "canRewind", "landingAge", "landingGameTime",
+				"takeLanding" }) {
 			requirePublic(chain, method);
 		}
 		requirePublic(chain, "prepareRewind", "rotp.core.api.history.RewindRequest");
@@ -303,6 +311,8 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 					copies + "#" + method.getName() + " must stay public static");
 		}
 		requirePublic("rotp.core.api.history.RangedMarkSession", "changedCopies", level);
+		requirePublic("rotp.core.api.history.RangedMarkSession", "leftWithOtherContents",
+				"net.minecraft.core.BlockPos");
 		requirePublic("rotp.core.api.history.BlockCopy", "knowsContents");
 		String registries = "net.minecraft.core.HolderLookup$Provider";
 		requirePublic("rotp.core.api.history.BlockCopy", "itemsBeyond", "rotp.core.api.history.BlockCopy", registries, proofItems);
@@ -312,6 +322,19 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 				java.util.function.ObjLongConsumer.class);
 		requirePublic(itemForm, "stack", int.class);
 		requirePublic(itemForm, "standsFor", itemForm);
+		requirePublic("rotp.core.api.history.RewindTransaction", "request");
+		String itemWatch = "rotp.core.api.history.ItemWatch";
+		String itemHolder = itemWatch + "$Holder";
+		requirePublicStatic("rotp.core.api.history.WorldHistory", "watchItems", server, itemWatch + "$Account");
+		requirePublic(itemWatch, "follow", being);
+		requirePublic(itemWatch, "look");
+		requirePublic(itemWatch, "close");
+		requirePublic(itemWatch + "$Account", "moved", itemHolder, itemHolder, itemForm, long.class);
+		requirePublic(itemWatch + "$Account", "made", java.util.UUID.class, java.util.Map.class, java.util.Map.class);
+		requirePublic(itemWatch + "$Account", "takenBack", itemHolder, itemHolder, itemForm, long.class);
+		requirePublic(itemWatch + "$Account", "unmade", java.util.UUID.class, java.util.Map.class, java.util.Map.class);
+		requirePublic(itemWatch + "$Account", "written", itemHolder, long.class);
+		requirePublic(itemWatch + "$Account", "ended", java.util.UUID.class);
 		for (String copy : new String[] { "rotp.core.api.history.BlockCopy", copyOfBeing }) {
 			requirePublic(copy, "forEachForm", registries, java.util.function.ObjLongConsumer.class);
 			requirePublic(copy, "without", java.util.Map.class, registries, java.util.List.class);
@@ -341,6 +364,7 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 				find(area, "takeBack", server, java.util.UUID.class),
 				find(area, "fetch", server, java.util.UUID.class),
 				find(area, "remember", resourceLocation, "rotp.core.api.history.AreaMemory$Need"),
+				find(area, "hold", resourceLocation, "rotp.core.api.history.AreaHold"),
 				find(area, "rememberedTicks", "net.minecraft.server.level.ServerLevel", "rotp.core.api.history.AreaShape"),
 				find(area, "planMoment", "net.minecraft.server.level.ServerLevel", "rotp.core.api.history.AreaShape",
 						int.class, areaRules),
@@ -349,6 +373,8 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 			check(Modifier.isPublic(method.getModifiers()) && Modifier.isStatic(method.getModifiers()),
 					method.getDeclaringClass().getName() + "#" + method.getName() + " must stay public static");
 		}
+		requirePublic(areaRules, "rewinder");
+		requirePublic(areaRules, "leavesOwnersBag");
 		requirePublic(area, "turnedInto", "net.minecraft.world.entity.Entity", "net.minecraft.world.entity.Entity");
 		requireOverridable("rotp.core.powersystem.standpower.effect.StandEffectInstance", "targetMadeOf");
 		find("rotp.core.api.history.MadeOf", "contents");

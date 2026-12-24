@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
-import java.util.function.LongPredicate;
 
 import javax.annotation.Nullable;
 
@@ -100,22 +99,13 @@ final class TrailChunk {
 	/**
 	 * Keeps the present as one more moment.
 	 *
-	 * @param machines which of the blocks that tick, by packed position, are looked at although they reported no change
-	 * @param stores   the same for those that do not tick
-	 * @param events   the block events queued in the whole level
+	 * @param quiet  reads some of the blocks that have reported no change
+	 * @param events the block events queued in the whole level
 	 */
-	void remember(long tick, LongPredicate machines, LongPredicate stores, Collection<BlockEventData> events) {
+	void remember(long tick, QuietReads quiet, Collection<BlockEventData> events) {
 		ServerLevel level = level();
 		LongSet toRead = new LongOpenHashSet(reported);
 		reported.clear();
-		// what they all held at the first moment was read a moment ago
-		if (!moments.isEmpty()) {
-			for (long known : newestData.keySet()) {
-				if ((ticking.contains(known) ? machines : stores).test(known)) {
-					toRead.add(known);
-				}
-			}
-		}
 		int count = changed.size();
 		int[] cells = count == 0 ? TrailMoment.NO_CELLS : new int[count];
 		BlockState[] before = count == 0 ? TrailMoment.NO_STATES : new BlockState[count];
@@ -129,8 +119,16 @@ final class TrailChunk {
 			}
 		}
 		changed.clear();
-		Long2ObjectMap<TagBytes> data = toRead.isEmpty() ? Long2ObjectMaps.emptyMap() : new Long2ObjectOpenHashMap<>();
+		Long2ObjectMap<TagBytes> data = new Long2ObjectOpenHashMap<>();
 		toRead.forEach(pos -> readData(pos, data));
+		// what they all held at the first moment was read a moment ago
+		if (!moments.isEmpty()) {
+			quiet.read(newestData.keySet(), ticking::contains, pos -> {
+				if (!toRead.contains(pos)) {
+					readData(pos, data);
+				}
+			});
+		}
 		TrailMoment moment = new TrailMoment(tick, level.getGameTime(), cells, before,
 				data.isEmpty() ? Long2ObjectMaps.emptyMap() : data, beings(level),
 				ChunkTicks.read(chunk, level.getGameTime(), events));

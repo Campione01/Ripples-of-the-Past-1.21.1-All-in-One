@@ -6,13 +6,17 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.function.ObjLongConsumer;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import javax.annotation.Nullable;
 
 import rotp.core.api.history.MadeOf;
+import rotp.core.init.ModItemDataComponents;
 import rotp.core.mechanics.standdisc.StandDiscItem;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.subsystems.history.copy.BlockCopies;
@@ -25,7 +29,9 @@ import rotp.core.subsystems.uniqueness.StandFamilies;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -50,6 +56,13 @@ final class Things {
 	private static final List<DataComponentType<?>> CONTENTS = List.of(DataComponents.CONTAINER, DataComponents.BUNDLE_CONTENTS,
 			DataComponents.CHARGED_PROJECTILES);
 
+	/** What is no longer the same about an item that was used or filled, as saved data names it. */
+	private static final Set<String> CHANGED_BY_USE = Stream.concat(CONTENTS.stream(), Stream.of(DataComponents.DAMAGE,
+			ModItemDataComponents.BUBBLE_GLOVES_AMMO.get(), ModItemDataComponents.TOMMY_GUN_AMMO.get(),
+			ModItemDataComponents.TOMMY_GUN_GUNSHOT_TICKS.get(), ModItemDataComponents.HAMON_OILED_USES.get(),
+			ModItemDataComponents.WALKMAN_DATA.get(), ModItemDataComponents.TRACKER_ID.get()))
+			.map(type -> BuiltInRegistries.DATA_COMPONENT_TYPE.getKey(type).toString()).collect(Collectors.toUnmodifiableSet());
+
 	/** Whose a number in the books is. */
 	enum Holder {
 		/** A player who goes back. */
@@ -60,9 +73,17 @@ final class Things {
 		PLACE
 	}
 
-	/** Things that may stand for each other: those of one form, or any of an item that does not stack, for use changes them. */
-	static final class Kind {
+	/** What is followed through the time: all things of a kind together, or those of one form. */
+	sealed interface Counted permits Kind, Thing {}
+
+	/**
+	 * Things that may stand for each other: those of one form; and of an item that does not stack, for use changes it, all
+	 * that differ only in how far they were used and in what is in them. A sword with another enchantment is another kind.
+	 */
+	static final class Kind implements Counted {
 		final Item item;
+		/** Whether it is nothing but one {@link Thing}. */
+		final boolean isOfOneForm;
 		/** Now minus after the write: of what must not vanish, and of what belongs to the place. */
 		private long goods;
 		private long fixtures;
@@ -71,8 +92,9 @@ final class Things {
 		private long fixturesGained;
 		private long lost;
 
-		private Kind(Item item) {
+		private Kind(Item item, boolean isOfOneForm) {
 			this.item = item;
+			this.isOfOneForm = isOfOneForm;
 		}
 
 		/** How many more those have now who have more, whatever others have less. */
@@ -95,6 +117,11 @@ final class Things {
 			return Math.min(Math.max(0L, goods), open());
 		}
 
+		/** Those others: blocks, and what was set down. */
+		long openFixtures() {
+			return open() - openGoods();
+		}
+
 		/** How many come back that nobody has now. */
 		long missing() {
 			return Math.max(0L, Math.min(-goods, -(goods + fixtures)));
@@ -105,7 +132,7 @@ final class Things {
 			goods += count;
 		}
 
-		/** So many are with somebody who stays: as far as others have less, it is they who have it, and nobody else here. */
+		/** So many were carried out of the place: as far as others have less, that is where it is, and nobody here has it. */
 		void carriedOut(long count) {
 			goods += Math.min(count, gained() - (goods + fixtures));
 		}
@@ -118,6 +145,12 @@ final class Things {
 			long fixedGained = Math.min(count, fixturesGained);
 			fixturesGained -= fixedGained;
 			goodsGained -= Math.min(count - fixedGained, goodsGained);
+		}
+
+		/** So many of the goods are kept by who has them, and are no concern of anybody else. */
+		private void stay(long count) {
+			goods -= count;
+			goodsGained -= Math.min(count, goodsGained);
 		}
 
 		/** So many are no loss, as far as any would be missed. */
@@ -135,7 +168,7 @@ final class Things {
 	}
 
 	/** One item with all it says of itself, whatever the size of its stack. */
-	static final class Thing {
+	static final class Thing implements Counted {
 		final CompoundTag form;
 		private final ItemStack one;
 		final Kind kind;
@@ -174,6 +207,17 @@ final class Things {
 			return which.test(one);
 		}
 
+		/** Whether it may be the same tool after some use, or before it. */
+		boolean differsInWearOnly(Thing other) {
+			return this != other && one.isDamageableItem() && ItemStack.isSameItemSameComponents(unworn(), other.unworn());
+		}
+
+		private ItemStack unworn() {
+			ItemStack unworn = one.copy();
+			unworn.remove(DataComponents.DAMAGE);
+			return unworn;
+		}
+
 		/** How many more of exactly this those have now who have more. */
 		long gained() {
 			return Math.min(gained, kind.gained());
@@ -195,14 +239,18 @@ final class Things {
 			});
 		}
 
-		/** So many of the open goods stay on top of what is there after the write, with all that is in them. */
-		void stay(long count) {
-			kind.goods -= count;
+		/**
+		 * So many of the goods stay on top of what is there after the write.
+		 *
+		 * @param isFull whether with all that is in them
+		 */
+		void stay(long count, boolean isFull) {
+			kind.stay(count);
 			goods -= count;
-			inside.forEach((inner, each) -> {
-				inner.kind.goods -= Math.min(count * each, inner.kind.openGoods());
-				inner.goods -= count * each;
-			});
+			gained -= Math.min(count, gained);
+			if (isFull) {
+				inside.forEach((inner, each) -> inner.stay(count * each, false));
+			}
 		}
 	}
 
@@ -211,7 +259,8 @@ final class Things {
 
 	private final HolderLookup.Provider registries;
 	private final Map<CompoundTag, Thing> byForm = new HashMap<>();
-	private final Map<Item, Kind> ofItem = new HashMap<>();
+	/** The kinds of what does not stack, by what all of a kind have in common. */
+	private final Map<CompoundTag, Kind> bySameness = new HashMap<>();
 	private final Map<BlockState, Placed> placed = new IdentityHashMap<>();
 
 	Things(HolderLookup.Provider registries) {
@@ -262,13 +311,40 @@ final class Things {
 		if (one.isEmpty() || counted != one) {
 			return of(counted);
 		}
-		CompoundTag holder = new CompoundTag();
-		holder.put("inside", form.getCompound(SavedStack.COMPONENTS));
 		boolean isTakenOut = StandDiscItem.isPutOut(one);
 		StandInstance stand = isTakenOut ? StandDiscItem.getStandInstance(one) : null;
-		Kind kind = one.getMaxStackSize() > 1 || isTakenOut ? new Kind(one.getItem())
-				: ofItem.computeIfAbsent(one.getItem(), Kind::new);
-		return new Thing(form, one, kind, in(holder), stand != null ? StandFamilies.identityOf(stand.getStandId()) : null);
+		Kind kind = one.getMaxStackSize() > 1 || isTakenOut ? new Kind(one.getItem(), true)
+				: bySameness.computeIfAbsent(samenessOf(form), same -> new Kind(one.getItem(), false));
+		return new Thing(form, one, kind, inside(form.getCompound(SavedStack.COMPONENTS)),
+				stand != null ? StandFamilies.identityOf(stand.getStandId()) : null);
+	}
+
+	/** An item without what use changes on it, and without what is in it, for that is in the books by itself. */
+	private CompoundTag samenessOf(CompoundTag form) {
+		CompoundTag components = form.getCompound(SavedStack.COMPONENTS);
+		CompoundTag same = new CompoundTag();
+		for (String name : components.getAllKeys()) {
+			if (!CHANGED_BY_USE.contains(name) && !holdsSomething(name, components.get(name))) {
+				same.put(name, components.get(name));
+			}
+		}
+		CompoundTag sameness = new CompoundTag();
+		sameness.putString(SavedStack.ID, form.getString(SavedStack.ID));
+		sameness.put(SavedStack.COMPONENTS, same);
+		return sameness;
+	}
+
+	private boolean holdsSomething(String name, Tag component) {
+		CompoundTag alone = new CompoundTag();
+		alone.put(name, component);
+		return !inside(alone).isEmpty();
+	}
+
+	/** What an item holds, by all it says of itself or by a part of that. */
+	private Map<Thing, Long> inside(CompoundTag components) {
+		CompoundTag holder = new CompoundTag();
+		holder.put("inside", components);
+		return in(holder);
 	}
 
 	/** The same item as it is new: a block that was placed keeps no name and no pattern its item had. */
@@ -379,7 +455,8 @@ final class Things {
 		}
 	}
 
-	private static void add(Map<Thing, Long> counts, @Nullable Thing thing, long count) {
+	/** {@link #add(Map, ItemStack, int)} for so many of a thing; nothing for null. */
+	static void add(Map<Thing, Long> counts, @Nullable Thing thing, long count) {
 		if (thing != null) {
 			counts.merge(thing, count, Long::sum);
 			thing.inside.forEach((inner, each) -> counts.merge(inner, count * each, Long::sum));

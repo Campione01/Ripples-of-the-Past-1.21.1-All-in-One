@@ -38,12 +38,12 @@ public final class RangedBlockRestore extends StagedBlocks {
 				if (entry.getValue().isEmpty()) {
 					continue;
 				}
+				planned.add(entry.getLongKey());
 				LevelChunk chunk = LoadedChunks.find(level, entry.getLongKey());
 				if (chunk == null) {
 					unloaded.add(new ChunkPos(entry.getLongKey()));
 				}
 				else {
-					planned.add(entry.getLongKey());
 					work.add(returning.add(chunk, entry.getValue(), session.chunkImages().get(entry.getLongKey())));
 					stagedBlocks += entry.getValue().size();
 				}
@@ -55,6 +55,9 @@ public final class RangedBlockRestore extends StagedBlocks {
 				LevelChunk chunk = LoadedChunks.find(level, entry.getLongKey());
 				if (chunk != null) {
 					work.add(returning.add(chunk, null, entry.getValue()));
+				}
+				else if (session.leftWithOtherContents(entry.getLongKey())) {
+					unloaded.add(new ChunkPos(entry.getLongKey()));
 				}
 			}
 		}

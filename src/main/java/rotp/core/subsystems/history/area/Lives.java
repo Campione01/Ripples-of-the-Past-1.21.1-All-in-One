@@ -122,6 +122,16 @@ final class Lives {
 		return life.idThen != null ? wasHere.test(life.idThen) : hiveGoesBack.test(BlockPos.of(life.hiveThen));
 	}
 
+	/**
+	 * Whether a creature that goes with the place is in it again as who it was at the moment: under its old id, or in a hive.
+	 *
+	 * @param comes whether somebody comes back or goes back under this id
+	 */
+	boolean isBackAsBefore(UUID id, Predicate<UUID> comes) {
+		Life life = byId.get(id);
+		return life != null && (life.idThen == null || comes.test(life.idThen));
+	}
+
 	/** Whether it is, or has ended, where the write does not reach. It does not come back with the place then. */
 	boolean isElsewhere(Life life) {
 		return life.bee != null ? !hiveGoesBack.test(life.hive()) : !goesAlong.test(life.id);

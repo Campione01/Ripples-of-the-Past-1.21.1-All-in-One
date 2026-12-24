@@ -11,6 +11,8 @@ import static rotp.core.gametest.AreaMomentGameTests.anySlot;
 import static rotp.core.gametest.AreaMomentGameTests.move;
 import static rotp.core.gametest.AreaMomentGameTests.shapeOf;
 import static rotp.core.gametest.AreaMomentGameTests.whenRemembered;
+import static rotp.core.gametest.AreaOwnersGameTests.FAR_BLOCKS;
+import static rotp.core.gametest.AreaOwnersGameTests.goInside;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -27,6 +29,7 @@ import java.util.stream.Stream;
 
 import rotp.core.api.history.AreaHistory;
 import rotp.core.api.history.AreaLabel;
+import rotp.core.api.history.AreaMemory;
 import rotp.core.api.history.AreaRules;
 import rotp.core.api.history.AreaShape;
 import rotp.core.api.history.AreaWritten;
@@ -64,6 +67,7 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.BeehiveBlock;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LightBlock;
 import net.minecraft.world.level.block.entity.BeehiveBlockEntity;
 import net.minecraft.world.level.block.entity.HopperBlockEntity;
 import net.minecraft.world.phys.BlockHitResult;
@@ -101,12 +105,29 @@ public final class AreaBooksGameTests {
 
 	// Some seconds of three people at one place by one fixed seed: stacks wander between its containers, a chest beside it,
 	// bags and the ground, planks are made, placed and mined. Two of them stand beside the place and stay; the third goes
-	// back with it and was away in between. Everything of the two that went with the place is theirs again, nothing is lost
-	// that anybody had, and of the wood there is as much as before and what the two have made.
+	// back with it and was away in between. So much happens in every second that nobody can tell whose each stack is. But the
+	// place and the third have what they had, from the others nothing is taken, nothing is lost that anybody had, and what
+	// comes on top for somebody was in the place.
 	@GameTest(template = "empty", timeoutTicks = 2 * WAIT_TICKS, batch = BATCH + "things")
-	public static void whoStaysGetsBackWhatTheyHadPutIntoThePlace(GameTestHelper helper) {
+	public static void nothingIsLostWhereThreeShareAPlace(GameTestHelper helper) {
+		live(helper, Life.BUSY);
+	}
+
+	// The same life, but between any two things that happen there is a look, so that it is known whose each thing is, and
+	// nobody hands anybody anything beside the place. Everything of the two who stay that went with the place is theirs
+	// again, nothing is lost that anybody had, and of the wood there is as much as before and what the two have made.
+	@GameTest(template = "empty", timeoutTicks = 4 * WAIT_TICKS, batch = BATCH + "one_by_one")
+	public static void whoStaysHasTheirOwnAgainThatWentThroughThePlace(GameTestHelper helper) {
+		live(helper, Life.ONE_BY_ONE);
+	}
+
+	private static void live(GameTestHelper helper, Life life) {
 		WorldHistoryScene scene = AreaHistoryGameTests.scene(helper);
-		AreaHistoryGameTests.whenLoaded(scene, shapeOf(scene), () -> new SharedPlace(scene).begin());
+		AreaHistoryGameTests.whenLoaded(scene, shapeOf(scene), () -> new SharedPlace(scene, life).begin());
+	}
+
+	private enum Life {
+		BUSY, ONE_BY_ONE
 	}
 
 	private enum Holder {
@@ -126,12 +147,19 @@ public final class AreaBooksGameTests {
 
 	/** How many of each there are and with whom, by name; what has no name goes by its item. */
 	private record Count(Map<Holder, Map<String, Integer>> byHolder) {
+		private Count() {
+			this(new EnumMap<>(Holder.class));
+		}
+
 		private void add(Holder holder, ItemStack stack) {
 			if (!stack.isEmpty()) {
 				Component name = stack.get(DataComponents.CUSTOM_NAME);
-				byHolder.computeIfAbsent(holder, key -> new HashMap<>())
-						.merge(name != null ? name.getString() : nameOf(stack.getItem()), stack.getCount(), Integer::sum);
+				add(holder, name != null ? name.getString() : nameOf(stack.getItem()), stack.getCount());
 			}
+		}
+
+		private void add(Holder holder, String what, int count) {
+			byHolder.computeIfAbsent(holder, key -> new HashMap<>()).merge(what, count, Integer::sum);
 		}
 
 		private int of(Holder holder, String what) {
@@ -161,6 +189,8 @@ public final class AreaBooksGameTests {
 		private static final int ACTIONS_PER_TICK = 4;
 		private static final int LEAVES_AT_TICK = 15;
 		private static final int RETURNS_AT_TICK = 60;
+		/** With whoever goes back, so many times a second the trail looks at a place where one thing happens after the other. */
+		private static final int BYSTANDERS = 9;
 		private static final int POINTS_EARNED_ELSEWHERE = 7;
 		private static final int PLANKS_FROM_A_LOG = 4;
 		private static final String PLANKS = nameOf(Items.OAK_PLANKS);
@@ -171,6 +201,7 @@ public final class AreaBooksGameTests {
 		private final GameTestHelper helper;
 		private final ServerLevel level;
 		private final AreaShape shape;
+		private final Life life;
 		private final Random random = new Random(775L);
 		private final Map<Holder, BlockPos> boxes;
 		private final Map<Holder, UUID> players;
@@ -178,13 +209,18 @@ public final class AreaBooksGameTests {
 		private final List<BlockPos> building;
 		/** Where dropped items come to lie. */
 		private final List<Vec3> ground;
+		/** Whose contents wander about. */
+		private final List<Holder> inUse;
+		/** A light that is another with everything that happens: nothing else tells that the trail has looked. */
+		private final BlockPos clock;
 		/** Paper with a name on it: who or what had all of it at the moment. */
 		private final Map<String, Holder> pieces = new LinkedHashMap<>();
 		/** How many logs somebody has made into planks. */
 		private final Map<Holder, Integer> logsUsed = new EnumMap<>(Holder.class);
 
-		private SharedPlace(WorldHistoryScene scene) {
+		private SharedPlace(WorldHistoryScene scene, Life life) {
 			this.scene = scene;
+			this.life = life;
 			this.helper = scene.helper;
 			this.level = scene.level;
 			this.shape = shapeOf(scene);
@@ -197,7 +233,14 @@ public final class AreaBooksGameTests {
 					Holder.OTHER_STAYER, player(4.5, 0.5));
 			building = List.of(scene.at(1, 2, 3), scene.at(2, 2, 3), scene.at(3, 2, 3), scene.at(2, 2, 4), scene.at(4, 2, 2));
 			building.subList(0, 2).forEach(pos -> set(scene, pos, Blocks.OAK_PLANKS.defaultBlockState()));
-			ground = Stream.of(scene.at(1, 2, 2), scene.at(3, 2, 2), scene.at(0, 2, 3)).map(BlockPos::getBottomCenter).toList();
+			boolean isOnlyInside = life == Life.ONE_BY_ONE;
+			ground = Stream.of(scene.at(1, 2, 2), scene.at(3, 2, 2), scene.at(0, 2, 3)).limit(isOnlyInside ? 2 : 3)
+					.map(BlockPos::getBottomCenter).toList();
+			inUse = isOnlyInside ? List.of(Holder.CHEST, Holder.BARREL) : Holder.BOXES;
+			clock = scene.at(2, 4, 2);
+			if (life != Life.BUSY) {
+				set(scene, clock, Blocks.LIGHT.defaultBlockState());
+			}
 			for (Holder holder : Holder.values()) {
 				if (Holder.PLAYERS.contains(holder) || Holder.BOXES.contains(holder)) {
 					for (String piece : List.of(holder + " a", holder + " b")) {
@@ -245,7 +288,7 @@ public final class AreaBooksGameTests {
 		}
 
 		private Count count() {
-			Count count = new Count(new EnumMap<>(Holder.class));
+			Count count = new Count();
 			Stream.concat(boxes.keySet().stream(), players.keySet().stream()).forEach(holder -> {
 				Container contents = contentsOf(holder);
 				for (int slot = 0; slot < contents.getContainerSize(); slot++) {
@@ -259,13 +302,25 @@ public final class AreaBooksGameTests {
 		}
 
 		private void begin() {
-			whenRemembered(scene, online(Holder.GOER), () -> {
+			List<ServerPlayer> around = new ArrayList<>(List.of(online(Holder.GOER)));
+			for (int number = 0; life != Life.BUSY && number < BYSTANDERS; number++) {
+				around.add(scene.player(2.5, 2.0 + FAR_BLOCKS, 2.5));
+			}
+			whenRemembered(scene, around, AreaMemory.MAX_TICKS, () -> {
 				Count then = count();
+				long beganAt = level.getGameTime();
 				live(0, () -> {
+					helper.assertTrue(AreaHistory.rememberedTicks(level, shape) >= level.getGameTime() - beganAt,
+							"Fixture: it is still known how it began");
 					Count now = count();
 					requireThatMuchHappened(then, now);
 					goBack(scene, () -> {
-						check(then, now, count());
+						if (life == Life.BUSY) {
+							check(then, now, count());
+						}
+						else {
+							checkExactly(then, now, count());
+						}
 						helper.succeed();
 					});
 				});
@@ -286,10 +341,27 @@ public final class AreaBooksGameTests {
 			if (age == RETURNS_AT_TICK) {
 				goTo(2.5, 2.5);
 			}
+			if (life != Life.BUSY) {
+				actOneByOne(ACTIONS_PER_TICK, () -> live(age + 1, then));
+				return;
+			}
 			for (int action = 0; action < ACTIONS_PER_TICK; action++) {
 				act();
 			}
 			helper.runAfterDelay(1, () -> live(age + 1, then));
+		}
+
+		private void actOneByOne(int times, Runnable then) {
+			if (times == 0) {
+				then.run();
+				return;
+			}
+			act();
+			// how long it takes until the next look must make no difference to what happens
+			lying().forEach(ItemEntity::setNeverPickUp);
+			level.setBlockAndUpdate(clock, level.getBlockState(clock).cycle(LightBlock.LEVEL));
+			scene.when(() -> AreaHistory.planMoment(level, shape, 0, AreaRules.NONE).counts().blocksChanged() == 0, WAIT_TICKS,
+					"the trail looks at the place", () -> actOneByOne(times - 1, then));
 		}
 
 		private void goTo(double x, double z) {
@@ -300,7 +372,7 @@ public final class AreaBooksGameTests {
 		private void act() {
 			Holder player = anyOf(Holder.PLAYERS);
 			switch (random.nextInt(10)) {
-				case 0, 1, 2, 3 -> moveStack(player, anyOf(Holder.BOXES));
+				case 0, 1, 2, 3 -> moveStack(player, anyOf(inUse));
 				case 4 -> toss(online(player));
 				case 5, 6 -> pickUp(online(player));
 				case 7, 8 -> build(online(player), anyOf(building));
@@ -335,7 +407,13 @@ public final class AreaBooksGameTests {
 			int slot = anySlot(player.getInventory(), random);
 			if (slot >= 0) {
 				takeInHand(player, slot);
-				player.drop(random.nextBoolean());
+				boolean isAll = random.nextBoolean();
+				if (life == Life.ONE_BY_ONE) {
+					goInside(player, scene.at(2, 2, 2), () -> player.drop(isAll));
+				}
+				else {
+					player.drop(isAll);
+				}
 				comeToLie();
 			}
 		}
@@ -395,7 +473,8 @@ public final class AreaBooksGameTests {
 		private void requireThatMuchHappened(Count then, Count now) {
 			List<String> missing = new ArrayList<>();
 			for (Holder origin : List.of(Holder.CHEST, Holder.ONE_STAYER, Holder.OTHER_STAYER, Holder.CHEST_OUTSIDE)) {
-				if (pieces.entrySet().stream().noneMatch(piece -> piece.getValue() == origin
+				boolean isUsed = !Holder.BOXES.contains(origin) || inUse.contains(origin);
+				if (isUsed && pieces.entrySet().stream().noneMatch(piece -> piece.getValue() == origin
 						&& now.inThePlace(piece.getKey()) != then.inThePlace(piece.getKey()))) {
 					missing.add("nothing of " + origin + " has crossed the border");
 				}
@@ -408,6 +487,32 @@ public final class AreaBooksGameTests {
 		}
 
 		private void check(Count then, Count now, Count after) {
+			// the planks whoever goes back has made go with them, and the logs they made them of are theirs again
+			Count unmade = new Count();
+			now.byHolder().forEach((holder, counts) -> counts.forEach((what, count) -> unmade.add(holder, what, count)));
+			unmade.add(Holder.GOER, LOGS, logsUsedBy(Holder.GOER));
+			unmade.add(Holder.GOER, PLANKS, -PLANKS_FROM_A_LOG * logsUsedBy(Holder.GOER));
+
+			// planks with a name are there without it once they were placed
+			List<List<String>> sorts = new ArrayList<>(List.of(List.of(LOGS, PLANKS, BEAMS)));
+			pieces.keySet().forEach(piece -> sorts.add(List.of(piece)));
+			List<String> wrong = new ArrayList<>();
+			for (List<String> sort : sorts) {
+				int wereHere = sort.stream().mapToInt(what -> Math.max(now.inThePlace(what), unmade.inThePlace(what))).sum();
+				boolean isRight = worthOfAll(sort, after) >= worthOfAll(sort, now) && sort.stream().allMatch(what ->
+						Arrays.stream(Holder.values()).allMatch(holder -> isRight(holder, then.of(holder, what),
+								unmade.of(holder, what), after.of(holder, what), wereHere)));
+				if (!isRight) {
+					sort.forEach(what -> wrong.add(what + ": then " + then.told(what) + ", now " + now.told(what) + ", after "
+							+ after.told(what)));
+				}
+			}
+			helper.assertTrue(wrong.isEmpty(), "logs used " + logsUsed + "; " + String.join("; ", wrong));
+			helper.assertTrue(online(Holder.GOER).totalExperience == POINTS_EARNED_ELSEWHERE,
+					"what was earned elsewhere is kept: " + online(Holder.GOER).totalExperience);
+		}
+
+		private void checkExactly(Count then, Count now, Count after) {
 			List<String> wrong = new ArrayList<>();
 			pieces.forEach((piece, origin) -> {
 				int more = now.inThePlace(piece) - then.inThePlace(piece);
@@ -449,6 +554,18 @@ public final class AreaBooksGameTests {
 			if (!isRight) {
 				wrong.add(what + ": then " + then.told(what) + ", now " + now.told(what) + ", after " + after.told(what));
 			}
+		}
+
+		/** A log is as much as the planks that can be made of it. */
+		private static int worthOfAll(List<String> sort, Count count) {
+			return sort.stream().mapToInt(what -> count.all(what) * (what.equals(LOGS) ? PLANKS_FROM_A_LOG : 1)).sum();
+		}
+
+		/** @param wereHere how many the place had, and whoever goes back with it; nobody is handed more than that */
+		private static boolean isRight(Holder holder, int then, int now, int after, int wereHere) {
+			int atLeast = holder.goesBack() ? then : now;
+			int atMost = (holder.goesBack() ? Math.max(then, now) : now) + (Holder.PLAYERS.contains(holder) ? wereHere : 0);
+			return atLeast <= after && after <= atMost;
 		}
 	}
 
