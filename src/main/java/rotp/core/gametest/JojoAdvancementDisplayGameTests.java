@@ -5,9 +5,11 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import com.google.gson.JsonElement;
@@ -179,12 +181,17 @@ public final class JojoAdvancementDisplayGameTests {
 			helper.assertTrue(data == null || overrides.containsKey(data.value()), holder.id() + " icon has no model override");
 		}
 		String prefix = JojoMod.MOD_ID + ":";
+		Set<String> namedInAtlas = new HashSet<>();
+		for (JsonElement source : readJson(helper, openFile("assets/minecraft/atlases/blocks.json"), "the block atlas file").getAsJsonArray("sources")) {
+			JsonElement resource = source.getAsJsonObject().get("resource");
+			if (resource != null) namedInAtlas.add(resource.getAsString());
+		}
 		for (String modelId : overrides.values()) {
 			helper.assertTrue(modelId.startsWith(prefix), "Foreign icon model " + modelId);
 			JsonObject iconModel = readJson(helper, "models/" + modelId.substring(prefix.length()) + ".json");
 			for (Map.Entry<String, JsonElement> texture : iconModel.getAsJsonObject("textures").entrySet()) {
 				String tex = texture.getValue().getAsString();
-				helper.assertTrue(tex.startsWith(prefix + "item/") || tex.startsWith(prefix + "block/") || tex.startsWith(prefix + "entity/"),
+				helper.assertTrue(tex.startsWith(prefix + "item/") || tex.startsWith(prefix + "block/") || namedInAtlas.contains(tex),
 						modelId + " texture " + tex + " is outside the block atlas");
 				helper.assertTrue(exists("textures/" + tex.substring(prefix.length()) + ".png"), modelId + " texture " + tex + " is missing");
 			}
@@ -264,7 +271,10 @@ public final class JojoAdvancementDisplayGameTests {
 	}
 
 	private static InputStream open(String assetPath) {
-		String path = "assets/" + JojoMod.MOD_ID + "/" + assetPath;
+		return openFile("assets/" + JojoMod.MOD_ID + "/" + assetPath);
+	}
+
+	private static InputStream openFile(String path) {
 		InputStream in = JojoAdvancementDisplayGameTests.class.getResourceAsStream("/" + path);
 		return in != null ? in : JojoAdvancementDisplayGameTests.class.getClassLoader().getResourceAsStream(path);
 	}
@@ -278,11 +288,15 @@ public final class JojoAdvancementDisplayGameTests {
 	}
 
 	private static JsonObject readJson(GameTestHelper helper, String assetPath) {
-		try (InputStream in = open(assetPath)) {
-			helper.assertTrue(in != null, "Missing asset " + assetPath);
+		return readJson(helper, open(assetPath), assetPath);
+	}
+
+	private static JsonObject readJson(GameTestHelper helper, InputStream file, String name) {
+		try (InputStream in = file) {
+			helper.assertTrue(in != null, "Missing asset " + name);
 			return JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject();
 		} catch (IOException e) {
-			throw new IllegalStateException("Could not read " + assetPath, e);
+			throw new IllegalStateException("Could not read " + name, e);
 		}
 	}
 }

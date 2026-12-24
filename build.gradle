@@ -513,6 +513,17 @@ tasks.register('flatBoxSidesSmokeTest', JavaExec) {
     mainClass = 'rotp.core.client.entityrender.parsemodel.FlatBoxSidesSmokeTest'
 }
 
+tasks.register('blockAtlasSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that every texture a model of the core names is in the block atlas by the core\'s own atlas file and the game\'s.'
+    dependsOn tasks.named('testClasses')
+    // the game's own atlas file and pictures
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath + files(
+            layout.buildDirectory.file("moddev/artifacts/neoforge-${neo_version}-client-extra-aka-minecraft-resources.jar"))
+    mainClass = 'rotp.core.client.itemrender.BlockAtlasSmokeTest'
+    workingDir = projectDir
+}
+
 tasks.register('animPoseThreadIsolationSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Checks that reload-time pose calculation keeps off the render thread scratch.'
@@ -1823,6 +1834,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('jojoMenuEntryContractSmokeTest')
     dependsOn tasks.named('clothesModelLoaderSmokeTest')
     dependsOn tasks.named('flatBoxSidesSmokeTest')
+    dependsOn tasks.named('blockAtlasSmokeTest')
     dependsOn tasks.named('clothesRenderTypeSmokeTest')
     dependsOn tasks.named('skinOverlayRenderTypeSmokeTest')
     dependsOn tasks.named('clothesLookPoliciesSmokeTest')

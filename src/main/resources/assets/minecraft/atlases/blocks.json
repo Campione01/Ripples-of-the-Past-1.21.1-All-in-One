@@ -6,9 +6,8 @@
             "prefix": "block/"
         },
         {
-            "type": "directory",
-            "source": "entity",
-            "prefix": "entity/"
+            "type": "single",
+            "resource": "jojo_ripples:entity/projectiles/mr_fireball"
         },
         {
             "type": "directory",
