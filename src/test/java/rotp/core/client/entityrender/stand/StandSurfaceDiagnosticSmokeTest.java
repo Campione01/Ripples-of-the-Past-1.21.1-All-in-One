@@ -511,6 +511,9 @@ public final class StandSurfaceDiagnosticSmokeTest {
 		check(bindStart >= 0 && restoreStart > bindStart && drainStart >= 0 && resolveStart > drainStart
 				&& compositeStart >= 0 && depthAwareStart > compositeStart, "Stand queue scopes are missing");
 		String bind = framebuffer.substring(bindStart, restoreStart);
+		int levelGate = bind.indexOf("if (!acceptingSurfaceDraws || compositeShader == null) {");
+		check(levelGate >= 0 && levelGate < bind.indexOf("targetState.capture();"),
+				"a Stand layer outside the level's render would be drawn where nothing composites it");
 		String drain = framebuffer.substring(drainStart, resolveStart);
 		String composite = framebuffer.substring(compositeStart, depthAwareStart);
 		// The accumulation target, the drain's one world copy for the groups (StandDepthSeedSmokeTest), and the per-group copy
