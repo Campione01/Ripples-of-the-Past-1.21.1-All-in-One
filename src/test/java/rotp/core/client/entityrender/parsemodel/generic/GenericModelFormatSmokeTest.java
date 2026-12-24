@@ -85,6 +85,7 @@ public final class GenericModelFormatSmokeTest {
 		verifyRepeatedVertexIdPreservesOrder();
 		verifyDegenerateNormalFails();
 		verifyFlatBoxLeavesOutItsEmptySide();
+		verifyFlatBoxSetsItsTwoPicturesApart();
 		verifyOtherBoxesKeepEverySide();
 		verifyConcurrentMeshParsingIsIsolated();
 	}
@@ -643,12 +644,56 @@ public final class GenericModelFormatSmokeTest {
 				new BoxSide(Direction.UP, -1, -2, 3, 30, 46, -5, -2, 3, 34, 46, -5, -2, 9, 34, 40, -1, -2, 9, 30, 40));
 	}
 
+	private static void verifyFlatBoxSetsItsTwoPicturesApart() {
+		// Tusk's bone27 of ACT2 with all its faces, and the two sides of a finger, bone24 of ACT3, that show one picture twice.
+		verifyBox("Tusk ACT2's strip", "[-1.20345, 2.44078, 2.7073]", "[-1.20345, 3.94078, 3.7073]", 0, """
+				"north": {"uv": [78, 51, 78, 52], "texture": 0}, "east": {"uv": [79, 51, 78, 52], "texture": 0},
+				"south": {"uv": [79, 51, 79, 52], "texture": 0}, "west": {"uv": [78, 51, 77, 52], "texture": 0},
+				"up": {"uv": [78, 51, 78, 50], "texture": 0}, "down": {"uv": [78, 50, 78, 51], "texture": 0}""",
+				new float[] { 1.20345F, -3.94078F, 2.7073F, 1.20345F, -2.44078F, 3.7073F },
+				new BoxSide(Direction.DOWN, 1.20345F, -3.94078F, 3.7073F, 78, 50, 1.20345F, -3.94078F, 3.7073F, 78, 50,
+						1.20345F, -3.94078F, 2.7073F, 78, 51, 1.20345F, -3.94078F, 2.7073F, 78, 51),
+				new BoxSide(Direction.UP, 1.20345F, -2.44078F, 2.7073F, 78, 51, 1.20345F, -2.44078F, 2.7073F, 78, 51,
+						1.20345F, -2.44078F, 3.7073F, 78, 50, 1.20345F, -2.44078F, 3.7073F, 78, 50),
+				new BoxSide(Direction.NORTH, 1.20345F, -3.94078F, 2.7073F, 78, 51, 1.20345F, -3.94078F, 2.7073F, 78, 51,
+						1.20345F, -2.44078F, 2.7073F, 78, 52, 1.20345F, -2.44078F, 2.7073F, 78, 52),
+				new BoxSide(Direction.SOUTH, 1.20345F, -3.94078F, 3.7073F, 79, 51, 1.20345F, -3.94078F, 3.7073F, 79, 51,
+						1.20345F, -2.44078F, 3.7073F, 79, 52, 1.20345F, -2.44078F, 3.7073F, 79, 52),
+				new BoxSide(Direction.WEST, 1.19345F, -3.94078F, 2.7073F, 78, 51, 1.19345F, -3.94078F, 3.7073F, 79, 51,
+						1.19345F, -2.44078F, 3.7073F, 79, 52, 1.19345F, -2.44078F, 2.7073F, 78, 52),
+				new BoxSide(Direction.EAST, 1.21345F, -3.94078F, 3.7073F, 77, 51, 1.21345F, -3.94078F, 2.7073F, 78, 51,
+						1.21345F, -2.44078F, 2.7073F, 78, 52, 1.21345F, -2.44078F, 3.7073F, 77, 52));
+		verifyBox("Tusk ACT3's finger", "[-1.56779, 0.90248, 0.52012]", "[-1.56779, 3.40248, 1.12012]", 0, """
+				"east": {"uv": [102, 56.95, 102.5, 58.95], "texture": 0},
+				"west": {"uv": [102, 56.95, 102.5, 58.95], "texture": 0}""",
+				new float[] { 1.56779F, -3.40248F, 0.52012F, 1.56779F, -0.90248F, 1.12012F },
+				new BoxSide(Direction.WEST, 1.55779F, -3.40248F, 0.52012F, 102.5F, 56.95F,
+						1.55779F, -3.40248F, 1.12012F, 102, 56.95F, 1.55779F, -0.90248F, 1.12012F, 102, 58.95F,
+						1.55779F, -0.90248F, 0.52012F, 102.5F, 58.95F),
+				new BoxSide(Direction.EAST, 1.57779F, -3.40248F, 1.12012F, 102.5F, 56.95F,
+						1.57779F, -3.40248F, 0.52012F, 102, 56.95F, 1.57779F, -0.90248F, 0.52012F, 102, 58.95F,
+						1.57779F, -0.90248F, 1.12012F, 102.5F, 58.95F));
+		verifyBox("lying box with two pictures", "[1, 2, 3]", "[5, 2, 9]", 0, """
+				"up": {"uv": [10, 20, 14, 26]}, "down": {"uv": [30, 40, 34, 46]}""",
+				new float[] { -5, -2, 3, -1, -2, 9 },
+				new BoxSide(Direction.DOWN, -1, -2.01F, 9, 10, 26, -5, -2.01F, 9, 14, 26,
+						-5, -2.01F, 3, 14, 20, -1, -2.01F, 3, 10, 20),
+				new BoxSide(Direction.UP, -1, -1.99F, 3, 30, 46, -5, -1.99F, 3, 34, 46,
+						-5, -1.99F, 9, 34, 40, -1, -1.99F, 9, 30, 40));
+		verifyBox("upright box with two pictures", "[1, 2, 3]", "[5, 4, 3]", 0, """
+				"north": {"uv": [10, 20, 14, 22]}, "south": {"uv": [30, 20, 34, 22]}""",
+				new float[] { -5, -4, 3, -1, -2, 3 },
+				new BoxSide(Direction.NORTH, -1, -4, 2.99F, 14, 20, -5, -4, 2.99F, 10, 20,
+						-5, -2, 2.99F, 10, 22, -1, -2, 2.99F, 14, 22),
+				new BoxSide(Direction.SOUTH, -5, -4, 3.01F, 34, 20, -1, -4, 3.01F, 30, 20,
+						-1, -2, 3.01F, 30, 22, -5, -2, 3.01F, 34, 22));
+	}
+
 	private static void verifyOtherBoxesKeepEverySide() {
 		float[] lying = { -5, -2, 3, -1, -2, 9 };
-		verifyBox("flat box with two pictures", "[1, 2, 3]", "[5, 2, 9]", 0, """
-				"up": {"uv": [10, 20, 14, 26]}, "down": {"uv": [30, 40, 34, 46]}""", lying,
-				new BoxSide(Direction.DOWN, -1, -2, 9, 10, 26, -5, -2, 9, 14, 26, -5, -2, 3, 14, 20, -1, -2, 3, 10, 20),
-				new BoxSide(Direction.UP, -1, -2, 3, 30, 46, -5, -2, 3, 34, 46, -5, -2, 9, 34, 40, -1, -2, 9, 30, 40));
+		verifyBox("flat box with one side listed", "[1, 2, 3]", "[5, 2, 9]", 0, """
+				"up": {"uv": [10, 20, 14, 26]}""", lying,
+				new BoxSide(Direction.DOWN, -1, -2, 9, 10, 26, -5, -2, 9, 14, 26, -5, -2, 3, 14, 20, -1, -2, 3, 10, 20));
 		verifyBox("flat box with two empty sides", "[1, 2, 3]", "[5, 2, 9]", 0, """
 				"up": {"uv": [7, 7, 7, 7]}, "down": {"uv": [0, 0, 0, 6]}""", lying,
 				new BoxSide(Direction.DOWN, -1, -2, 9, 7, 7, -5, -2, 9, 7, 7, -5, -2, 3, 7, 7, -1, -2, 3, 7, 7),
