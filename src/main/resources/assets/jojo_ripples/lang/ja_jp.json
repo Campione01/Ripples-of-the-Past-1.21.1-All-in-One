@@ -892,7 +892,7 @@
   "jojo_ripples.config.client.soulAscensionStyle.tooltip": "昇天する魂の金色の雲と光の見た目。",
   "jojo_ripples.config.client.resolveShaders": "覚悟のシェーダー",
   "jojo_ripples.config.client.menacingParticles": "「ゴゴゴゴゴ」粒子",
-  "jojo_ripples.config.client.menacingParticles.tooltip": "放置中にゴゴゴゴゴのパーティクルを表示する。",
+  "jojo_ripples.config.client.menacingParticles.tooltip": "放置中に「ゴゴゴゴゴ」粒子を表示する。",
   "jojo_ripples.config.client.screenSplash": "画面の血と砂",
   "jojo_ripples.config.client.hitStop": "ヒットストップ",
   "jojo_ripples.config.client.hitStop.tooltip": "スタンドの攻撃でスタンドと相手が一瞬止まる。",
