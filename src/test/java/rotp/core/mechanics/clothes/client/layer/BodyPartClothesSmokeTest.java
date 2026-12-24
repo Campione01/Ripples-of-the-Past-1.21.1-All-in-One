@@ -16,6 +16,7 @@ import org.joml.Vector3f;
 import rotp.core.api.client.render.BodyPartLayers;
 import rotp.core.api.client.render.ClothesLook;
 import rotp.core.api.client.render.ClothesLookPolicies;
+import rotp.core.api.client.render.ScopedHumanoidArmorVisibility;
 import rotp.core.client.firstperson.FirstPersonRender;
 import rotp.core.client.rendertype.AlphaMultiBufferSource;
 import rotp.core.client.rendertype.CustomRenderType;
@@ -171,6 +172,24 @@ public final class BodyPartClothesSmokeTest {
 		leftSlim.visible = true;
 		BodyPartClothes.leaveOutPartsAway(wearer, clothes, rightSlim, leftSlim);
 		check(faults, !clothes.leftArm.visible && leftSlim.visible, "[body] a slim wearer's wide sleeve came back");
+
+		own.forEach(part -> part.visible = false);
+		worn.forEach(pieces -> pieces.forEach(part -> part.visible = true));
+		try {
+			ScopedHumanoidArmorVisibility.hidePartsForCurrentRender(allocate(ArmorStand.class),
+					ScopedHumanoidArmorVisibility.Part.RIGHT_ARM, ScopedHumanoidArmorVisibility.Part.LEFT_LEG);
+			BodyPartClothes.leaveOutPartsAway(wearer, clothes, rightSlim, leftSlim);
+		}
+		catch (ReflectiveOperationException error) {
+			faults.add("[body] cannot make a wearer: " + error);
+		}
+		finally {
+			ScopedHumanoidArmorVisibility.beforePlayerRender(null);
+		}
+		check(faults, !clothes.rightArm.visible && !rightSlim.visible && !clothes.leftLeg.visible,
+				"[body] a disguised body still wears the clothes of the parts that are away");
+		check(faults, clothes.head.visible && clothes.body.visible && clothes.leftArm.visible && leftSlim.visible && clothes.rightLeg.visible,
+				"[body] a disguised body lost the clothes of a part it has");
 	}
 
 	/** A disguised wearer's part away from the body shows what the disguise shows; his own first-person arm is asked as such. */

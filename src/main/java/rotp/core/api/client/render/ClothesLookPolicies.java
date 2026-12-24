@@ -13,7 +13,10 @@ import rotp.core.core.JojoMod;
 import rotp.core.mechanics.clothes.client.layer.HumanoidClothesLayer;
 import rotp.core.mechanics.clothes.client.layer.HumanoidClothesRSExtension;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.PlayerModel;
+import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.client.resources.PlayerSkin;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.LivingEntity;
 
@@ -44,10 +47,33 @@ public final class ClothesLookPolicies {
 
 	/**
 	 * Hides the outer skin layer of a disguise's own model where the clothes drawn now cover it, as the core does with the
-	 * wearer's model. Call it from a render layer, after making the model's parts visible.
+	 * wearer's model, and the parts that are away from the wearer's body. Call it from a render layer, after making the
+	 * model's parts visible.
 	 */
 	public static void hideCoveredOuterLayer(PlayerModel<?> disguise) {
 		HumanoidClothesLayer.disablePlayerOuterLayer(disguise, HumanoidClothesRSExtension.getCurRenderData());
+		for (ScopedHumanoidArmorVisibility.Part part : ScopedHumanoidArmorVisibility.Part.values()) {
+			if (ScopedHumanoidArmorVisibility.isPartAway(part)) {
+				part.setVisible(disguise, false);
+			}
+		}
+		disguise.jacket.visible &= disguise.body.visible;
+		disguise.leftSleeve.visible &= disguise.leftArm.visible;
+		disguise.rightSleeve.visible &= disguise.rightArm.visible;
+		disguise.leftPants.visible &= disguise.leftLeg.visible;
+		disguise.rightPants.visible &= disguise.rightLeg.visible;
+	}
+
+	/**
+	 * The skin others see on that player: of the player a disguise makes him look like, else his own. Also his own once
+	 * the other one has left the server, whose skin this client then no longer knows. For the render thread, for a part
+	 * drawn away from the body.
+	 */
+	public static PlayerSkin shownSkin(AbstractClientPlayer wearer) {
+		ClothesLook look = resolve(wearer, false);
+		var connection = Minecraft.getInstance().getConnection();
+		var shown = look != null && look.player() != null && connection != null ? connection.getPlayerInfo(look.player()) : null;
+		return shown != null ? shown.getSkin() : wearer.getSkin();
 	}
 
 	/** @return null if the wearer is drawn in his own clothes */

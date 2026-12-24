@@ -59,6 +59,13 @@ public final class ScopedHumanoidArmorVisibility {
 		}
 	}
 
+	/** Whether that part is hidden for the body drawn now, for a layer that draws another body in its place. */
+	@ApiStatus.Internal
+	public static boolean isPartAway(Part part) {
+		OwnerScope scope = activeOwner;
+		return scope != null && scope.parts.contains(part);
+	}
+
 	@ApiStatus.Internal
 	public static void applyForArmorPiece(
 			LivingEntity owner, HumanoidModel<?> model) {
