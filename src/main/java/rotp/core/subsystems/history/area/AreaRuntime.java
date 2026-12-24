@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
@@ -71,8 +72,12 @@ public final class AreaRuntime {
 	/** Whether a written chunk has not been saved since its write. Read by the save hook before anything else. */
 	private static volatile boolean anyUnsaved;
 
-	/** A write that can still be taken back. */
-	private record Open(AreaChange change, AreaWrite write, AreaRecords.Prepared prepared) {
+	/**
+	 * A write that can still be taken back.
+	 *
+	 * @param point the game time of the moment its containers were filled from; empty for an undo, which fills none
+	 */
+	private record Open(AreaChange change, AreaWrite write, AreaRecords.Prepared prepared, OptionalLong point) {
 		AreaHeader header() {
 			return prepared.stored().header;
 		}
@@ -197,6 +202,11 @@ public final class AreaRuntime {
 		open = null;
 		stand(done.change(), done.write(), done.prepared());
 		again.remember(done.prepared().stored(), done.change());
+		done.point().ifPresent(point -> {
+			LongSet places = new LongOpenHashSet(done.change().delta().dataBefore().keySet());
+			places.addAll(done.change().delta().dataAfter().keySet());
+			runtime.items.written(done.change().chunks().level, places, point);
+		});
 	}
 
 	/** A write that was applied stands from here on: it is listed, and everybody hears of it. */
@@ -391,7 +401,7 @@ public final class AreaRuntime {
 			return refused(trail.isTooMuch(level, shape) ? AreaRefusal.TOO_MUCH_THERE : AreaRefusal.NOT_REMEMBERED);
 		}
 		ResourceKey<Level> dimension = level.dimension();
-		return new PlannedWrite(this, dimension, shape, null, (without, forWrite) ->
+		return new PlannedWrite(this, dimension, shape, null, OptionalLong.empty(), (without, forWrite) ->
 				plan(dimension, shape, shape.chunksWithEdge(), chunks -> {
 					List<Trail.Past> past = trail.at(chunks.level, shape, tick);
 					return past == null ? Planned.refused(AreaRefusal.NOT_REMEMBERED)
@@ -548,7 +558,8 @@ public final class AreaRuntime {
 			return refused(AreaRefusal.UNKNOWN_ID);
 		}
 		AreaEntry place = header.entry();
-		return new PlannedWrite(this, place.dimension(), place.shape(), undoes, (without, forWrite) -> {
+		OptionalLong notedAt = undoes == null ? OptionalLong.of(place.gameTime()) : OptionalLong.empty();
+		return new PlannedWrite(this, place.dimension(), place.shape(), undoes, notedAt, (without, forWrite) -> {
 			// it may have been forgotten or undone since the first look
 			if (find.apply(id) == null) {
 				return Planned.refused(AreaRefusal.UNKNOWN_ID);
@@ -650,7 +661,8 @@ public final class AreaRuntime {
 			}
 			AreaRefusal result = write.apply();
 			if (result == AreaRefusal.NONE) {
-				open = new Open(change, write, prepared);
+				open = new Open(change, write, prepared,
+						change.rewind() != null ? OptionalLong.of(change.rewind().gameTime()) : plan.notedAt);
 				return new AreaWritten(AreaRefusal.NONE, change.counts());
 			}
 			if (result != AreaRefusal.FAILED || !without.add(write)) {

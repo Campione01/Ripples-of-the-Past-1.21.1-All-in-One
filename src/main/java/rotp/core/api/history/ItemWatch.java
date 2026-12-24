@@ -76,6 +76,16 @@ public interface ItemWatch {
 		 */
 		default void unmade(UUID being, Map<ItemForm, Long> gone, Map<ItemForm, Long> back) {}
 
+		/**
+		 * An area write ({@link AreaHistory}) has changed what a place holds, and stands: the place holds what it held
+		 * at an earlier moment. What went into bags or came out of them with it was told before. Not told of an undo,
+		 * which fills nothing, nor of a write that is only made once more after a rewind of the whole world.
+		 *
+		 * @param place each half of a double chest by itself
+		 * @param point the game time of that moment
+		 */
+		default void written(Holder place, long point) {}
+
 		/** It is gone for good, with all that it still held. */
 		void ended(UUID being);
 	}

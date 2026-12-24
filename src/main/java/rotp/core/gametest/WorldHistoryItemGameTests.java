@@ -289,13 +289,19 @@ public final class WorldHistoryItemGameTests {
 			AreaMomentGameTests.whenRemembered(scene, player, () -> {
 				WholeWorldSession session = scene.open("items_handed_back");
 				helper.runAfterDelay(1, () -> carry(scene, player, chest, ModItems.STAND_DISC.get(), Items.GOLD_INGOT));
+				List<String> heard = new ArrayList<>();
+				List<String> right = new ArrayList<>();
 				helper.runAfterDelay(2, () -> AreaHistoryGameTests.atSafePoint(scene, () -> {
+					scene.afterTest(WorldHistory.watchItems(scene.server, writingTo(heard))::close);
 					int ago = AreaHistory.rememberedTicks(scene.level, shape);
 					AreaWritten written = AreaHistory.planMoment(scene.level, shape, ago, AreaRules.NONE)
 							.write(AreaHistoryGameTests.label());
 					helper.assertTrue(written.written(), "Fixture: the place goes back: " + written);
+					right.add("written at " + chest + " as " + (scene.level.getGameTime() - ago));
 				}, () -> {
 					assertHolds(helper, "Fixture: who has them back", player.getInventory(), theirs);
+					helper.assertTrue(heard.size() == theirs.size() + 1 && heard.getLast().equals(right.getLast()),
+							"an account hears " + heard + " and not at its end " + right);
 					scene.rewind(session, RewindRequest.EVERYTHING.leaving(player.getUUID()));
 					helper.runAfterDelay(1, () -> {
 						scene.rewound();
@@ -463,6 +469,11 @@ public final class WorldHistoryItemGameTests {
 			@Override
 			public void unmade(UUID being, Map<ItemForm, Long> gone, Map<ItemForm, Long> back) {
 				heard.add(being + " has " + back + " again and no " + gone);
+			}
+
+			@Override
+			public void written(ItemWatch.Holder place, long point) {
+				heard.add("written at " + place.pos() + " as " + point);
 			}
 
 			@Override

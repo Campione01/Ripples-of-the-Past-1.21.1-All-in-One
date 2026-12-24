@@ -23,6 +23,8 @@ import org.slf4j.Logger;
 
 import com.mojang.logging.LogUtils;
 
+import it.unimi.dsi.fastutil.longs.LongSet;
+
 import rotp.core.api.history.ItemForm;
 import rotp.core.api.history.ItemWatch;
 import rotp.core.api.history.ItemWatch.Holder;
@@ -481,6 +483,21 @@ public final class ItemWatcher {
 	/** All that has changed since the last look somebody undid out of a record of their own. */
 	void undone() {
 		look(this::bookUndone);
+	}
+
+	/** An area write has changed what these places hold, by packed position, see {@link ItemWatch.Account#written}. */
+	public void written(ServerLevel level, LongSet places, long point) {
+		if (watches.isEmpty()) {
+			return;
+		}
+		look();
+		ForeignCode.run(() -> {
+			for (long pos : places) {
+				Holder place = place(level, BlockPos.of(pos));
+				tell(account -> account.written(place, point));
+			}
+		}, failure -> LogOnce.error(LOGGER, failure.getClass(), "World history: an account of items could not be told "
+				+ "what an area write has changed", failure));
 	}
 
 	private void look(Consumer<List<Party>> booking) {
