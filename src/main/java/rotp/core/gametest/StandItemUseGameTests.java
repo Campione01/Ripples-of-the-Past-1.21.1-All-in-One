@@ -121,6 +121,7 @@ import net.minecraft.world.entity.decoration.LeashFenceKnotEntity;
 import net.minecraft.world.entity.projectile.Arrow;
 import net.minecraft.world.entity.projectile.Snowball;
 import net.minecraft.world.entity.projectile.ThrownTrident;
+import net.minecraft.world.entity.vehicle.Boat;
 import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
@@ -259,6 +260,23 @@ public final class StandItemUseGameTests {
 				helper.assertTrue(scene.entities.made(Snowball.class).size() == 1 && scene.stand.getMainHandItem().getCount() == 2
 						&& scene.user.containerMenu == scene.user.inventoryMenu, "The Stand must throw one snowball and leave the chest shut; it threw "
 								+ scene.entities.made(Snowball.class) + ", its user has " + scene.user.containerMenu + " open");
+			});
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = "stand_use_aim")
+	public static void aStandPutsABoatDownWhereItsUserLooks(GameTestHelper helper) {
+		try (Scene scene = new Scene(helper, "StandBoat")) {
+			onOpenGround(scene, at -> {
+				scene.user.setXRot(45);
+				BlockHitResult aimed = scene.aimed();
+				scene.stand.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.OAK_BOAT));
+				scene.click(1, aimed);
+				List<Boat> boats = scene.entities.made(Boat.class);
+				helper.assertTrue(boats.size() == 1 && boats.get(0).position().distanceTo(aimed.getLocation()) < 0.01D
+						&& scene.stand.getMainHandItem().isEmpty(), "The boat must lie at " + aimed.getLocation() + "; there are " + boats
+								+ ", in the Stand's hand " + scene.stand.getMainHandItem());
 			});
 		}
 		helper.succeed();
