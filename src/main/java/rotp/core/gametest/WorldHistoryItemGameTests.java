@@ -15,6 +15,7 @@ import rotp.core.api.history.AreaWritten;
 import rotp.core.api.history.ItemForm;
 import rotp.core.api.history.ItemWatch;
 import rotp.core.api.history.RewindRequest;
+import rotp.core.api.history.SilentBlocks;
 import rotp.core.api.history.WholeWorldSession;
 import rotp.core.api.history.WorldHistory;
 import rotp.core.api.stand.StandPowerTransitions;
@@ -35,6 +36,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
@@ -523,6 +525,41 @@ public final class WorldHistoryItemGameTests {
 		});
 	}
 
+	// An add-on fills two barrels again by silent writes of its own, right after a hand has emptied one of them: an
+	// account hears of the hand first, then of each place once.
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "own_write")
+	public static void whatAnAddOnHasFilledItselfIsToldOnce(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.floor(2);
+		List<BlockPos> barrels = List.of(barrel(scene, 0, 0), barrel(scene, 4, 0));
+		barrels.forEach(pos -> stored(scene, pos).setItem(0, new ItemStack(Items.GOLD_INGOT, 5)));
+		ServerPlayer player = survivor(scene, 1.5, 2.5);
+		List<String> heard = new ArrayList<>();
+		scene.afterTest(WorldHistory.watchItems(scene.server, writingTo(heard))::close);
+
+		helper.runAfterDelay(1, () -> {
+			long point = scene.level.getGameTime() - 1L;
+			List<CompoundTag> then = barrels.stream().map(pos -> scene.level.getBlockEntity(pos)
+					.saveWithFullMetadata(scene.level.registryAccess())).toList();
+			SilentBlocks.set(scene.level, barrels.getLast(), Blocks.AIR.defaultBlockState());
+			carry(scene, player, barrels.getFirst(), Items.GOLD_INGOT);
+			for (int barrel = 0; barrel < barrels.size(); barrel++) {
+				SilentBlocks.set(scene.level, barrels.get(barrel), Blocks.BARREL.defaultBlockState());
+				helper.assertTrue(SilentBlocks.loadBlockEntity(scene.level, barrels.get(barrel), then.get(barrel)),
+						"Fixture: a barrel is filled again");
+			}
+			WorldHistory.tellWritten(scene.level, barrels, point);
+
+			String byHand = "moved 5 " + Items.GOLD_INGOT + " from " + barrels.getFirst() + " to " + player.getUUID();
+			Set<String> places = Set.of("written at " + barrels.getFirst() + " as " + point,
+					"written at " + barrels.getLast() + " as " + point);
+			helper.assertTrue(heard.size() == 3 && heard.getFirst().equals(byHand)
+							&& Set.copyOf(heard.subList(1, heard.size())).equals(places),
+					"an account hears " + heard + ", not " + byHand + " and after it " + places);
+			helper.succeed();
+		});
+	}
+
 	private static Map<ItemForm, Long> counts(ItemStack stack) {
 		return Map.of(new ItemForm(stack.getItem(), stack.getComponentsPatch()), (long) stack.getCount());
 	}
@@ -531,7 +568,11 @@ public final class WorldHistoryItemGameTests {
 		return new ItemWatch.Account() {
 			@Override
 			public void moved(ItemWatch.Holder from, ItemWatch.Holder to, ItemForm form, long count) {
-				heard.add("moved " + count + " " + form.item() + " from " + from.being() + " to " + to.being());
+				heard.add("moved " + count + " " + form.item() + " from " + who(from) + " to " + who(to));
+			}
+
+			private static Object who(ItemWatch.Holder holder) {
+				return holder.being() != null ? holder.being() : holder.pos();
 			}
 
 			@Override

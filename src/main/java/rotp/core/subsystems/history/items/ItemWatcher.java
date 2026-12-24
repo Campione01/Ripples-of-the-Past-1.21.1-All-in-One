@@ -496,7 +496,7 @@ public final class ItemWatcher {
 		look(this::bookUndone);
 	}
 
-	/** An area write has changed what these places hold, by packed position, see {@link ItemWatch.Account#written}. */
+	/** A write has changed what these places hold, by packed position, see {@link ItemWatch.Account#written}. */
 	public void written(ServerLevel level, LongSet places, long point) {
 		if (watches.isEmpty()) {
 			return;
@@ -508,7 +508,7 @@ public final class ItemWatcher {
 				tell(account -> account.written(place, point));
 			}
 		}, failure -> LogOnce.error(LOGGER, failure.getClass(), "World history: an account of items could not be told "
-				+ "what an area write has changed", failure));
+				+ "what a write has changed", failure));
 	}
 
 	private void look(Consumer<List<Party>> booking) {

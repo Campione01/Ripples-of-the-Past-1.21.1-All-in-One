@@ -475,7 +475,8 @@ public final class RotpAddonApi {
 	 * (CopyWay); blocks go back in one step with its inverse (WorldCopies#prepareBlocks, BlockRestore).
 	 * RangedMarkSession#changedCopies gives a mark's changed blocks as such records. WorldCopies#nameShownItems names saved
 	 * data that only shows items, so that nobody is given one. WorldHistory#watchItems tells an account which items go
-	 * from whom to whom, for whoever puts only some of them back (ItemWatch, ItemForm).
+	 * from whom to whom, for whoever puts only some of them back (ItemWatch, ItemForm), and #tellWritten which places
+	 * an add-on has filled again by a write of its own.
 	 */
 	public static final String FEATURE_WORLD_COPIES_V1 =
 			"world_copies_v1";

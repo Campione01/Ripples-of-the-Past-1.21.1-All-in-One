@@ -1,12 +1,17 @@
 package rotp.core.api.history;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
+
 import rotp.core.subsystems.history.HistoryRuntime;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -95,6 +100,23 @@ public final class WorldHistory {
 			throw new IllegalStateException("No watch of items: " + refusalWithoutRuntime(server));
 		}
 		return runtime.items.watch(account);
+	}
+
+	/**
+	 * For an add-on that gives places back what they held at an earlier moment by a write of its own, not by
+	 * {@link AreaHistory}: every account hears of it, see {@link ItemWatch.Account#written}. Called right after, when
+	 * all they hold is there, and once for all of a tick together, for each call looks at everybody's bag.
+	 *
+	 * @param places each half of a double chest by itself; one that holds nothing may be among them
+	 * @param point  the game time of that moment; for the undo of a write, when that was made
+	 */
+	public static void tellWritten(ServerLevel level, Collection<BlockPos> places, long point) {
+		HistoryRuntime runtime = runtime(level.getServer());
+		if (runtime != null) {
+			LongSet packed = new LongOpenHashSet(places.size());
+			places.forEach(pos -> packed.add(pos.asLong()));
+			runtime.items.written(level, packed, point);
+		}
 	}
 
 	/**

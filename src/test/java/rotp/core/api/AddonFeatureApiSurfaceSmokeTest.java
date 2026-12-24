@@ -326,6 +326,8 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 		String itemWatch = "rotp.core.api.history.ItemWatch";
 		String itemHolder = itemWatch + "$Holder";
 		requirePublicStatic("rotp.core.api.history.WorldHistory", "watchItems", server, itemWatch + "$Account");
+		requirePublicStatic("rotp.core.api.history.WorldHistory", "tellWritten", level, java.util.Collection.class,
+				long.class);
 		requirePublic(itemWatch, "follow", being);
 		requirePublic(itemWatch, "look");
 		requirePublic(itemWatch, "close");
