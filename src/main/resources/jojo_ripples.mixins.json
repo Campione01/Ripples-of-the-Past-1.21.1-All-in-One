@@ -190,6 +190,8 @@
 	"hamon.ServerPlayerGameModeAccessor",
 	"hamon.EntityLiquidWalkingMixin",
 	"hamon.LivingEntityLiquidWalkingMixin",
+	"item_use.BoatItemBorrowedHandsMixin",
+	"item_use.ItemAimedByStandUserMixin",
 	"item_use.LivingEntityItemUseParticlesMixin",
 	"timestop.EntityFluidPushMixin",
 	"timestop.TimeStopFloatTravelMixin",

@@ -69,8 +69,8 @@ public class ServerSideLivingClick {
 				continue;
 			}
 
-			// A main hand that cannot reach this block must not veto placement by the off hand.
-			if (hand == InteractionHand.MAIN_HAND && entity instanceof StandEntity && actualPlayer != null
+			// A main hand that cannot reach this block must not veto placement by the off hand; at the user's side it never does (outOfReach).
+			if (hand == InteractionHand.MAIN_HAND && entity instanceof StandEntity && actualPlayer != null && entityWrapper.whoAims() == entityWrapper
 					&& !(item.getItem() instanceof BlockItem) && entityWrapper.getOffhandItem().getItem() instanceof BlockItem
 					&& hitResult instanceof BlockHitResult block && block.getType() == HitResult.Type.BLOCK
 					&& !canInteractWithBlock(entity, block.getBlockPos(), 1.0)) {
@@ -90,7 +90,7 @@ public class ServerSideLivingClick {
 				result = _useItemNoTarget(entity, entityWrapper, item, hand);
 			}
 
-			if (result != null && result.shouldSwing()) {
+			if (result != null && (result.shouldSwing() || isStandUseAtOnce(entity, result))) {
 //			if (success.swingSource() == InteractionResult.SwingSource.SERVER) {
 				entity.swing(hand, true);
 			}
@@ -101,6 +101,28 @@ public class ServerSideLivingClick {
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * What vanilla does at once (a placed block, a poured bucket) answers CONSUME on the server and leaves the swing to the player's
+	 * client, which a Stand has not; so does the beginning of a use over time, which shows a clip of its own.
+	 */
+	private static boolean isStandUseAtOnce(LivingEntity entity, InteractionResult result) {
+		return result == InteractionResult.CONSUME && entity instanceof StandEntity && !entity.isUsingItem();
+	}
+
+	/**
+	 * For a target farther than the body reaches. A Stand at its user's side, whose own hand would reach it, leaves the target alone
+	 * and uses what it holds by itself, as a player who points at nothing; otherwise the click ends.
+	 */
+	private static InteractionResult outOfReach(ServerPlayerLivingWrapper hands, HitResult target) {
+		ServerPlayer aiming = hands.whoAims();
+		double userReachBlocks = target instanceof EntityHitResult ? aiming.entityInteractionRange() : aiming.blockInteractionRange();
+		return aiming != hands && isWithinReach(aiming, target, userReachBlocks) ? InteractionResult.PASS : InteractionResult.FAIL;
+	}
+
+	private static boolean isWithinReach(ServerPlayer user, HitResult target, double reachBlocks) {
+		return target.getLocation().closerThan(user.getEyePosition(), reachBlocks);
 	}
 
 	@ApiStatus.Internal
@@ -150,7 +172,7 @@ public class ServerSideLivingClick {
 				}
 	
 				if (!canInteractWithEntity(entity, targetEntity, 3.0)) {
-					yield InteractionResult.FAIL;
+					yield outOfReach(entityWrapper, entityHitResult);
 				}
 
 				// with no player behind the hands it would be tamed for nobody, and its food would be gone
@@ -221,12 +243,12 @@ public class ServerSideLivingClick {
 	
 				if (entity instanceof StandEntity && actualPlayer != null && item.getItem() instanceof BlockItem) {
 					// Match the player's crosshair pick, including reach modifiers, at the clicked face.
-					if (!blockHitResult.getLocation().closerThan(actualPlayer.getEyePosition(), actualPlayer.blockInteractionRange())) {
+					if (!isWithinReach(actualPlayer, blockHitResult, actualPlayer.blockInteractionRange())) {
 						yield InteractionResult.FAIL;
 					}
 				}
 				else if (!canInteractWithBlock(entity, blockPos, 1.0)) {
-					yield InteractionResult.FAIL;
+					yield outOfReach(entityWrapper, blockHitResult);
 				}
 	
 				Vec3 localHitPos = blockHitResult.getLocation().subtract(Vec3.atCenterOf(blockPos));
