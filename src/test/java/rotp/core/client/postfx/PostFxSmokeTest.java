@@ -121,12 +121,14 @@ public final class PostFxSmokeTest {
 	private static void glState() {
 		String gl = read("src/main/java/rotp/core/client/postfx/PostFxGl.java");
 		String saved = between(gl, "public static final class Saved", "/** Runs a step");
+		int plainMask = saved.indexOf("glColorMask(");
+		check(plainMask >= 0 && plainMask == saved.lastIndexOf("glColorMask(") && plainMask < saved.indexOf("glColorMaski("),
+				"the one plain colour mask must come before the masks of the single draw buffers, or it covers them all");
 		check(saved.contains("blends[b] = glIsEnabledi(GL_BLEND, b);")
 				&& saved.contains("glGetBooleani_v(GL_COLOR_WRITEMASK, b, m);") && saved.contains("glEnablei(GL_BLEND, b);")
 				&& saved.contains("glColorMaski(b, colorMasks[b][0], colorMasks[b][1], colorMasks[b][2], colorMasks[b][3]);")
 				&& saved.contains("bufferBlends[b][0] = glGetIntegeri(GL_BLEND_SRC_RGB, b);")
-				&& saved.contains("blendBuffer(b, bufferBlends[b]);") && !saved.contains("glColorMask(")
-				&& !saved.contains("toggle(GL_BLEND"),
+				&& saved.contains("blendBuffer(b, bufferBlends[b]);") && !saved.contains("toggle(GL_BLEND"),
 				"a saved step must put back each draw buffer's blend switch and colour mask, and its blend function where"
 						+ " the GL keeps one a buffer, not draw buffer 0's over all of them");
 		String depth = read("src/main/java/rotp/core/client/postfx/SceneDepth.java");

@@ -118,6 +118,8 @@ public final class PostFxGl {
 			toggle(GL_SCISSOR_TEST, scissor);
 			glBlendFuncSeparate(blendFunc[0], blendFunc[1], blendFunc[2], blendFunc[3]);
 			glBlendEquationSeparate(blendEquation[0], blendEquation[1]);
+			// NVIDIA answers a plain read of GL_COLOR_WRITEMASK with the last glColorMask, whatever glColorMaski sets after it
+			glColorMask(colorMasks[0][0], colorMasks[0][1], colorMasks[0][2], colorMasks[0][3]);
 			for (int b = 0; b < buffers; b++) {
 				if (blends[b]) {
 					glEnablei(GL_BLEND, b);
