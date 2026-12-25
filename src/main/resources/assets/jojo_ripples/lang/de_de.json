@@ -2429,7 +2429,7 @@
   "jojo.config.offlinePlayersHold": "Offline-Spieler behalten Stands",
   "jojo.config.offlineHoldExpiryDays": "Offline-Halt-Ablauf (Tage)",
   "jojo.config.reservationsCountAsHeld": "Zeitweise Verluste halten Platz",
-  "jojo.config.reservationsCountAsHeld.tooltip": "Verliehene, Disc-gebundene oder gestohlene Stands bleiben reserviert.",
+  "jojo.config.reservationsCountAsHeld.tooltip": "Verliehene oder gestohlene Stands bleiben reserviert.",
   "jojo.config.mobRuleScope": "Wo Mobs Spieler-Stands meiden",
   "jojo.config.mobRuleScope.tooltip": "Vergabearten für Mob-Stands unter dieser Regel.",
   "jojo.config.fixedStandMobsWhenBlocked": "Feste Stand-Mobs bei Belegung",

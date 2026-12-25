@@ -31,8 +31,8 @@ import net.minecraft.world.level.storage.LevelResource;
 
 /**
  * The Stands each player holds, kept for offline players too: the one equipped, the one a temporary loan reserves, and
- * the reservations add-ons and the core make for a Stand a player was made to give up for a time (a Whitesnake disc
- * bound to him, Boy II Man's custody). Changed on the server thread only; checks read an immutable snapshot.
+ * the reservations add-ons and the core make for a Stand a player was made to give up for a time (Boy II Man's
+ * custody, an erasure that can be undone). Changed on the server thread only; checks read an immutable snapshot.
  */
 public final class PlayerStandRegistry extends SavedData {
 	public static final String FILE_NAME = JojoMod.MOD_ID + "-stand_registry";

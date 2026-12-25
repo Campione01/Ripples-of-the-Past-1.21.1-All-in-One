@@ -2429,7 +2429,7 @@
   "jojo.config.offlinePlayersHold": "Les joueurs hors ligne gardent leur Stand",
   "jojo.config.offlineHoldExpiryDays": "Expiration hors ligne (jours)",
   "jojo.config.reservationsCountAsHeld": "Les pertes temporaires gardent la place",
-  "jojo.config.reservationsCountAsHeld.tooltip": "Les Stands prêtés, liés à un Disque ou volés restent réservés.",
+  "jojo.config.reservationsCountAsHeld.tooltip": "Les Stands prêtés ou volés restent réservés.",
   "jojo.config.mobRuleScope": "Portée d'évitement des créatures",
   "jojo.config.mobRuleScope.tooltip": "Dons de Stand aux créatures couverts par la règle.",
   "jojo.config.fixedStandMobsWhenBlocked": "Créatures à Stand fixe si déjà détenu",

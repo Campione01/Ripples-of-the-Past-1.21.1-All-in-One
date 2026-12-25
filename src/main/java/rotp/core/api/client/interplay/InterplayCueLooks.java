@@ -16,8 +16,7 @@ import net.neoforged.api.distmarker.OnlyIn;
 /**
  * Which element's particles and sound a cue plays on the client when it arrives. A cue whose id is a registered rule
  * plays the rule's element; an add-on names the element of its own cue ids here, at client setup. A cue with no element
- * plays the plain contact look. The first-time notice reads {@code interplay.<namespace>.<path>.notice} from the
- * cue id's own language file.
+ * plays the plain contact look.
  */
 @OnlyIn(Dist.CLIENT)
 public final class InterplayCueLooks {

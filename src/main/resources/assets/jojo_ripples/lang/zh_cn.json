@@ -2437,7 +2437,7 @@
   "jojo.config.offlinePlayersHold": "离线玩家仍持有替身",
   "jojo.config.offlineHoldExpiryDays": "离线持有期限（天）",
   "jojo.config.reservationsCountAsHeld": "暂离替身保留名额",
-  "jojo.config.reservationsCountAsHeld.tooltip": "借出、绑定光碟或被夺走的替身保留原主名额。",
+  "jojo.config.reservationsCountAsHeld.tooltip": "借出或被夺走的替身保留原主名额。",
   "jojo.config.mobRuleScope": "生物避开替身的范围",
   "jojo.config.mobRuleScope.tooltip": "规则涵盖哪些给生物替身的方式。",
   "jojo.config.fixedStandMobsWhenBlocked": "固定替身的生物遇替身被持有",

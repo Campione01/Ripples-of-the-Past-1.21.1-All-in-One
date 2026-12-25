@@ -641,7 +641,7 @@
   "jojo.config.offlinePlayersHold": "Станди гравців не в мережі зайняті",
   "jojo.config.offlineHoldExpiryDays": "Строк для гравців не в мережі (дні)",
   "jojo.config.reservationsCountAsHeld": "Відкладені Станди зайняті",
-  "jojo.config.reservationsCountAsHeld.tooltip": "Позичені, прив'язані до диска або вкрадені Станди лишаються зайнятими.",
+  "jojo.config.reservationsCountAsHeld.tooltip": "Позичені або вкрадені Станди лишаються зайнятими.",
   "jojo.config.mobRuleScope": "Де моби оминають Станди",
   "jojo.config.mobRuleScope.tooltip": "Які способи надання Станду мобам охоплює це правило.",
   "jojo.config.fixedStandMobsWhenBlocked": "Моби з постійним Стандом",
