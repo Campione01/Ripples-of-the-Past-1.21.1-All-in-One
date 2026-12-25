@@ -240,6 +240,9 @@ public class EventHandler {
 			JojoModUtil.onLivingResurrect(dead);
 			return;
 		}
+		if (SaintCorpseRescue.keepsAlive(event)) {
+			return;
+		}
 		StandPower standPower = StandPower.get(dead);
 		if (standPower != null) {
 			standPower.userStandEffects.onStandUserDeath(dead);

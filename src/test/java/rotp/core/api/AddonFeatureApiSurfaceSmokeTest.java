@@ -249,6 +249,16 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 			requirePublic(zeroingStart, getter);
 		}
 
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_SAINT_CORPSE_HOLDERS_V1),
+				"the holders of the Saint's Corpse are not advertised");
+		String corpseHolders = "rotp.core.api.stand.SaintCorpseHolders";
+		requirePublicStatic(corpseHolders, "register", resourceLocation, corpseHolders + "$Corpse");
+		requirePublicStatic(corpseHolders, "isStandUserWithAll", anyEntity);
+		requirePublicStatic(corpseHolders, "isStandUserWithAll", "net.minecraft.server.MinecraftServer",
+				java.util.UUID.class);
+		requirePublic(corpseHolders + "$Corpse", "isWholeWith", living);
+		requirePublic(corpseHolders + "$Corpse", "dropOnePart", living);
+
 		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_PHANTOM_MOMENTS_V1),
 				"the phantom moments are not advertised");
 		String moments = "rotp.core.api.phantom.PhantomMoments";

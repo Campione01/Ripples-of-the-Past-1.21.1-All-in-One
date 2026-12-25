@@ -78,7 +78,8 @@ public final class StandNullificationAnswers {
 		}
 		int casterId = event.getCaster().getId();
 		return level.getData(type).interruptWithoutRefund(event.getRegion(),
-				instance -> instance.userId() == casterId || resistsStandNullification(instance));
+				instance -> instance.userId() == casterId || event.isCaster(level.getEntity(instance.userId()))
+						|| resistsStandNullification(instance));
 	}
 
 	private static boolean resistsStandNullification(TimeStopState.Instance instance) {

@@ -1,0 +1,123 @@
+package rotp.core.api.stand;
+
+import java.util.Objects;
+import java.util.UUID;
+
+import javax.annotation.Nullable;
+
+import org.jetbrains.annotations.ApiStatus;
+
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import rotp.core.core.JojoMod;
+import rotp.core.powersystem.standpower.StandUtil;
+
+/**
+ * Stand users who have every part of the Saint's Corpse. While they have, their Stand cannot be nullified, nor can they be
+ * overwritten or returned to zero, and a death takes one part from them instead. Every rule of that kind asks here, so that
+ * it begins and ends for all of them at once. The add-on the corpse belongs to answers; without one nobody has it.
+ *
+ * <p>Asked on the server thread; on a client the answer is always no.</p>
+ */
+public final class SaintCorpseHolders {
+	/** The side of the add-on the corpse belongs to. Called on the server thread. */
+	public interface Corpse {
+		/** Whether this body has every part at this moment, carried or taken in. Changes nothing. */
+		boolean isWholeWith(LivingEntity body);
+
+		/**
+		 * Lets one part, chosen by chance, fall out of a body that has every part and would die now, which it then does not.
+		 *
+		 * @return true once the part lies in the world; false when the body has to die: the part cannot fall, or its Stand
+		 *         is one the corpse saves nobody of
+		 */
+		boolean dropOnePart(LivingEntity body);
+	}
+
+	private record Owned(ResourceLocation owner, Corpse corpse) {}
+
+	@Nullable private static volatile Owned owned;
+	private static volatile boolean failureLogged;
+
+	private SaintCorpseHolders() {}
+
+	/**
+	 * For the add-on the corpse belongs to, once, while the mods are being set up.
+	 *
+	 * @throws IllegalStateException when somebody has registered already: there is only one corpse
+	 */
+	public static synchronized void register(ResourceLocation owner, Corpse corpse) {
+		Objects.requireNonNull(owner, "owner");
+		Objects.requireNonNull(corpse, "corpse");
+		if (owned != null) {
+			throw new IllegalStateException("The Saint's Corpse is " + owned.owner() + "'s already: " + owner);
+		}
+		owned = new Owned(owner, corpse);
+	}
+
+	/** Whether the entity is a Stand user, or the Stand of one, who has every part. No for null. */
+	public static boolean isStandUserWithAll(@Nullable Entity entity) {
+		return owned != null && entity instanceof LivingEntity living && !living.level().isClientSide()
+				&& hasAll(StandUtil.getStandUser(living));
+	}
+
+	/**
+	 * The same for a state that keeps only the id of its owner, looked for in every level. No for null and for one who is
+	 * not loaded.
+	 */
+	public static boolean isStandUserWithAll(MinecraftServer server, @Nullable UUID userId) {
+		if (owned == null || userId == null) {
+			return false;
+		}
+		for (ServerLevel level : server.getAllLevels()) {
+			Entity entity = level.getEntity(userId);
+			if (entity != null) {
+				return isStandUserWithAll(entity);
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * For the core's death listener: lets one part fall out of a Stand user who has them all.
+	 *
+	 * @return true once the part lies in the world; false for anybody else, and when they have to die ({@link Corpse})
+	 */
+	@ApiStatus.Internal
+	public static boolean dropOnePart(LivingEntity dying) {
+		Owned current = owned;
+		if (current == null || dying.level().isClientSide() || !hasAll(dying)) {
+			return false;
+		}
+		try {
+			return current.corpse().dropOnePart(dying);
+		}
+		catch (RuntimeException error) {
+			JojoMod.getLogger().error("{} could not let a part of the Saint's Corpse fall from {}", current.owner(),
+					dying, error);
+			return false;
+		}
+	}
+
+	private static boolean hasAll(LivingEntity user) {
+		Owned current = owned;
+		if (current == null || !StandSlots.holdsAnyStand(user)) {
+			return false;
+		}
+		try {
+			return current.corpse().isWholeWith(user);
+		}
+		catch (RuntimeException error) {
+			// asked for many bodies in one tick
+			if (!failureLogged) {
+				failureLogged = true;
+				JojoMod.getLogger().error("{} could not tell whether {} has the whole Saint's Corpse; it counts as no, and"
+						+ " this is logged once", current.owner(), user, error);
+			}
+			return false;
+		}
+	}
+}
