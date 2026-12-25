@@ -407,18 +407,15 @@ public final class SoulRespawnGameTests {
 	}
 
 	/** Stopped time holds the soul of a player who dies in it: they wait for it, and a revival takes it back. */
-	@GameTest(template = "empty", timeoutTicks = 20, batch = GameTestBatches.TIME_STOP)
+	@GameTest(template = "empty", timeoutTicks = 20, batch = GameTestBatches.TIME_STOP_SOUL_RESPAWN)
 	public static void aSoulThatWaitsForTimeToResumeHoldsItsPlayerToo(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
 		scene.floor(2);
 		TimeStopState timeStops = scene.level.getData(ModDataAttachmentTypes.TIME_STOP.get());
 		Dead waiting = new Dead(scene, 1.5D, 1.5D);
 		Dead revived = new Dead(scene, 3.5D, 1.5D);
-		int stop = -7_773_000 - waiting.player.getId();
+		GameTestTimeStops.Held stop = GameTestTimeStops.hold(helper, new ChunkPos(waiting.player.blockPosition()), 2, 200);
 		try {
-			TimeStopState.Instance instance = new TimeStopState.Instance(stop, 200, 200,
-					new ChunkPos(waiting.player.blockPosition()), 2, -1, "soul_respawn_test");
-			helper.assertTrue(timeStops.tryPutInstance(instance), "Fixture: could not stop time");
 			timeStops.reconcileFrozenEntity(waiting.player);
 			timeStops.reconcileFrozenEntity(revived.player);
 			helper.assertTrue(timeStops.shouldFreeze(waiting.player) && timeStops.shouldFreeze(revived.player),
@@ -442,7 +439,7 @@ public final class SoulRespawnGameTests {
 			helper.assertTrue(waiting.respawns(), "The player could not respawn after that soul's end");
 		}
 		finally {
-			timeStops.removeInstance(stop);
+			stop.release();
 		}
 		helper.succeed();
 	}

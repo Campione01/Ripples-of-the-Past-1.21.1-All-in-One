@@ -75,6 +75,9 @@ final class GameTestBatches {
 	/** A place that goes back to a moment while a stop is held over it from before the moment to after the write. */
 	static final String HELD_TIME_STOP_AREA_HISTORY = "jojo_ripples_area_history_time_stop";
 
+	/** The scene takes its listed players out at its end, and the last one to leave ends every stop of every level. */
+	static final String TIME_STOP_SOUL_RESPAWN = "jojo_ripples_soul_respawn_time_stop";
+
 	/** A level's tick rates act on the whole level, so the test that sets them runs alone. */
 	static final String LEVEL_TICK_RATES = "jojo_ripples_level_tick_rates";
 

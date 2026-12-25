@@ -57,7 +57,8 @@ public final class GameTestBatchSourcePinGameTests {
 	private static final List<String> DEFERS = List.of("runAfterDelay(", "onEachTick(", "succeedWhen(", "runAtTickTime(",
 			"startSequence(", "succeedOnTickWhen(", "succeedWhenEntityPresent(");
 	private static final String MOVES_AWAY = ".withArea(";
-	// Tests that hold a stop over their cells through later ticks, each in its exact batch.
+	// Tests that hold a stop over their cells through later ticks, or whose end takes the last listed player out and
+	// with them every other stop, each in its exact batch.
 	private static final Map<String, String> ISOLATED = Map.ofEntries(
 			Map.entry("TimeFieldQueryGameTests.timeFieldStopRightsAndReleaseStaySeparate", "time_field_stop_baseline"),
 			Map.entry("CoreDetachedHeavyPulseGameTests.registeredRmbSeparatesNativeExtraAndAdmittedTail",
@@ -100,6 +101,8 @@ public final class GameTestBatchSourcePinGameTests {
 					GameTestBatches.KEPT_UP_TIME_STOP_WORLD_HISTORY),
 			Map.entry("AreaBooksGameTests.whatCameOutOfBlocksInStoppedTimeDoesNotStayBesideThem",
 					GameTestBatches.HELD_TIME_STOP_AREA_HISTORY),
+			Map.entry("SoulRespawnGameTests.aSoulThatWaitsForTimeToResumeHoldsItsPlayerToo",
+					GameTestBatches.TIME_STOP_SOUL_RESPAWN),
 			Map.entry("FateLedgerGameTests.aFrozenSubjectsNodeWaitsForHisRelease",
 					GameTestBatches.HELD_TIME_STOP_FATE_LEDGER),
 			Map.entry("FateCapGameTests.aTimeStopHoldingHimKeepsTheCapPastItsEnd",
