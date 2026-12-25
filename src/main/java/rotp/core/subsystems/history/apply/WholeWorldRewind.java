@@ -303,11 +303,12 @@ public final class WholeWorldRewind implements RewindTransaction {
 			}
 		}
 		giveBack = new GiveBack(runtime, session, request, rewinder, staying);
-		kept = new KeptStands(session, server, named);
+		kept = new KeptStands(runtime, session, named);
 		staying.forEach(uuid -> kept.stays(requirePlayer(uuid)));
 		giveBack.placesLeft().forEach(kept::stays);
 		live.values().stream().filter(entity -> request.untouched().contains(entity.getUUID())
 				|| EntityWork.isHeld(held, entity)).forEach(kept::stays);
+		live.values().forEach(kept::liesThere);
 		for (ServerLevel level : server.getAllLevels()) {
 			LevelImage image = session.levels.get(level.dimension());
 			if (image != null) {

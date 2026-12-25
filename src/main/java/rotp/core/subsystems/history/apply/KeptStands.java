@@ -2,6 +2,7 @@ package rotp.core.subsystems.history.apply;
 
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -18,7 +19,9 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import rotp.core.api.history.BlockCopy;
 import rotp.core.api.history.WorldCopies;
 import rotp.core.mechanics.standdisc.StandDiscItem;
+import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.subsystems.ServerDuplicateCounter.StandHolders;
+import rotp.core.subsystems.history.HistoryRuntime;
 import rotp.core.subsystems.history.area.SingleStacks;
 import rotp.core.subsystems.history.copy.Halves;
 import rotp.core.subsystems.history.image.ChunkImage;
@@ -27,6 +30,8 @@ import rotp.core.subsystems.history.image.EntityImages;
 import rotp.core.subsystems.history.image.LevelImage;
 import rotp.core.subsystems.history.image.SavedImage;
 import rotp.core.subsystems.history.image.TagBytes;
+import rotp.core.subsystems.history.items.MoveList;
+import rotp.core.subsystems.history.items.MoveList.Side;
 import rotp.core.subsystems.history.session.WholeWorldSessionImpl;
 import rotp.core.subsystems.uniqueness.PlayerStandRegistry;
 import rotp.core.subsystems.uniqueness.StandFamilies;
@@ -42,6 +47,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
@@ -54,7 +60,8 @@ import net.minecraft.world.level.Level;
  * not even looked at.
  *
  * <p>Under a square most of those who stay are strangers to it: nobody named them and they were never in it. Where
- * several may have one Stand at a time, one they have got since is their own and nobody goes without theirs for it.</p>
+ * several may have one Stand at a time, one they have got since is their own and nobody goes without theirs for it. But
+ * whoever a disc was made of since goes without that Stand as long as the disc is out there.</p>
  */
 final class KeptStands {
 	private static final byte[] DISCS_ID = StandDiscItem.PUT_OUT_TAG.getBytes(StandardCharsets.UTF_8);
@@ -62,6 +69,7 @@ final class KeptStands {
 
 	private final WholeWorldSessionImpl session;
 	private final MinecraftServer server;
+	private final MoveList moves;
 	private final HolderLookup.Provider registries;
 	/** Whom the caller named, without those added since: who was never in the square, or is proof against the rewind. */
 	private final Set<UUID> named;
@@ -79,12 +87,15 @@ final class KeptStands {
 	private final Map<ResourceLocation, Integer> got = new HashMap<>();
 	/** The same of strangers, where nobody goes without theirs for it. */
 	private final Map<ResourceLocation, Integer> gotElsewhere = new HashMap<>();
+	/** The families of the Stands that went onto a disc since the mark which is with strangers now, by whose they were. */
+	private final Map<Object, Set<ResourceLocation>> onDiscs = new HashMap<>();
 	/** The discs of the mark that were used since and come back with nobody. */
 	private final Map<UUID, ResourceLocation> usedUp = new HashMap<>();
 
-	KeptStands(WholeWorldSessionImpl session, MinecraftServer server, Set<UUID> named) {
+	KeptStands(HistoryRuntime runtime, WholeWorldSessionImpl session, Set<UUID> named) {
 		this.session = session;
-		this.server = server;
+		this.server = runtime.server;
+		this.moves = runtime.items.moves;
 		this.named = named;
 		this.registries = server.registryAccess();
 		this.recordNow = StandHolders.get(server);
@@ -138,6 +149,25 @@ final class KeptStands {
 		}
 	}
 
+	/** A disc made since that lies out of the square. One of the mark comes back where it was then, whatever lies here. */
+	void liesThere(Entity entity) {
+		UUID disc = entity instanceof ItemEntity item ? StandDiscItem.discId(item.getItem()) : null;
+		StandInstance stand = disc != null ? StandDiscItem.getStandInstance(((ItemEntity) entity).getItem()) : null;
+		if (stand != null && isStranger(entity)) {
+			wentOnto(disc, stand.getStandId());
+		}
+	}
+
+	/** Whether it is known whose Stand went onto a disc since the mark. Then nobody has got one by that. */
+	private boolean wentOnto(UUID disc, ResourceLocation stand) {
+		Side whose = recordThen.get().isOnRecord(disc) ? null
+				: moves.firstGiver(session.movesAtMark(), form -> disc.equals(StandDiscItem.discId(form.stack(1))));
+		if (whose != null) {
+			onDiscs.computeIfAbsent(whose.who(), key -> new HashSet<>()).add(StandFamilies.identityOf(stand));
+		}
+		return whose != null;
+	}
+
 	private boolean isStranger(Entity entity) {
 		UUID uuid = entity.getUUID();
 		return session.ofSquare() && !named.contains(uuid) && !(entity instanceof ServerPlayer
@@ -164,7 +194,8 @@ final class KeptStands {
 			boolean stranger) {
 		if (now != null) {
 			SingleStacks.discs(now, registries).forEach((disc, stand) -> {
-				if (discs.put(disc, stand) == null && !recordThen.get().isOnRecord(disc)) {
+				if (discs.put(disc, stand) == null && !recordThen.get().isOnRecord(disc)
+						&& !(stranger && wentOnto(disc, stand))) {
 					add(more, stand, 1);
 				}
 			});
@@ -231,12 +262,15 @@ final class KeptStands {
 	 */
 	@Nullable
 	EntityImage without(EntityImage then, Supplier<CompoundTag> now) {
-		if (!isAnythingKept() || got.isEmpty() && !then.data().contains(DISCS_ID)) {
+		if (!isAnythingKept() || got.isEmpty() && onDiscs.isEmpty() && !then.data().contains(DISCS_ID)) {
 			return then;
 		}
 		CompoundTag saved = then.data().decode();
-		boolean stand = familiesIn(saved).stream().anyMatch(family -> got.getOrDefault(family, 0) > 0)
-				&& StandUniqueness.takeStandsOut(saved, now.get(), this::leaveOut);
+		Set<ResourceLocation> onDisc = onDiscs.getOrDefault(EntityImages.uuidOf(saved), Set.of());
+		boolean stand = familiesIn(saved).stream()
+				.anyMatch(family -> onDisc.contains(family) || got.getOrDefault(family, 0) > 0)
+				&& StandUniqueness.takeStandsOut(saved, now.get(),
+						theirs -> onDisc.contains(StandFamilies.identityOf(theirs)) || leaveOut(theirs));
 		if (!takeDiscsOut(saved) && !stand) {
 			return then;
 		}
@@ -293,7 +327,7 @@ final class KeptStands {
 	}
 
 	private boolean isAnythingKept() {
-		return !discs.isEmpty() || !got.isEmpty();
+		return !discs.isEmpty() || !got.isEmpty() || !onDiscs.isEmpty();
 	}
 
 	private boolean takeDiscsOut(CompoundTag then) {

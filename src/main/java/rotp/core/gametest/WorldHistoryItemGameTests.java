@@ -653,6 +653,63 @@ public final class WorldHistoryItemGameTests {
 		});
 	}
 
+	// Three who go back have lost their Stands onto discs since: one is with a stranger, one in a chest far away, and one
+	// lies there. A fourth has the same Stand as the first and still uses it.
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "square_onto_discs")
+	public static void aStandThatIsOnADiscFarAwayIsNotThereTwice(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.floor(2);
+		Supplier<List<String>> onRecord = newDiscsOnRecord(scene);
+		ChunkPos far = WorldHistorySquareGameTests.farChunk(scene);
+		BlockPos chest = WorldHistorySquareGameTests.in(scene, far, 8, 8);
+		BlockPos west = chest.west(4);
+		BlockPos south = chest.south(4);
+		scene.afterTest(() -> WorldHistoryDataGameTests.clearFarPlace(scene.level, far, chest));
+		scene.level.setBlockAndUpdate(chest, Blocks.BARREL.defaultBlockState());
+		ServerPlayer robbed = survivor(scene, 1.5, 2.5);
+		ServerPlayer alike = survivor(scene, 3.5, 2.5);
+		ServerPlayer hider = survivor(scene, 2.5, 1.5);
+		ServerPlayer thrower = survivor(scene, 2.5, 3.5);
+		ServerPlayer stranger = survivor(scene, 2.5, 2.5);
+		Map<String, UUID> players = Map.of("robbed", robbed.getUUID(), "alike", alike.getUUID(), "hider", hider.getUUID(),
+				"thrower", thrower.getUUID(), "stranger", stranger.getUUID());
+		WorldHistorySquareGameTests.send(stranger, chest.east(4));
+		PowerClass.STAND.attachGet(robbed).setStand(ModStands.HIEROPHANT_GREEN.get());
+		PowerClass.STAND.attachGet(alike).setStand(ModStands.HIEROPHANT_GREEN.get());
+		PowerClass.STAND.attachGet(hider).setStand(ModStands.STAR_PLATINUM.get());
+		PowerClass.STAND.attachGet(thrower).setStand(ModStands.THE_WORLD.get());
+		WholeWorldSession session = WorldHistorySquareGameTests.open(scene, "items_onto_discs");
+		List<String> made = new ArrayList<>();
+
+		helper.runAfterDelay(1, () -> {
+			for (ServerPlayer user : List.of(robbed, hider, thrower)) {
+				ItemStack disc = standOf(user);
+				made.add(nameOf(disc));
+				give(user == robbed ? stranger : user, disc);
+			}
+			WorldHistorySquareGameTests.send(hider, west);
+			WorldHistorySquareGameTests.send(thrower, south);
+		});
+		helper.runAfterDelay(2, () -> {
+			carry(scene, hider, chest, ModItems.STAND_DISC.get());
+			throwAway(scene, thrower, 0);
+		});
+		helper.runAfterDelay(3, () -> scene.rewind(session, RewindRequest.EVERYTHING));
+		helper.runAfterDelay(4, () -> {
+			scene.rewound();
+			List<String> found = new ArrayList<>(standsWith(scene, players));
+			discsIn(stored(scene, chest)).forEach(disc -> found.add("in the chest " + disc));
+			lying(scene, south.getBottomCenter(), ModItems.STAND_DISC.get())
+					.forEach(item -> found.add("on the ground " + nameOf(item.getItem())));
+			Set<String> right = Set.of("alike uses " + ModStands.HIEROPHANT_GREEN.getId(), "stranger has " + made.get(0),
+					"in the chest " + made.get(1), "on the ground " + made.get(2));
+			helper.assertTrue(found.size() == right.size() && Set.copyOf(found).equals(right),
+					"there is " + found + ", not " + right);
+			helper.assertTrue(Set.copyOf(onRecord.get()).equals(Set.copyOf(made)), "on record are " + onRecord.get());
+			helper.succeed();
+		});
+	}
+
 	// Somebody had put gold into another's bag, made a diamond there and renamed a sword, and undoes it as a zeroing
 	// begins. The other is far away by now. The emerald comes out of a record alone.
 	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "undone")

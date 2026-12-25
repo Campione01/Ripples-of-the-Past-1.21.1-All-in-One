@@ -10,6 +10,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 
+import javax.annotation.Nullable;
+
 import rotp.core.api.history.ItemForm;
 import rotp.core.api.history.ItemWatch.Holder;
 import rotp.core.api.history.ItemWatch.Kind;
@@ -161,6 +163,17 @@ public final class MoveList {
 			}
 		}
 		return places;
+	}
+
+	/** Who was the first to part with such a thing since a mark; null if nobody did. For what there is only one of. */
+	@Nullable
+	public Side firstGiver(long mark, Predicate<ItemForm> which) {
+		for (Entry entry : since(mark)) {
+			if (entry instanceof Move move && which.test(move.form())) {
+				return move.from();
+			}
+		}
+		return null;
 	}
 
 	private List<Entry> since(long mark) {

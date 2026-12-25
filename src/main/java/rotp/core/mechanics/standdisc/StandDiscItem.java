@@ -344,8 +344,9 @@ public class StandDiscItem extends Item {
 		};
 	}
 
+	/** {@link #discId(CompoundTag)} of a stack. */
 	@Nullable
-	private static UUID discId(ItemStack stack) {
+	public static UUID discId(ItemStack stack) {
 		if (!(stack.getItem() instanceof StandDiscItem)) return null;
 		return discId(stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag());
 	}
