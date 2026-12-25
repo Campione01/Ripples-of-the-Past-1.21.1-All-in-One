@@ -85,9 +85,14 @@ record NoteBody(AreaLayout layout, BlockState[] states, char[] cells, Long2Objec
 				}
 			}
 		}
+		// most blocks are the same as the one before
+		BlockState lastState = null;
+		StateTraits.Traits last = null;
+		char lastNumber = StatePalette.NOTHING;
 		for (int index = 0; index < layout.chunks.size(); index++) {
 			ChunkPos pos = layout.chunks.get(index);
 			LevelChunk chunk = chunks.at(pos);
+			Predicate<BlockPos> exempt = TimeImmunities.blocksExemptFromRewind(level, pos, now, noter);
 			int[] columns = layout.columns(index);
 			int number = layout.firstCell(index);
 			for (int y = layout.minY; y <= layout.maxY; y++) {
@@ -103,20 +108,30 @@ record NoteBody(AreaLayout layout, BlockState[] states, char[] cells, Long2Objec
 						cells[number++] = air;
 						continue;
 					}
-					BlockPos block = new BlockPos(pos.getBlockX(column & 15), y, pos.getBlockZ(column >> 4));
-					StateTraits.Traits known = traits.of(state);
-					if (known.untouchable() || TimeImmunities.exemptFromRewind(level, block, now, noter)
-							|| state.hasBlockEntity() && leftOut.contains(block.asLong())) {
-						leftOut.add(block.asLong());
-						blockData.remove(block.asLong());
-						cells[number++] = StatePalette.NOTHING;
-						continue;
+					if (state != lastState) {
+						lastState = state;
+						last = traits.of(state);
+						lastNumber = StatePalette.NOTHING;
 					}
-					int stateNumber = palette.number(known.atRest());
-					if (stateNumber > Character.MAX_VALUE) {
-						throw new IllegalStateException("More block states than a note can number");
+					if (last.untouchable() || exempt != null || state.hasBlockEntity()) {
+						// a new one each time: a rule may keep it
+						BlockPos block = new BlockPos(pos.getBlockX(column & 15), y, pos.getBlockZ(column >> 4));
+						if (last.untouchable() || exempt != null && exempt.test(block)
+								|| state.hasBlockEntity() && leftOut.contains(block.asLong())) {
+							leftOut.add(block.asLong());
+							blockData.remove(block.asLong());
+							cells[number++] = StatePalette.NOTHING;
+							continue;
+						}
 					}
-					cells[number++] = (char) stateNumber;
+					if (lastNumber == StatePalette.NOTHING) {
+						int stateNumber = palette.number(last.atRest());
+						if (stateNumber > Character.MAX_VALUE) {
+							throw new IllegalStateException("More block states than a note can number");
+						}
+						lastNumber = (char) stateNumber;
+					}
+					cells[number++] = lastNumber;
 				}
 			}
 		}

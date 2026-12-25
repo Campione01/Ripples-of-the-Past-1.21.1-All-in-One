@@ -16,6 +16,7 @@ import static rotp.core.gametest.AreaMomentGameTests.whenRemembered;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 import com.mojang.authlib.GameProfile;
@@ -50,6 +51,7 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
@@ -257,6 +259,18 @@ public final class AreaHoldGameTests {
 			helper.assertTrue(TimeImmunities.exemptFromRewind(level, pig, point, somebody), "the pig is held");
 			helper.assertFalse(TimeImmunities.exemptFromRewind(level, pillar.below(), point, somebody),
 					"what the write has not changed is not held");
+			helper.assertTrue(isHeldInItsChunk(pillar, point, somebody) && isHeldInItsChunk(later, point, somebody),
+					"whoever asks for a chunk hears of the same blocks");
+			helper.assertFalse(isHeldInItsChunk(pillar, point, stronger) || isHeldInItsChunk(later, point, stronger),
+					"whoever asks for a chunk is let through by the same rule");
+			helper.assertFalse(isHeldInItsChunk(pillar.below(), point, somebody)
+					|| isHeldInItsChunk(pillar.west(64), point, somebody),
+					"nothing else is held, neither in the write's chunk nor in one it has not touched");
+		}
+
+		private boolean isHeldInItsChunk(BlockPos pos, long point, Rewinder rewinder) {
+			Predicate<BlockPos> exempt = TimeImmunities.blocksExemptFromRewind(level, new ChunkPos(pos), point, rewinder);
+			return exempt != null && exempt.test(pos);
 		}
 	}
 
