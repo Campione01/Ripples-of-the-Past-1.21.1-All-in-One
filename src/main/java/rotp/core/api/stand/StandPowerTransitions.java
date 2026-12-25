@@ -30,6 +30,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.OwnableEntity;
 
 /**
  * Server-authoritative Stand ownership changes for addons.
@@ -420,7 +421,7 @@ public final class StandPowerTransitions {
 		if (context == null || !power.isContextValid(context)) {
 			return Result.failed(Status.INVALID_CONTEXT);
 		}
-		if (refusesPowerEffect(power.getUser(), context, Intent.HARMFUL)) {
+		if (refusesPowerEffect(power.getUser(), context, Intent.HARMFUL) || takesFromWholeCorpse(power.getUser(), context)) {
 			return Result.failed(Status.VETOED);
 		}
 		if (power.hasTemporaryLoan()) {
@@ -506,7 +507,7 @@ public final class StandPowerTransitions {
 		if (context == null || !power.isContextValid(context)) {
 			return Result.failed(Status.INVALID_CONTEXT);
 		}
-		if (refusesPowerEffect(power.getUser(), context, Intent.HARMFUL)) {
+		if (refusesPowerEffect(power.getUser(), context, Intent.HARMFUL) || takesFromWholeCorpse(power.getUser(), context)) {
 			return Result.failed(Status.VETOED);
 		}
 		if (power.hasTemporaryLoan()) {
@@ -558,6 +559,17 @@ public final class StandPowerTransitions {
 				: actor instanceof StandEntity ? PowerClass.STAND : null;
 		return PowerEffectImmunity.resolve(new Query(target, source, powerClass, context.source(),
 				Kind.POWER, intent, false, actor)) != Verdict.PASS;
+	}
+
+	// The owner, R775: nobody else takes the Stand of a user who has the whole Saint's Corpse. Whoever owns a creature sees to
+	// the Stand it carries as the creature itself would.
+	private static boolean takesFromWholeCorpse(@Nullable LivingEntity target, TransitionContext context) {
+		Entity actor = context.actor();
+		if (target == null || actor == null || StandNullificationEvent.standUserOf(actor) == target
+				|| target instanceof OwnableEntity owned && actor.getUUID().equals(owned.getOwnerUUID())) {
+			return false;
+		}
+		return SaintCorpseHolders.isStandUserWithAll(target);
 	}
 
 	private static Status evaluateVetoes(TransitionQuery query) {
@@ -631,6 +643,13 @@ public final class StandPowerTransitions {
 		return true;
 	}
 
+	/**
+	 * @param source what changes the Stand
+	 * @param actor  who does it, null when nobody does (a command, a world rule). Somebody other than the Stand's user, or
+	 *               the owner of the creature that has it, cannot take or replace the Stand of a user with the whole Saint's
+	 *               Corpse ({@link SaintCorpseHolders}): the result is {@link Status#VETOED}. A caller that takes a Stand for
+	 *               somebody without naming them here has to ask there itself.
+	 */
 	public record TransitionContext(
 			ResourceLocation source,
 			@Nullable Entity actor) {

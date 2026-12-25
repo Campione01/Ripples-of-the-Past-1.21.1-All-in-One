@@ -17,6 +17,7 @@ import rotp.core.api.power.PowerEffectImmunity.Intent;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
 import rotp.core.api.power.PowerEffectImmunity.Query;
 import rotp.core.api.power.PowerEffectImmunity.Verdict;
+import rotp.core.api.stand.SaintCorpseHolders;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.stands._entitybase.StandEntityBlockAbility;
 import rotp.core.init.power.ModStands;
@@ -78,6 +79,8 @@ public final class BoyIIManTheft {
 	private static final String V_ABILITIES = "VictimAbilities";
 	private static final String V_THIEF = "VictimThief";
 	private static final String V_TEMP = "VictimTemp";
+	/** Set while the whole Saint's Corpse keeps the theft from telling, so that its beginning and end reach the client. */
+	private static final String V_SPARED = "VictimSpared";
 	private static final String H_ABILITIES = "HeldAbilities";
 	private static final String H_VICTIM = "HeldVictim";
 	private static final ResourceLocation THEFT_SOURCE = JojoMod.resLoc("boy_ii_man_theft");
@@ -196,12 +199,16 @@ public final class BoyIIManTheft {
 		return slot >= 0 && slot < held.size() ? held.get(slot) : null;
 	}
 
-	/** The abilities taken from a victim's Stand; on a client only its own player's. */
+	/**
+	 * The abilities taken from a victim's Stand which it goes without now: none while its user has the whole Saint's Corpse
+	 * (the owner, R775). On a client only its own player's.
+	 */
 	public static List<String> lockedIds(LivingEntity victim) {
 		if (victim.level().isClientSide()) {
 			return victim == ClientProxy.getClientPlayer() ? clientLocked : List.of();
 		}
-		return ids(dataOrNull(victim), V_ABILITIES);
+		List<String> taken = ids(dataOrNull(victim), V_ABILITIES);
+		return taken.isEmpty() || SaintCorpseHolders.isStandUserWithAll(victim) ? List.of() : taken;
 	}
 
 	public static int heldCount(LivingEntity thief) {
@@ -383,8 +390,9 @@ public final class BoyIIManTheft {
 	}
 
 	private static boolean refusesTheft(LivingEntity victim, @Nullable LivingEntity thief) {
-		return PowerEffectImmunity.resolve(new Query(victim, thief, PowerClass.STAND, THEFT_SOURCE,
-				Kind.POWER, Intent.HARMFUL, false, null)) != Verdict.PASS;
+		return SaintCorpseHolders.isStandUserWithAll(victim)
+				|| PowerEffectImmunity.resolve(new Query(victim, thief, PowerClass.STAND, THEFT_SOURCE,
+						Kind.POWER, Intent.HARMFUL, false, null)) != Verdict.PASS;
 	}
 
 	@Nullable
@@ -443,6 +451,7 @@ public final class BoyIIManTheft {
 			d.remove(V_ABILITIES);
 			d.remove(V_THIEF);
 			d.remove(V_TEMP);
+			d.remove(V_SPARED);
 			applyStandModifiers(victim, 0, heldThirds(d));
 			dropIfEmpty(victim);
 			sync(victim);
@@ -481,6 +490,16 @@ public final class BoyIIManTheft {
 			return;
 		}
 		int held = heldThirds(d);
+		boolean spared = !ids(d, V_ABILITIES).isEmpty() && SaintCorpseHolders.isStandUserWithAll(entity);
+		if (spared != d.getBoolean(V_SPARED)) {
+			if (spared) {
+				d.putBoolean(V_SPARED, true);
+			}
+			else {
+				d.remove(V_SPARED);
+			}
+			sync(entity);
+		}
 		applyStandModifiers(entity, victimThirds(d), held);
 		if (held > 0) {
 			int amplifier = Math.max(0, (int) Math.round(held * STOLEN_POWER_MULTIPLIER) - 1);
@@ -513,6 +532,9 @@ public final class BoyIIManTheft {
 		StandEntity stand = power != null ? power.getSummonedStandEntity() : null;
 		if (stand == null) {
 			return;
+		}
+		if (victimThirds > 0 && SaintCorpseHolders.isStandUserWithAll(owner)) {
+			victimThirds = 0;
 		}
 		double down = -Math.min(victimThirds / 3.0, 0.95);
 		double up = heldThirds / 3.0 * STOLEN_POWER_MULTIPLIER;
@@ -554,7 +576,7 @@ public final class BoyIIManTheft {
 		}
 		List<String> held = ids(dataOrNull(entity), H_ABILITIES);
 		if (entity instanceof ServerPlayer player) {
-			PacketDistributor.sendToPlayer(player, new BoyIIManTheftSyncPacket(player.getId(), held, ids(dataOrNull(player), V_ABILITIES)));
+			PacketDistributor.sendToPlayer(player, new BoyIIManTheftSyncPacket(player.getId(), held, lockedIds(player)));
 		}
 		PacketDistributor.sendToPlayersTrackingEntity(entity, new BoyIIManTheftSyncPacket(entity.getId(), held, List.of()));
 	}
