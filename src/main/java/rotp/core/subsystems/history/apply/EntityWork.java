@@ -202,7 +202,7 @@ public final class EntityWork {
 				plan.unchanged++;
 				continue;
 			}
-			EntityImage image = kept.without(marked, now);
+			EntityImage image = kept.without(marked, () -> now != null ? EntityImages.save(now) : null);
 			if (image == null) {
 				plan.leaveAlone(uuid);
 				continue;

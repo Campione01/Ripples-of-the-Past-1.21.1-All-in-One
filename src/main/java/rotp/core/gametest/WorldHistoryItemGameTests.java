@@ -33,6 +33,7 @@ import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.ServerDuplicateCounter.StandHolders;
+import rotp.core.subsystems.uniqueness.StandUniqueness;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -587,6 +588,67 @@ public final class WorldHistoryItemGameTests {
 		});
 		helper.runAfterDelay(4, () -> {
 			helper.assertTrue(everyStand.get().equals(atMark), "there is " + everyStand.get() + ", not " + atMark);
+			helper.succeed();
+		});
+	}
+
+	// Of a square one has lost their Stand since and has taken a disc out of a chest far away, and one has logged off with
+	// theirs. A stranger and the one who is named have got Stands of the same kinds by themselves: nobody goes without
+	// their own for that.
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "square_strangers")
+	public static void whatOthersHaveGotTakesNobodysStand(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		helper.assertTrue(!StandUniqueness.isMultiplayer(scene.server), "Fixture: several may have one Stand at a time");
+		scene.floor(2);
+		Supplier<List<String>> onRecord = newDiscsOnRecord(scene);
+		ChunkPos far = WorldHistorySquareGameTests.farChunk(scene);
+		BlockPos chest = WorldHistorySquareGameTests.in(scene, far, 8, 8);
+		BlockPos beside = chest.west(4);
+		scene.afterTest(() -> WorldHistoryDataGameTests.clearFarPlace(scene.level, far, chest));
+		scene.level.setBlockAndUpdate(chest, Blocks.BARREL.defaultBlockState());
+		ServerPlayer robbed = survivor(scene, 1.5, 2.5);
+		ServerPlayer away = survivor(scene, 3.5, 2.5);
+		ServerPlayer named = survivor(scene, 2.5, 1.5);
+		ServerPlayer stranger = survivor(scene, 2.5, 3.5);
+		Map<String, UUID> players = Map.of("robbed", robbed.getUUID(), "away", away.getUUID(), "named", named.getUUID(),
+				"stranger", stranger.getUUID());
+		WorldHistorySquareGameTests.send(stranger, chest.east(4));
+		PowerClass.STAND.attachGet(robbed).setStand(ModStands.HIEROPHANT_GREEN.get());
+		PowerClass.STAND.attachGet(away).setStand(ModStands.THE_WORLD.get());
+		ItemStack taken = disc(robbed, ModStands.STAR_PLATINUM.get());
+		stored(scene, chest).setItem(0, taken.copy());
+		ItemStack[] made = new ItemStack[1];
+		WholeWorldSession session = WorldHistorySquareGameTests.open(scene, "items_strangers");
+
+		helper.runAfterDelay(1, () -> {
+			PowerClass.STAND.attachGet(robbed).setStand(null);
+			WorldHistorySquareGameTests.send(robbed, beside);
+			scene.server.getPlayerList().remove(away);
+		});
+		helper.runAfterDelay(2, () -> {
+			carry(scene, robbed, chest, ModItems.STAND_DISC.get());
+			PowerClass.STAND.attachGet(stranger).setStand(ModStands.HIEROPHANT_GREEN.get());
+			PowerClass.STAND.attachGet(named).setStand(ModStands.THE_WORLD.get());
+			made[0] = disc(stranger, ModStands.STAR_PLATINUM.get());
+			give(stranger, made[0].copy());
+		});
+		helper.runAfterDelay(3, () -> scene.rewind(session, RewindRequest.EVERYTHING.leaving(named.getUUID())));
+		helper.runAfterDelay(4, () -> {
+			scene.rewound();
+			scene.login(away.getGameProfile());
+		});
+		helper.runAfterDelay(5, () -> {
+			List<String> found = new ArrayList<>(standsWith(scene, players));
+			lying(scene, beside.getBottomCenter(), ModItems.STAND_DISC.get())
+					.forEach(item -> found.add("beside the chest " + nameOf(item.getItem())));
+			Set<String> right = Set.of("robbed uses " + ModStands.HIEROPHANT_GREEN.getId(),
+					"stranger uses " + ModStands.HIEROPHANT_GREEN.getId(), "away uses " + ModStands.THE_WORLD.getId(),
+					"named uses " + ModStands.THE_WORLD.getId(), "stranger has " + nameOf(made[0]),
+					"beside the chest " + nameOf(taken));
+			helper.assertTrue(found.size() == right.size() && Set.copyOf(found).equals(right),
+					"there is " + found + ", not " + right);
+			helper.assertTrue(Set.copyOf(onRecord.get()).equals(Set.of(nameOf(made[0]), nameOf(taken))),
+					"on record are " + onRecord.get());
 			helper.succeed();
 		});
 	}

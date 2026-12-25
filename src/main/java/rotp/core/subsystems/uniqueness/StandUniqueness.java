@@ -104,6 +104,12 @@ public final class StandUniqueness {
 		};
 	}
 
+	/** Whether rule 2 lets only one player at a time have a Stand of this family, see {@link StandFamilies#identityOf}. */
+	public static boolean isOneAtATime(MinecraftServer server, ResourceLocation family) {
+		return config().uniquePlayerStands.get() && isMultiplayer(server) && StandFamilies.families().members()
+				.getOrDefault(family, List.of(family)).stream().noneMatch(StandFamilies::isExempt);
+	}
+
 	/** A player the rules count: a server player on the server's player list (by UUID, so a respawn's clone too), never a fake one. */
 	public static boolean isCounted(@Nullable Entity entity) {
 		return entity instanceof ServerPlayer player && !(entity instanceof FakePlayer)

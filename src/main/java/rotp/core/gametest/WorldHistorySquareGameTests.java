@@ -8,12 +8,15 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 
+import javax.annotation.Nullable;
+
 import rotp.core.api.history.RewindRequest;
 import rotp.core.api.history.RewindSummary;
 import rotp.core.api.history.WholeWorldRequest;
 import rotp.core.api.history.WholeWorldSession;
 import rotp.core.api.history.event.WorldRewindEvent;
 import rotp.core.api.stand.ZeroingStartEvent;
+import rotp.core.api.time.TimeImmunities;
 import rotp.core.core.JojoMod;
 
 import com.mojang.authlib.GameProfile;
@@ -49,6 +52,17 @@ public final class WorldHistorySquareGameTests {
 	private static final String BATCH = "jojo_ripples_world_history_square_";
 	/** See {@link GameTestChunkTickets}. */
 	private static final int FAR_LANE = 37;
+	/** Who is proof against the rewind of which session. */
+	@Nullable private static Map.Entry<UUID, WholeWorldSession> proof;
+
+	static {
+		TimeImmunities.register(JojoMod.resLoc("gametest_world_history_square"), (entity, question, point, rewinder) -> {
+			Map.Entry<UUID, WholeWorldSession> active = proof;
+			return question == TimeImmunities.Question.EXEMPT_FROM_REWIND && active != null
+					&& entity.getUUID().equals(active.getKey()) && point == active.getValue().markGameTime()
+					&& rewinder.source().equals(active.getValue().source());
+		});
+	}
 
 	private WorldHistorySquareGameTests() {}
 
@@ -233,6 +247,49 @@ public final class WorldHistorySquareGameTests {
 					"the block in the square is back, the one far away is not");
 			// the loot of the one that stays dead: what it parted with is laid where it fell; the one that lives has no loot
 			helper.assertTrue(scene.itemsAround() == 1, "of the two that died, the loot of " + scene.itemsAround() + " lies there");
+			helper.succeed();
+		});
+	}
+
+	// Two players have gone to another level since, where nothing was noted, and one of them is proof against this rewind.
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "proof")
+	public static void whoIsProofAgainstTheRewindStaysInEveryLevel(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.floor(2);
+		ServerLevel nether = scene.server.getLevel(Level.NETHER);
+		ChunkPos below = new ChunkPos(97, 97);
+		new GameTestChunkTickets(helper, nether).holdChunk(below);
+		Vec3 there = below.getBlockAt(8, 200, 8).getBottomCenter();
+		ServerPlayer stays = scene.player(1.5, 2.0, 2.5);
+		ServerPlayer goes = scene.player(3.5, 2.0, 2.5);
+		Map<UUID, Vec3> placeThen = new HashMap<>();
+		for (ServerPlayer player : List.of(stays, goes)) {
+			player.getInventory().setItem(0, new ItemStack(Items.DIAMOND, 7));
+			placeThen.put(player.getUUID(), player.position());
+		}
+		WholeWorldSession session = open(scene, "proof");
+		proof = Map.entry(stays.getUUID(), session);
+		scene.afterTest(() -> proof = null);
+
+		helper.runAfterDelay(1, () -> {
+			for (ServerPlayer player : List.of(stays, goes)) {
+				player.getInventory().setItem(0, new ItemStack(Items.DIRT));
+				player.teleportTo(nether, there.x, there.y, there.z, 0.0F, 0.0F);
+			}
+		});
+		helper.runAfterDelay(2, () -> {
+			helper.assertTrue(stays.level() == nether && goes.level() == nether, "Fixture: both are in the other level");
+			scene.rewind(session, RewindRequest.EVERYTHING.respectingTimeImmunities());
+		});
+		helper.runAfterDelay(3, () -> {
+			scene.rewound();
+			helper.assertTrue(scene.online(stays.getUUID()) == stays && stays.level() == nether
+					&& stays.position().distanceToSqr(there) < 1.0E-6 && stays.getInventory().getItem(0).is(Items.DIRT),
+					"who is proof against it is in " + stays.level().dimension().location() + " at " + stays.position()
+							+ " with " + stays.getInventory().getItem(0));
+			ServerPlayer back = scene.online(goes.getUUID());
+			helper.assertTrue(back.level() == scene.level, "who is not is in " + back.level().dimension().location());
+			assertAsAtMark(helper, back, placeThen);
 			helper.succeed();
 		});
 	}
