@@ -22,6 +22,7 @@ import it.unimi.dsi.fastutil.longs.LongSets;
 import rotp.core.api.history.AreaEntry;
 import rotp.core.api.history.AreaHold;
 import rotp.core.api.time.TimeImmunities;
+import rotp.core.api.time.TimeImmunities.RewindBlockRuleByRewinder;
 import rotp.core.api.time.TimeImmunities.Rewinder;
 import rotp.core.api.time.event.RewindAppliedEvent;
 import rotp.core.core.JojoMod;
@@ -118,7 +119,7 @@ final class HeldWrites {
 		}
 		if (RULES.size() == 1) {
 			TimeImmunities.registerRewindEntities(ID, HeldWrites::exemptsEntity);
-			TimeImmunities.registerRewindBlocks(ID, HeldWrites::exemptsBlock);
+			TimeImmunities.registerRewindBlocks(ID, new BlockRule());
 		}
 	}
 
@@ -145,8 +146,16 @@ final class HeldWrites {
 
 	// ---- when a place or single beings go back
 
-	private static boolean exemptsBlock(ServerLevel level, BlockPos pos, long rewindPoint, Rewinder rewinder) {
-		return against(level, rewindPoint, rewinder).stream().anyMatch(write -> write.holds(level, pos));
+	private static final class BlockRule implements RewindBlockRuleByRewinder {
+		@Override
+		public boolean exempts(ServerLevel level, BlockPos pos, long rewindPoint, Rewinder rewinder) {
+			return against(level, rewindPoint, rewinder).stream().anyMatch(write -> write.holds(level, pos));
+		}
+
+		@Override
+		public boolean exemptsNoneIn(ServerLevel level, ChunkPos chunk, long rewindPoint, Rewinder rewinder) {
+			return against(level, rewindPoint, rewinder).stream().noneMatch(write -> write.chunks.contains(chunk.toLong()));
+		}
 	}
 
 	private static boolean exemptsEntity(ServerLevel level, UUID being, long rewindPoint, Rewinder rewinder) {

@@ -139,8 +139,7 @@ assets directly:
 ## Voice packs (official sources of 2026-11-12)
 
 Taken from the official Ripples of the Past for NeoForge 1.21.1 sources the
-owner received on 2026-11-12, with the owner's permission to use official
-assets directly, anime voice clips included:
+owner received on 2026-11-12:
 
 | Path | Source |
 | --- | --- |

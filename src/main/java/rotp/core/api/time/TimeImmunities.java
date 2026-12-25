@@ -12,6 +12,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.ChunkPos;
 import rotp.core.core.JojoMod;
 import rotp.core.util.mod.LogOnce;
 
@@ -80,6 +81,15 @@ public final class TimeImmunities {
 	@FunctionalInterface
 	public interface RewindBlockRuleByRewinder {
 		boolean exempts(ServerLevel level, BlockPos pos, long rewindPoint, Rewinder rewinder);
+
+		/**
+		 * Whether {@link #exempts} says no for every block of this chunk, whatever its height, for the rest of the running
+		 * step. Whoever looks at a whole place asks this first and then leaves the rule out for the chunk, so an answer that
+		 * is quick to give is worth it. A rule that is not sure says false and is asked for each block. Server thread.
+		 */
+		default boolean exemptsNoneIn(ServerLevel level, ChunkPos chunk, long rewindPoint, Rewinder rewinder) {
+			return false;
+		}
 	}
 
 	private record Entry<T>(ResourceLocation owner, T rule) {}
@@ -164,6 +174,25 @@ public final class TimeImmunities {
 	public static boolean exemptFromRewind(ServerLevel level, BlockPos pos, long rewindPoint, Rewinder rewinder) {
 		return level != null && pos != null
 				&& anyYes(rewindBlockRules, rule -> rule.exempts(level, pos, rewindPoint, rewinder));
+	}
+
+	/**
+	 * {@link #exemptFromRewind(ServerLevel, BlockPos, long, Rewinder)} for somebody who goes through many blocks of a chunk
+	 * within one step; it gives the same answers. Not to be kept for later. Server thread.
+	 *
+	 * @return tells for a block of this chunk whether to leave it untouched; null if no block of the chunk is
+	 */
+	@Nullable
+	public static Predicate<BlockPos> blocksExemptFromRewind(ServerLevel level, ChunkPos chunk, long rewindPoint,
+			Rewinder rewinder) {
+		List<Entry<RewindBlockRuleByRewinder>> asked = new ArrayList<>();
+		for (Entry<RewindBlockRuleByRewinder> entry : rewindBlockRules) {
+			// a failure is no answer for the chunk, and the rule is asked for each block
+			if (!anyYes(List.of(entry), rule -> rule.exemptsNoneIn(level, chunk, rewindPoint, rewinder))) {
+				asked.add(entry);
+			}
+		}
+		return asked.isEmpty() ? null : pos -> anyYes(asked, rule -> rule.exempts(level, pos, rewindPoint, rewinder));
 	}
 
 	private static boolean answers(@Nullable Entity entity, Question question, long rewindPoint, Rewinder rewinder) {

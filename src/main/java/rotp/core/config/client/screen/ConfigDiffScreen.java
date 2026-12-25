@@ -50,7 +50,6 @@ final class ConfigDiffScreen extends PaperDialog {
 
 	private final Component confirmText;
 	private final Consumer<Consumer<ConfigEditResult>> confirm;
-	private final Component doneMessage;
 	private List<Row> rows = List.of();
 	private State state = State.READY;
 	private @Nullable Component failure;
@@ -60,17 +59,16 @@ final class ConfigDiffScreen extends PaperDialog {
 	private @Nullable Runnable onFirstOpen;
 	private @Nullable DiffList diffList;
 
-	private ConfigDiffScreen(ModConfigScreen parent, Component title, Component confirmText, Component doneMessage,
+	private ConfigDiffScreen(ModConfigScreen parent, Component title, Component confirmText,
 			Consumer<Consumer<ConfigEditResult>> confirm) {
 		super(parent, title);
 		this.confirmText = confirmText;
-		this.doneMessage = doneMessage;
 		this.confirm = confirm;
 	}
 
 	static ConfigDiffScreen ofChanges(ModConfigScreen parent, Component title, Component confirmText, List<Row> rows,
 			Consumer<Consumer<ConfigEditResult>> confirm) {
-		ConfigDiffScreen screen = new ConfigDiffScreen(parent, title, confirmText, Component.translatable(TEXT + "status.reset"), confirm);
+		ConfigDiffScreen screen = new ConfigDiffScreen(parent, title, confirmText, confirm);
 		screen.rows = rows;
 		return screen;
 	}
@@ -78,8 +76,7 @@ final class ConfigDiffScreen extends PaperDialog {
 	static ConfigDiffScreen ofPreset(ModConfigScreen parent, ConfigEditSession session, CoreConfigPresets.Preset preset) {
 		Component name = ConfigTooltips.presetName(preset);
 		ConfigDiffScreen screen = new ConfigDiffScreen(parent, Component.translatable(TEXT + "preview.title", name),
-				Component.translatable(TEXT + "preview.apply"), Component.translatable(TEXT + "status.preset_applied", name),
-				done -> session.applyPreset(preset.id(), done));
+				Component.translatable(TEXT + "preview.apply"), done -> session.applyPreset(preset.id(), done));
 		screen.state = State.ASKING;
 		screen.onFirstOpen = () -> {
 			if (!session.previewPreset(preset.id(), result -> screen.previewed(session, result))) {
@@ -163,7 +160,7 @@ final class ConfigDiffScreen extends PaperDialog {
 		}
 		confirm.accept(result -> {
 			if (result.status() == Status.OK) {
-				parent.setStatus(doneMessage, false);
+				parent.clearStatus();
 				minecraft.setScreen(parent.screen());
 			}
 			else {
@@ -186,8 +183,12 @@ final class ConfigDiffScreen extends PaperDialog {
 			case ASKING -> centered(graphics, Component.translatable(TEXT + "loading").getString(), cardY + 33, PaperUi.INK_SOFT);
 			case FAILED -> centered(graphics, failure != null ? failure.getString() : "", cardY + 33, PaperUi.ERROR);
 			case WORKING -> centered(graphics, Component.translatable(TEXT + "status.waiting").getString(), cardY + 20, PaperUi.PENDING);
-			case READY -> centered(graphics, Component.translatable(TEXT + (rows.isEmpty() ? "preview.none" : "preview.changes")).getString(),
-					rows.isEmpty() ? cardY + 33 : cardY + 20, PaperUi.INK_SOFT);
+			// with changes to show the row under the title stays free: the waiting line of WORKING takes it
+			case READY -> {
+				if (rows.isEmpty()) {
+					centered(graphics, Component.translatable(TEXT + "preview.none").getString(), cardY + 33, PaperUi.INK_SOFT);
+				}
+			}
 		}
 		if (rows.stream().anyMatch(row -> row.restart() != ConfigEntry.Restart.NONE)) {
 			centered(graphics, Component.translatable(TEXT + "preview.restart").getString(), cardY + cardHeight - 37, PaperUi.PENDING);

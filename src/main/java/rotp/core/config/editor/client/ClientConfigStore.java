@@ -137,7 +137,7 @@ public final class ClientConfigStore implements ConfigStore {
 					List.of(), key);
 		}
 		else if (tell) {
-			notice = new Notice(Severity.OK, ConfigEditSession.TEXT + "status.saved", List.of(), key);
+			notice = new Notice(Severity.OK, null, List.of(), key);
 		}
 		return result;
 	}

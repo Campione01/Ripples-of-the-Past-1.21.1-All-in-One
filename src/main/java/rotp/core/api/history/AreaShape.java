@@ -24,8 +24,8 @@ import net.minecraft.world.phys.AABB;
 public record AreaShape(BlockPos centre, int radiusBlocks, int upBlocks, int downBlocks) {
 	public static final int MAX_RADIUS_BLOCKS = 64;
 	public static final int MAX_HEIGHT_BLOCKS = 384;
-	/** Just enough for {@link #around} with a radius of 48 blocks, the largest place whose write was measured. */
-	public static final int MAX_CELLS = 700_000;
+	/** Just enough for {@link #around} with a radius of 56 blocks, the largest place whose write was measured. */
+	public static final int MAX_CELLS = 1_113_000;
 
 	public AreaShape {
 		centre = Objects.requireNonNull(centre, "centre").immutable();
