@@ -383,7 +383,7 @@ public final class HudLayoutScreen extends Screen implements IJojoMenuScreen {
 	/** A paper card over the dimmed page: the question before Reset all, and the two answers. */
 	private void renderConfirm(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
 		int cardWidth = Math.min(CONFIRM_WIDTH, windowWidth - 24);
-		int cardHeight = 12 + 10 + 16 + PaperUi.CONTROL_HEIGHT + 10;
+		int cardHeight = 12 + 10 + 10 + PaperUi.CONTROL_HEIGHT + 10;
 		int cardX = (width - cardWidth) / 2;
 		int cardY = (height - cardHeight) / 2;
 		graphics.pose().pushPose();

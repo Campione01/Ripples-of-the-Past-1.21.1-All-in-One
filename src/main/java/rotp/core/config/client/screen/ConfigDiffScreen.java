@@ -134,12 +134,12 @@ final class ConfigDiffScreen extends PaperDialog {
 		super.init();
 		int shownRows = Math.max(1, Math.min(rows.size(), 12));
 		boolean restart = rows.stream().anyMatch(row -> row.restart() != ConfigEntry.Restart.NONE);
-		int wanted = rows.isEmpty() ? 74 : 67 + (restart ? 11 : 0) + shownRows * ROW;
+		int wanted = rows.isEmpty() ? 74 : 54 + (restart ? 11 : 0) + shownRows * ROW;
 		placeCard(Math.max(260, Math.min(360, width - 40)), wanted);
 		int buttonY = cardY + cardHeight - 24;
 		diffList = null;
 		if (state == State.READY && !rows.isEmpty()) {
-			int listY = cardY + 33;
+			int listY = cardY + 20;
 			int listHeight = buttonY - 6 - listY - (restart ? 11 : 0);
 			diffList = addRenderableWidget(new DiffList(minecraft, cardX + 3, listY, cardWidth - 6, Math.max(ROW, listHeight), rows));
 			int half = (cardWidth - 26) / 2;
@@ -157,6 +157,10 @@ final class ConfigDiffScreen extends PaperDialog {
 		state = State.WORKING;
 		if (confirmButton != null) {
 			confirmButton.active = false;
+		}
+		// the waiting line takes the list's place, as loading and a failure do
+		if (diffList != null) {
+			diffList.visible = false;
 		}
 		confirm.accept(result -> {
 			if (result.status() == Status.OK) {
@@ -182,8 +186,7 @@ final class ConfigDiffScreen extends PaperDialog {
 		switch (state) {
 			case ASKING -> centered(graphics, Component.translatable(TEXT + "loading").getString(), cardY + 33, PaperUi.INK_SOFT);
 			case FAILED -> centered(graphics, failure != null ? failure.getString() : "", cardY + 33, PaperUi.ERROR);
-			case WORKING -> centered(graphics, Component.translatable(TEXT + "status.waiting").getString(), cardY + 20, PaperUi.PENDING);
-			// with changes to show the row under the title stays free: the waiting line of WORKING takes it
+			case WORKING -> centered(graphics, Component.translatable(TEXT + "status.waiting").getString(), cardY + 33, PaperUi.PENDING);
 			case READY -> {
 				if (rows.isEmpty()) {
 					centered(graphics, Component.translatable(TEXT + "preview.none").getString(), cardY + 33, PaperUi.INK_SOFT);
