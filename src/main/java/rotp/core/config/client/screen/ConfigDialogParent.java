@@ -21,4 +21,7 @@ interface ConfigDialogParent {
 	ConfigStore store();
 
 	void setStatus(Component text, boolean error);
+
+	/** A write was taken: the line of an earlier refusal goes. The classic look has no such line, its toasts go by themselves. */
+	default void clearStatus() {}
 }
