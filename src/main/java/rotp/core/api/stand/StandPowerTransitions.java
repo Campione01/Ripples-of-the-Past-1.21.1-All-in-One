@@ -30,7 +30,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.OwnableEntity;
 
 /**
  * Server-authoritative Stand ownership changes for addons.
@@ -421,7 +420,8 @@ public final class StandPowerTransitions {
 		if (context == null || !power.isContextValid(context)) {
 			return Result.failed(Status.INVALID_CONTEXT);
 		}
-		if (refusesPowerEffect(power.getUser(), context, Intent.HARMFUL) || takesFromWholeCorpse(power.getUser(), context)) {
+		if (refusesPowerEffect(power.getUser(), context, Intent.HARMFUL)
+				|| SaintCorpseHolders.keepsStandFrom(power.getUser(), context.actor())) {
 			return Result.failed(Status.VETOED);
 		}
 		if (power.hasTemporaryLoan()) {
@@ -507,7 +507,8 @@ public final class StandPowerTransitions {
 		if (context == null || !power.isContextValid(context)) {
 			return Result.failed(Status.INVALID_CONTEXT);
 		}
-		if (refusesPowerEffect(power.getUser(), context, Intent.HARMFUL) || takesFromWholeCorpse(power.getUser(), context)) {
+		if (refusesPowerEffect(power.getUser(), context, Intent.HARMFUL)
+				|| SaintCorpseHolders.keepsStandFrom(power.getUser(), context.actor())) {
 			return Result.failed(Status.VETOED);
 		}
 		if (power.hasTemporaryLoan()) {
@@ -561,15 +562,23 @@ public final class StandPowerTransitions {
 				Kind.POWER, intent, false, actor)) != Verdict.PASS;
 	}
 
-	// The owner, R775: nobody else takes the Stand of a user who has the whole Saint's Corpse. Whoever owns a creature sees to
-	// the Stand it carries as the creature itself would.
-	private static boolean takesFromWholeCorpse(@Nullable LivingEntity target, TransitionContext context) {
-		Entity actor = context.actor();
-		if (target == null || actor == null || StandNullificationEvent.standUserOf(actor) == target
-				|| target instanceof OwnableEntity owned && actor.getUUID().equals(owned.getOwnerUUID())) {
-			return false;
+	/**
+	 * Who takes or replaces a Stand, for a veto that asks whose hand it is ({@link SaintCorpseHolders#keepsStandFrom}). The
+	 * actor the change names; for one made without a context, which names neither an actor nor a source, the user of the
+	 * ability that is running.
+	 *
+	 * <p>A change with a source of its own and no actor has nobody behind it, also while an ability runs: a user who dies of
+	 * one can lose their Stand to a rule of the world in the middle of it.</p>
+	 *
+	 * @return null when nobody does it. Server thread
+	 */
+	@Nullable
+	public static Entity takerOf(TransitionContext context) {
+		if (context.actor() != null || context != LEGACY_CONTEXT) {
+			return context.actor();
 		}
-		return SaintCorpseHolders.isStandUserWithAll(target);
+		PowerAbilityScope.Scope running = PowerAbilityScope.current();
+		return running != null ? running.user() : null;
 	}
 
 	private static Status evaluateVetoes(TransitionQuery query) {

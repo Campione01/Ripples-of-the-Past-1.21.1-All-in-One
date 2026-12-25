@@ -13,6 +13,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.OwnableEntity;
 import rotp.core.core.JojoMod;
 import rotp.core.powersystem.standpower.StandUtil;
 
@@ -80,6 +81,21 @@ public final class SaintCorpseHolders {
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * Whether the corpse keeps a Stand from the one who would take or replace it: its user has every part, and it is somebody
+	 * else's hand. The user's own hand, also through their Stand, and that of the owner of the creature that carries the Stand
+	 * go through as ever.
+	 *
+	 * @param target the user of the Stand
+	 * @param taker  who does it; null when nobody does (a command, a world rule), which nothing is kept from. For a change
+	 *               announced by the core see {@link StandPowerTransitions#takerOf}
+	 */
+	public static boolean keepsStandFrom(@Nullable LivingEntity target, @Nullable Entity taker) {
+		return target != null && taker != null && StandNullificationEvent.standUserOf(taker) != target
+				&& !(target instanceof OwnableEntity owned && taker.getUUID().equals(owned.getOwnerUUID()))
+				&& isStandUserWithAll(target);
 	}
 
 	/**
