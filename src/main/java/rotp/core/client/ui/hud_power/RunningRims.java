@@ -1,0 +1,80 @@
+package rotp.core.client.ui.hud_power;
+
+import java.util.List;
+
+import javax.annotation.Nullable;
+
+import rotp.core.client.ui.UiLook;
+import rotp.core.client.ui.hud_power.PowerHudControlsElement.AbilityBindUI;
+import rotp.core.client.ui.hud_power.PowerHudControlsElement.BindUI;
+import rotp.core.client.ui.hud_power.PowerHudControlsElement.HotbarSlotUI;
+import rotp.core.client.ui.hud_power.PowerHudControlsElement.HotbarUILine;
+import com.mojang.blaze3d.systems.RenderSystem;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.util.FastColor.ARGB32;
+
+/** Draws the {@link RunningRim} of every slot of the skill bar whose skill has a time that runs (Ability#cl_timeLeftShare). */
+final class RunningRims {
+	private RunningRims() {}
+
+	/** Asks the abilities, once a frame, before anything of the bar is drawn. */
+	static void prepare(List<BindUI> binds, List<HotbarUILine> hotbars, Minecraft mc, float partialTick) {
+		for (BindUI bind : binds) {
+			for (AbilityBindUI ability : bind.abilities.values()) {
+				prepare(ability, mc, partialTick);
+			}
+		}
+		for (HotbarUILine hotbar : hotbars) {
+			for (HotbarSlotUI slot : hotbar.slots) {
+				if (slot.sprite != null) {
+					prepare(slot.sprite, mc, partialTick);
+				}
+			}
+		}
+	}
+
+	private static void prepare(AbilityBindUI ability, Minecraft mc, float partialTick) {
+		ability.runningStep = mc.player != null ? RunningRim.step(ability.ability.ability.cl_timeLeftShare(mc.player, partialTick)) : 0;
+	}
+
+	/** Over all the keys' rows: they stand edge to edge, and each covers the lowest line of the one above it. */
+	static void drawOnKeys(GuiGraphics guiGraphics, List<BindUI> binds, int x, int y, int alpha) {
+		for (BindUI bind : binds) {
+			int slotX = x + bind.keybindWidth;
+			for (AbilityBindUI ability : bind.abilities.values()) {
+				draw(guiGraphics, slotX, y + bind.y, ability, UiLook.classic() && ability.framed, alpha);
+				slotX += PowerHudControlsElement.SLOT_WIDTH;
+			}
+		}
+	}
+
+	/** Under the frame of the chosen slot, which may be the neighbour's. */
+	static void drawOnOthers(GuiGraphics guiGraphics, HotbarUILine hotbar, int x, int y, int alpha) {
+		for (HotbarSlotUI slot : hotbar.slots) {
+			if (slot != hotbar.selected && slot.sprite != null) {
+				draw(guiGraphics, x, y, slot.sprite, false, alpha);
+			}
+			x += PowerHudControlsElement.SLOT_WIDTH;
+		}
+	}
+
+	/** Whether it takes the place of the chosen frame on this slot of the R775 look. */
+	static boolean replacesChosen(@Nullable AbilityBindUI chosen) {
+		return RunningRim.SHOWN == RunningRim.Way.AS_CHOSEN && chosen != null && chosen.runningStep > 0;
+	}
+
+	static void draw(GuiGraphics guiGraphics, int x, int y, AbilityBindUI ability, boolean chosen, int alpha) {
+		if (ability.runningStep <= 0) {
+			return;
+		}
+		List<RunningRim.Fill> fills = UiLook.classic() ? RunningRim.classic(ability.runningStep, chosen)
+				: RunningRim.steel(RunningRim.SHOWN, ability.runningStep, chosen, ability.rim == SkillSprite.PRESSED);
+		for (RunningRim.Fill fill : fills) {
+			guiGraphics.fill(x + fill.x0(), y + fill.y0(), x + fill.x1(), y + fill.y1(), ARGB32.multiply(fill.color(), alpha));
+		}
+		RenderSystem.enableBlend();
+		RenderSystem.defaultBlendFunc();
+	}
+}

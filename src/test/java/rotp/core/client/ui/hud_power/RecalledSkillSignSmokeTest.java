@@ -27,10 +27,12 @@ public final class RecalledSkillSignSmokeTest {
 				"another power's skill is not the Stand's to light");
 
 		String hud = compact(source("client/ui/hud_power/PowerHudControlsElement.java"));
-		require(count(hud, "&&runsWithStandRecalled(") == 3 && count(hud, "{fillRunningWithStandRecalled(guiGraphics,x,y);}") == 2
+		require(count(hud, "&&goesOn(") == 2 && hud.contains("returnability.runningStep>0||runsWithStandRecalled(ability,mc);")
+				&& count(hud, "&&runsWithStandRecalled(") == 1 && count(hud, "{fillRunningWithStandRecalled(guiGraphics,x,y);}") == 2
 				&& count(hud, ".rim=steelRim(ability,") == 2,
 				"both the key binds and the hotbar slots draw the sign, gold behind the icon or as the slot's rim by the look");
-		require(hud.contains("ability.abilityId.powerClass()==PowerClass.STAND,()->ability.cl_runsWithStandRecalled(mc.player))"),
+		require(hud.contains("ability.abilityId.powerClass()==PowerClass.STAND,"
+				+ "()->abilityUi.runningStep>0||ability.cl_runsWithStandRecalled(mc.player))"),
 				"the HUD asks the ability itself, for the client's player");
 		String ability = compact(source("powersystem/ability/Ability.java"));
 		require(ability.contains("publicbooleancl_runsWithStandRecalled(LivingEntityuser){returnfalse;}"),
