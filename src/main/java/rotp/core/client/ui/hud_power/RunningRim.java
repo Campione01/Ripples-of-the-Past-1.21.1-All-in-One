@@ -3,10 +3,13 @@ package rotp.core.client.ui.hud_power;
 import java.util.ArrayList;
 import java.util.List;
 
+import net.minecraft.util.FastColor.ARGB32;
+import net.minecraft.util.Mth;
+
 /**
  * The gold round the slot of a skill that stays on for a set time (Ability#cl_timeLeftShare): it stands still and gets
- * darker as a whole, in steps, and is gone when the time is. Never wider than the chosen slot's frame: one column further
- * and it would lie over the neighbour's icon. Kept free of client classes for the tests.
+ * darker as a whole, little by little, and is gone when the time is. Never wider than the chosen slot's frame: one column
+ * further and it would lie over the neighbour's icon. Kept free of client classes for the tests.
  */
 public final class RunningRim {
 	/** Where it lies on a chosen slot of the R775 look. */
@@ -18,10 +21,11 @@ public final class RunningRim {
 	}
 
 	static final Way SHOWN = Way.AS_CHOSEN;
-	/** Of what is left of the time each is as long. */
-	static final int STEPS = 5;
 
-	/** By step, the darkest first: the gold, the ink round it, and the bevel in it, towards the light and away from it. */
+	/**
+	 * What it goes through from the end of the time to its beginning, as far from one to the next: the gold, the ink round it,
+	 * and the bevel in it, towards the light and away from it.
+	 */
 	private static final int[] GOLD = { 0xFF78541A, 0xFF9E7222, 0xFFC4932C, 0xFFE5B53A, 0xFFFFD64C };
 	private static final int[] INK = { 0xFF1A140C, 0xFF20180F, 0xFF261D11, 0xFF2A2012, 0xFF2E220E };
 	private static final int[] BEVEL_LIT_SIDE = { 0xFF2A1E0E, 0xFF342611, 0xFF403014, 0xFF4C3714, 0xFF584016 };
@@ -32,16 +36,20 @@ public final class RunningRim {
 
 	private RunningRim() {}
 
-	/** How bright it is: {@link #STEPS} at the beginning, 1 at the end, 0 when nothing runs. {@code left}: 1 to 0. */
-	public static int step(float left) {
-		return left > 0 ? Math.min(STEPS, (int) Math.ceil(left * STEPS)) : 0;
+	private static int tone(int[] tones, float left) {
+		float at = Mth.clamp(left, 0, 1) * (tones.length - 1);
+		int under = Math.min((int) at, tones.length - 2);
+		return ARGB32.lerp(at - under, tones[under], tones[under + 1]);
 	}
 
-	/** In the R775 look. {@code step}: 1 or more. */
-	static List<Fill> steel(Way way, int step, boolean chosen, boolean pressed) {
+	/** In the R775 look. {@code left}: share of the time; none is left, nothing is drawn. */
+	static List<Fill> steel(Way way, float left, boolean chosen, boolean pressed) {
+		if (left <= 0) {
+			return List.of();
+		}
 		List<Fill> fills = new ArrayList<>();
 		int size = SkillSprite.SLOT_SIZE;
-		int gold = GOLD[step - 1];
+		int gold = tone(GOLD, left);
 		if (way == Way.AROUND_CHOSEN) {
 			if (chosen) {
 				frame(fills, -1, -2, size + 1, size + 2, false, gold);
@@ -52,12 +60,12 @@ public final class RunningRim {
 			}
 			return fills;
 		}
-		int ink = INK[step - 1];
+		int ink = tone(INK, left);
 		frame(fills, -1, -1, size + 1, size + 1, false, ink);
 		frame(fills, 0, 0, size, size, true, gold);
 		if (chosen) {
-			int litSide = pressed ? ink : BEVEL_LIT_SIDE[step - 1];
-			int farSide = pressed ? gold : BEVEL_FAR_SIDE[step - 1];
+			int litSide = pressed ? ink : tone(BEVEL_LIT_SIDE, left);
+			int farSide = pressed ? gold : tone(BEVEL_FAR_SIDE, left);
 			fills.add(new Fill(1, 1, size - 1, 2, litSide));
 			fills.add(new Fill(1, 2, 2, size - 1, litSide));
 			fills.add(new Fill(2, size - 2, size - 1, size - 1, farSide));
@@ -66,12 +74,15 @@ public final class RunningRim {
 		return fills;
 	}
 
-	/** In the classic look, square as the official frames, which all stay. {@code step}: 1 or more. */
-	static List<Fill> classic(int step, boolean chosen) {
+	/** In the classic look, square as the official frames, which all stay. {@code left}: as in the other. */
+	static List<Fill> classic(float left, boolean chosen) {
+		if (left <= 0) {
+			return List.of();
+		}
 		List<Fill> fills = new ArrayList<>();
 		int size = SkillSprite.SLOT_SIZE;
 		int over = chosen ? 2 : 1;
-		frame(fills, -1, -over, size + 1, size + over, true, GOLD[step - 1]);
+		frame(fills, -1, -over, size + 1, size + over, true, tone(GOLD, left));
 		return fills;
 	}
 

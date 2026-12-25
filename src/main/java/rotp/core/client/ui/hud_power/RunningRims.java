@@ -36,7 +36,7 @@ final class RunningRims {
 	}
 
 	private static void prepare(AbilityBindUI ability, Minecraft mc, float partialTick) {
-		ability.runningStep = mc.player != null ? RunningRim.step(ability.ability.ability.cl_timeLeftShare(mc.player, partialTick)) : 0;
+		ability.timeLeft = mc.player != null ? ability.ability.ability.cl_timeLeftShare(mc.player, partialTick) : 0;
 	}
 
 	/** Over all the keys' rows: they stand edge to edge, and each covers the lowest line of the one above it. */
@@ -62,15 +62,15 @@ final class RunningRims {
 
 	/** Whether it takes the place of the chosen frame on this slot of the R775 look. */
 	static boolean replacesChosen(@Nullable AbilityBindUI chosen) {
-		return RunningRim.SHOWN == RunningRim.Way.AS_CHOSEN && chosen != null && chosen.runningStep > 0;
+		return RunningRim.SHOWN == RunningRim.Way.AS_CHOSEN && chosen != null && chosen.timeLeft > 0;
 	}
 
 	static void draw(GuiGraphics guiGraphics, int x, int y, AbilityBindUI ability, boolean chosen, int alpha) {
-		if (ability.runningStep <= 0) {
+		List<RunningRim.Fill> fills = UiLook.classic() ? RunningRim.classic(ability.timeLeft, chosen)
+				: RunningRim.steel(RunningRim.SHOWN, ability.timeLeft, chosen, ability.rim == SkillSprite.PRESSED);
+		if (fills.isEmpty()) {
 			return;
 		}
-		List<RunningRim.Fill> fills = UiLook.classic() ? RunningRim.classic(ability.runningStep, chosen)
-				: RunningRim.steel(RunningRim.SHOWN, ability.runningStep, chosen, ability.rim == SkillSprite.PRESSED);
 		for (RunningRim.Fill fill : fills) {
 			guiGraphics.fill(x + fill.x0(), y + fill.y0(), x + fill.x1(), y + fill.y1(), ARGB32.multiply(fill.color(), alpha));
 		}

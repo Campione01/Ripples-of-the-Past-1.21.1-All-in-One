@@ -426,8 +426,8 @@ public class PowerHudControlsElement extends HudElement {
 		/** The R775 look: its key is down or was just clicked, and the rim that says what the slot does (null at rest). */
 		boolean pressed;
 		@Nullable SkillSprite rim;
-		/** How bright the gold round it is while a time of its skill's runs, 0 when none does ({@link RunningRim#step}). */
-		int runningStep;
+		/** What is left of its skill's time while one runs (Ability#cl_timeLeftShare), 0 when none does. */
+		float timeLeft;
 		/** The classic look: the official selection lies on this key's slot now. */
 		boolean framed;
 	}
@@ -1370,12 +1370,12 @@ public class PowerHudControlsElement extends HudElement {
 		Ability ability = abilityUi.ability.ability;
 		return mc.player != null && showsRunningWithStandRecalled(StandUtil.getSummonedStand(mc.player) != null,
 				ability.abilityId.powerClass() == PowerClass.STAND,
-				() -> abilityUi.runningStep > 0 || ability.cl_runsWithStandRecalled(mc.player));
+				() -> abilityUi.timeLeft > 0 || ability.cl_runsWithStandRecalled(mc.player));
 	}
 
 	/** The classic look has one sign for both, the gold behind the icon. */
 	private static boolean goesOn(AbilityBindUI ability, Minecraft mc) {
-		return ability.runningStep > 0 || runsWithStandRecalled(ability, mc);
+		return ability.timeLeft > 0 || runsWithStandRecalled(ability, mc);
 	}
 
 	private static void fillRunningWithStandRecalled(GuiGraphics guiGraphics, int x, int y) {
@@ -1528,7 +1528,7 @@ public class PowerHudControlsElement extends HudElement {
 	private static SkillSprite steelRim(AbilityBindUI ability, boolean locked, boolean active, Minecraft mc) {
 		boolean heldReadyToFire = slotHeldReadyToFire(ability, mc);
 		return SkillBarFrames.rim(locked, heldReadyToFire, ability.pressed, !heldReadyToFire && runsWithStandRecalled(ability, mc),
-				active || ability.runningStep > 0, slotUsable(ability), SkillBarFrames.heldLit(Util.getMillis()));
+				active || ability.timeLeft > 0, slotUsable(ability), SkillBarFrames.heldLit(Util.getMillis()));
 	}
 
 	private static void renderSteelRim(GuiGraphics guiGraphics, int x, int y, AbilityBindUI ability, boolean over, int alpha) {
