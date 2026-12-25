@@ -16,13 +16,14 @@ import net.neoforged.neoforge.common.NeoForge;
  * any more, and nothing has changed yet; what goes back is planned right after. {@link ZeroingEvent} follows once the
  * rewind is done.
  *
+ * <p>Who listens at which {@link net.neoforged.bus.api.EventPriority}, and only the first of them may cancel:</p>
  * <ul>
- * <li>Whoever does not let it happen, for the zeroing cannot touch them or what they did, cancels it. They listen at
- * {@link net.neoforged.bus.api.EventPriority#HIGH} and change nothing: another may cancel after them.</li>
- * <li>Whoever keeps records of deeds of their own takes back what this user may take back, and the rewind starts from
- * the world as that leaves it. They listen at the normal priority or a lower one, and not to a cancelled event: nobody
- * can cancel it any more by then.</li>
- * <li>The highest and the lowest priority are for those who only look at how things are before and after that.</li>
+ * <li>HIGHEST: whoever does not let it happen, for the zeroing cannot touch them or what they did, cancels it. They only
+ * ask and change nothing: another may cancel after them.</li>
+ * <li>HIGH: whoever has to note or begin something before anything is taken back.</li>
+ * <li>NORMAL: whoever keeps records of deeds of their own takes back what this user may take back, and the rewind starts
+ * from the world as that leaves it.</li>
+ * <li>LOWEST: whoever began something at HIGH ends it. No listener hears of a cancelled event, so nothing stays open.</li>
  * </ul>
  */
 public final class ZeroingStartEvent extends Event implements ICancellableEvent {

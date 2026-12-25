@@ -251,7 +251,7 @@ public final class WorldHistorySquareGameTests {
 		Consumer<ZeroingStartEvent> refuses = event -> event.setCanceled(event.getPlayers().contains(proof));
 		Consumer<ZeroingStartEvent> takesBack = event -> takingBack.add(event.getPlayers());
 		NeoForge.EVENT_BUS.addListener(ZeroingStartEvent.class, takesBack);
-		NeoForge.EVENT_BUS.addListener(EventPriority.HIGH, ZeroingStartEvent.class, refuses);
+		NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, ZeroingStartEvent.class, refuses);
 		scene.afterTest(() -> {
 			NeoForge.EVENT_BUS.unregister(takesBack);
 			NeoForge.EVENT_BUS.unregister(refuses);
