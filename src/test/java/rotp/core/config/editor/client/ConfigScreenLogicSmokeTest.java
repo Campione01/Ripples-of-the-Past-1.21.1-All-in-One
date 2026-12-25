@@ -1431,6 +1431,7 @@ public final class ConfigScreenLogicSmokeTest {
 				"the accepted value must show and nothing stay pending");
 		ConfigStore.Notice notice = session.takeNotice();
 		check(notice != null && notice.severity() == ConfigStore.Severity.OK, "an accepted edit must be reported");
+		check(notice.textKey() == null, "an accepted edit has no line of its own: " + notice);
 	}
 
 	private static void aRefusalLeavesTheOldValueAndSaysSo() {

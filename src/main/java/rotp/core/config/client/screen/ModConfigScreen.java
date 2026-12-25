@@ -566,8 +566,11 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 			return false;
 		}
 		boolean error = notice.severity() == ConfigStore.Severity.ERROR;
-		setStatus(Component.translatable(notice.textKey(), notice.args().toArray()), error);
-		if (error) {
+		if (!error) {
+			clearStatus();
+		}
+		else {
+			setStatus(Component.translatable(notice.textKey(), notice.args().toArray()), true);
 			closing = false;
 			if (notice.flashKey() != null) {
 				refusedAt.put(notice.flashKey(), now);
@@ -581,6 +584,11 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		statusText = text;
 		statusColor = error ? PaperUi.ERROR : PaperUi.ON;
 		statusUntil = Util.getMillis() + (error ? ERROR_NOTICE_MILLIS : OK_NOTICE_MILLIS);
+	}
+
+	@Override
+	public void clearStatus() {
+		statusText = null;
 	}
 
 	@Override
