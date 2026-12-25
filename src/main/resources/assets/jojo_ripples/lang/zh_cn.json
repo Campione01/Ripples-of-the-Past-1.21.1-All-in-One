@@ -229,7 +229,6 @@
   "jojo_ripples.config.screen.reset_all_title": "重置全部%s设置？",
   "jojo_ripples.config.screen.confirm_reset": "重置",
   "jojo_ripples.config.neoforge_reset.title": "重置此页？",
-  "jojo_ripples.config.neoforge_reset.confirm": "将此页全部设置恢复为默认值。点击“完成”前可撤销。",
   "jojo_ripples.config.screen.default": "默认：%s",
   "jojo_ripples.config.screen.range": "%s 到 %s",
   "jojo_ripples.config.screen.range_from": "%s 或以上",

@@ -378,7 +378,6 @@
   "jojo_ripples.config.screen.reset_all_title": "Сбросить все настройки: %s?",
   "jojo_ripples.config.screen.confirm_reset": "Сбросить",
   "jojo_ripples.config.neoforge_reset.title": "Сбросить эту страницу?",
-  "jojo_ripples.config.neoforge_reset.confirm": "Сбрасывает все настройки на этой странице к исходным. Отмена возвращает изменения до нажатия «Готово».",
   "jojo_ripples.config.screen.default": "По умолчанию: %s",
   "jojo_ripples.config.screen.range": "От %s до %s",
   "jojo_ripples.config.screen.range_from": "%s и больше",

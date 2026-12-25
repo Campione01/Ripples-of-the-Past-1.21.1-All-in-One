@@ -136,9 +136,9 @@ public final class ConfigResetGuardSmokeTest {
 	private static void theTextIsInThreeLanguages() throws IOException {
 		for (String locale : List.of("en_us", "zh_cn", "zh_tw")) {
 			JsonObject lang = JsonParser.parseString(read("src/main/resources/assets/jojo_ripples/lang/" + locale + ".json")).getAsJsonObject();
-			for (String key : List.of(ConfigResetGuard.TITLE, ConfigResetGuard.MESSAGE)) {
-				check(lang.has(key) && !lang.get(key).getAsString().isBlank(), locale + " lacks " + key);
-			}
+			check(lang.has(ConfigResetGuard.TITLE) && !lang.get(ConfigResetGuard.TITLE).getAsString().isBlank(),
+					locale + " lacks " + ConfigResetGuard.TITLE);
+			check(!lang.has("jojo_ripples.config.neoforge_reset.confirm"), locale + " still explains the reset under its question");
 		}
 	}
 
