@@ -155,8 +155,8 @@ public final class WorldHistorySquareGameTests {
 						+ player.getInventory().getItem(0) + ", not at " + placeThen.get(player.getUUID()));
 	}
 
-	// Creatures that were there, died, were born, walked in and arrived by a portal since, some of them named by the
-	// request; a block in the square and one out of it.
+	// Creatures that were there, went far away, died, were born, walked in and arrived by a portal since, some of them
+	// named by the request; a block in the square and one out of it.
 	@GameTest(template = "empty", timeoutTicks = 100, batch = BATCH + "beings")
 	public static void onlyWhatIsInTheSquareGoesBack(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
@@ -172,6 +172,8 @@ public final class WorldHistorySquareGameTests {
 		scene.afterTest(() -> WorldHistoryDataGameTests.clearFarPlace(level, far, farStone));
 		Pig left = pig(level, scene.at(2, 2, 3));
 		Pig goes = pig(level, scene.at(4, 2, 3));
+		Pig away = pig(level, scene.at(3, 2, 4));
+		Vec3 awayThen = away.position();
 		Pig revived = pig(level, scene.at(2, 2, 1));
 		Pig dead = pig(level, scene.at(4, 2, 1));
 		Pig walker = pig(level, in(scene, far, 8, 8));
@@ -188,6 +190,7 @@ public final class WorldHistorySquareGameTests {
 			left.setCustomName(Component.literal("since"));
 			goes.setCustomName(Component.literal("since"));
 			goes.setPos(goes.position().add(0.0, 2.0, 0.0));
+			away.setPos(in(scene, far, 4, 8).getBottomCenter());
 			stranger.setCustomName(Component.literal("since"));
 			revived.kill();
 			dead.kill();
@@ -208,6 +211,8 @@ public final class WorldHistorySquareGameTests {
 		// a creature that has died is there for twenty ticks more
 		helper.runAfterDelay(30, () -> {
 			helper.assertTrue(revived.isRemoved() && dead.isRemoved(), "Fixture: two have died");
+			helper.assertTrue(session.beingsAway().equals(List.of(away)), "out of the square, and to be fetched back, are "
+					+ session.beingsAway());
 			scene.rewind(session, RewindRequest.EVERYTHING.leaving(left.getUUID(), dead.getUUID(),
 					born.getFirst().getUUID()));
 		});
@@ -215,6 +220,7 @@ public final class WorldHistorySquareGameTests {
 			scene.rewound();
 			helper.assertTrue(level.getEntity(left.getUUID()) == left && left.hasCustomName(), "who is named stays");
 			assertBack(helper, "what was there", goes, placeThen);
+			assertBack(helper, "what went far away", away, awayThen);
 			assertBack(helper, "what died and is not named", revived, revivedThen);
 			helper.assertTrue(level.getEntity(dead.getUUID()) == null, "what died and is named stays dead");
 			assertBack(helper, "what walked in", walker, border);
@@ -259,9 +265,9 @@ public final class WorldHistorySquareGameTests {
 		AABB region = AABB.ofSize(user.position(), 32.0, 32.0, 32.0);
 		long point = scene.level.getGameTime() - 1L;
 
-		helper.assertTrue(!ZeroingStartEvent.post(user, scene.level, region, point, Set.of(user.getUUID(), proof))
+		helper.assertTrue(!ZeroingStartEvent.post(user, scene.level, region, point, Set.of(user.getUUID(), proof), List.of())
 				&& takingBack.isEmpty(), "somebody refused it, and it was told to " + takingBack.size() + " who take back");
-		helper.assertTrue(ZeroingStartEvent.post(user, scene.level, region, point, Set.of(user.getUUID()))
+		helper.assertTrue(ZeroingStartEvent.post(user, scene.level, region, point, Set.of(user.getUUID()), List.of())
 				&& takingBack.equals(List.of(Set.of(user.getUUID()))), "nobody refused it, and they were told " + takingBack);
 		helper.succeed();
 	}

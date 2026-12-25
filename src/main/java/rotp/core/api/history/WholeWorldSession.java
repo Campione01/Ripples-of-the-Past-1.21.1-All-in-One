@@ -1,9 +1,11 @@
 package rotp.core.api.history;
 
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 
@@ -34,4 +36,12 @@ public interface WholeWorldSession extends HistorySession {
 	 * the mark, else everybody who was online then or later. Empty before the mark is taken and after the session closed.
 	 */
 	Set<UUID> playersReached();
+
+	/**
+	 * Creatures and things in memory that a rewind, as things stand, fetches back from outside the square if the request
+	 * leaves out nobody: they were in it at the mark or came in since, and have left it. No players. What has gone out of
+	 * memory with its chunk is not among them. Goes through all entities of the server, on the server thread. Empty under
+	 * any range but {@link WholeWorldRequest.Range#SQUARE}, before the mark is taken and after the session closed.
+	 */
+	List<Entity> beingsAway();
 }

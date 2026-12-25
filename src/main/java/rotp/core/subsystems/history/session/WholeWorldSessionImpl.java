@@ -1,5 +1,6 @@
 package rotp.core.subsystems.history.session;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -176,6 +177,24 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 		Set<UUID> reached = new HashSet<>(inSquare);
 		reached.retainAll(players.keySet());
 		return reached;
+	}
+
+	@Override
+	public List<Entity> beingsAway() {
+		if (!ofSquare() || ledger.marked.isEmpty()) {
+			return List.of();
+		}
+		List<Entity> away = new ArrayList<>();
+		for (ServerLevel level : runtime.server.getAllLevels()) {
+			InMemoryEntities.forEach(level, entity -> {
+				if (!entity.isRemoved() && ledger.marked.containsKey(entity.getUUID())
+						&& !reaches(level.dimension(), entity.chunkPosition().toLong())
+						&& !StandProofHistory.isItself(entity)) {
+					away.add(entity);
+				}
+			});
+		}
+		return away;
 	}
 
 	/** See {@link #standHolders}; null if the mark has none. */
