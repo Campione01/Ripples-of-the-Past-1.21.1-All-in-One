@@ -153,19 +153,26 @@ final class KeptStands {
 	void liesThere(Entity entity) {
 		UUID disc = entity instanceof ItemEntity item ? StandDiscItem.discId(item.getItem()) : null;
 		StandInstance stand = disc != null ? StandDiscItem.getStandInstance(((ItemEntity) entity).getItem()) : null;
-		if (stand != null && isStranger(entity)) {
-			wentOnto(disc, stand.getStandId());
+		if (stand != null && isStranger(entity) && !discs.containsKey(disc) && !recordThen.get().isOnRecord(disc)
+				&& !wentOnto(disc, stand.getStandId())) {
+			hasGot(StandFamilies.identityOf(stand.getStandId()), 1, true);
 		}
 	}
 
-	/** Whether it is known whose Stand went onto a disc since the mark. Then nobody has got one by that. */
+	/**
+	 * Whether it is known whose Stand went onto a disc made since the mark. Then nobody has got one by that. If whoever it
+	 * was made of had no such Stand at the mark, they had it from somebody else, and nobody knows from whom.
+	 */
 	private boolean wentOnto(UUID disc, ResourceLocation stand) {
-		Side whose = recordThen.get().isOnRecord(disc) ? null
-				: moves.firstGiver(session.movesAtMark(), form -> disc.equals(StandDiscItem.discId(form.stack(1))));
-		if (whose != null) {
-			onDiscs.computeIfAbsent(whose.who(), key -> new HashSet<>()).add(StandFamilies.identityOf(stand));
+		ResourceLocation family = StandFamilies.identityOf(stand);
+		Side madeOf = moves.firstGiver(session.movesAtMark(), form -> disc.equals(StandDiscItem.discId(form.stack(1))));
+		EntityImage then = madeOf == null ? null
+				: session.players.getOrDefault(madeOf.who(), session.ledger.marked.get(madeOf.who()));
+		boolean wasTheirs = then != null && familiesIn(then.data().decode()).contains(family);
+		if (wasTheirs) {
+			onDiscs.computeIfAbsent(madeOf.who(), key -> new HashSet<>()).add(family);
 		}
-		return whose != null;
+		return wasTheirs;
 	}
 
 	private boolean isStranger(Entity entity) {
@@ -210,10 +217,13 @@ final class KeptStands {
 		}
 		more.forEach((family, count) -> {
 			if (count > 0) {
-				(stranger && !StandUniqueness.isOneAtATime(server, family) ? gotElsewhere : got)
-						.merge(family, count, Integer::sum);
+				hasGot(family, count, stranger);
 			}
 		});
+	}
+
+	private void hasGot(ResourceLocation family, int count, boolean stranger) {
+		(stranger && !StandUniqueness.isOneAtATime(server, family) ? gotElsewhere : got).merge(family, count, Integer::sum);
 	}
 
 	private static void add(Map<ResourceLocation, Integer> families, @Nullable ResourceLocation stand, int count) {
