@@ -42,6 +42,13 @@ public final class RunningRim {
 		return ARGB32.lerp(at - under, tones[under], tones[under + 1]);
 	}
 
+	/** Beside a chosen slot in the R775 look, whose frame is open in the middle: the column that would show in there is left out. */
+	static List<Fill> steelBesideChosen(Way way, float left, boolean chosenIsToTheRight) {
+		List<Fill> fills = steel(way, left, false, false);
+		int column = chosenIsToTheRight ? SkillSprite.SLOT_SIZE : -1;
+		return fills.stream().filter(fill -> fill.x0() != column).toList();
+	}
+
 	/** In the R775 look. {@code left}: share of the time; none is left, nothing is drawn. */
 	static List<Fill> steel(Way way, float left, boolean chosen, boolean pressed) {
 		if (left <= 0) {

@@ -52,9 +52,17 @@ final class RunningRims {
 
 	/** Under the frame of the chosen slot, which may be the neighbour's. */
 	static void drawOnOthers(GuiGraphics guiGraphics, HotbarUILine hotbar, int x, int y, int alpha) {
-		for (HotbarSlotUI slot : hotbar.slots) {
-			if (slot != hotbar.selected && slot.sprite != null) {
-				draw(guiGraphics, x, y, slot.sprite, false, alpha);
+		int chosen = hotbar.selected != null ? hotbar.slots.indexOf(hotbar.selected) : -1;
+		for (int i = 0; i < hotbar.slots.size(); i++) {
+			AbilityBindUI ability = hotbar.slots.get(i).sprite;
+			if (i != chosen && ability != null) {
+				boolean besideChosen = chosen >= 0 && Math.abs(chosen - i) == 1;
+				if (besideChosen && !UiLook.classic()) {
+					draw(guiGraphics, x, y, RunningRim.steelBesideChosen(RunningRim.SHOWN, ability.timeLeft, chosen > i), alpha);
+				}
+				else {
+					draw(guiGraphics, x, y, ability, false, alpha);
+				}
 			}
 			x += PowerHudControlsElement.SLOT_WIDTH;
 		}
@@ -66,8 +74,11 @@ final class RunningRims {
 	}
 
 	static void draw(GuiGraphics guiGraphics, int x, int y, AbilityBindUI ability, boolean chosen, int alpha) {
-		List<RunningRim.Fill> fills = UiLook.classic() ? RunningRim.classic(ability.timeLeft, chosen)
-				: RunningRim.steel(RunningRim.SHOWN, ability.timeLeft, chosen, ability.rim == SkillSprite.PRESSED);
+		draw(guiGraphics, x, y, UiLook.classic() ? RunningRim.classic(ability.timeLeft, chosen)
+				: RunningRim.steel(RunningRim.SHOWN, ability.timeLeft, chosen, ability.rim == SkillSprite.PRESSED), alpha);
+	}
+
+	private static void draw(GuiGraphics guiGraphics, int x, int y, List<RunningRim.Fill> fills, int alpha) {
 		if (fills.isEmpty()) {
 			return;
 		}
