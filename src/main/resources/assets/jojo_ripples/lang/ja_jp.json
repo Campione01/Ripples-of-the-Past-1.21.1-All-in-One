@@ -2497,7 +2497,7 @@
   "jojo.message.action_condition.": "",
   "jojo.message.action_condition.already_tamed": "この動物はすでに懐いている",
   "jojo.message.action_condition.already_vampire": "相手はすでに吸血鬼だ",
-  "jojo.message.action_condition.barrier": "これ以上結界を張れない",
+  "jojo.message.action_condition.barrier": "これ以上結界を置くことはできません",
   "jojo.message.action_condition.block_target": "ブロックを狙う必要がある",
   "jojo.message.action_condition.blood": "この生き物では喉の渇きを満たすことはできない",
   "jojo.message.action_condition.cant_become_vampire": "そいつは吸血鬼になれない",
