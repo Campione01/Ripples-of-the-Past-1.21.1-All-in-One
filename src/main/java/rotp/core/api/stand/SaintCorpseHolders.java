@@ -10,6 +10,7 @@ import org.jetbrains.annotations.ApiStatus;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import rotp.core.core.JojoMod;
@@ -79,6 +80,29 @@ public final class SaintCorpseHolders {
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * For an attack that borrows the damage type of the void or of the kill command, from which the corpse saves nobody.
+	 * The damage stays what it is for everybody and everything else: its type, its message, nobody's kill. Only the corpse
+	 * takes it for the blow it is, which costs one part.
+	 *
+	 * @param borrowed the damage as the attack would deal it, without a place of its own
+	 */
+	public static DamageSource asAttack(DamageSource borrowed) {
+		return new Attack(borrowed);
+	}
+
+	/** Whether the damage comes from {@link #asAttack}. */
+	@ApiStatus.Internal
+	public static boolean isAttack(DamageSource source) {
+		return source instanceof Attack;
+	}
+
+	private static final class Attack extends DamageSource {
+		Attack(DamageSource borrowed) {
+			super(borrowed.typeHolder(), borrowed.getDirectEntity(), borrowed.getEntity());
+		}
 	}
 
 	/**

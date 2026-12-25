@@ -1,9 +1,15 @@
 package rotp.core.core;
 
 import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
 import java.util.WeakHashMap;
 
+import javax.annotation.Nullable;
+
+import net.minecraft.core.Holder;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.LivingEntity;
 import net.neoforged.bus.api.EventPriority;
@@ -28,8 +34,12 @@ import rotp.core.network.s2c.TrResetDeathTimePacket;
 public final class SaintCorpseRescue {
 	private record Before(float health, float absorption) {}
 
+	private record Spared(int serverTick, Holder<DamageType> type, @Nullable UUID dealer, Before before) {}
+
 	// Server thread only. What each blow found, kept by the blow: one dealt while another lands has its own.
 	private static final Map<DamageContainer, Before> BEFORE_BLOW = new WeakHashMap<>();
+	// Server thread only. The death each body was last kept from.
+	private static final Map<LivingEntity, Spared> LAST_SPARED = new WeakHashMap<>();
 
 	private SaintCorpseRescue() {}
 
@@ -45,28 +55,52 @@ public final class SaintCorpseRescue {
 	static boolean keepsAlive(LivingDeathEvent event) {
 		LivingEntity dead = event.getEntity();
 		DamageSource source = event.getSource();
-		// The void and the command, told by their own types: the tag that keeps the totem out of them is on the hits of
-		// Gold Experience Requiem as well.
-		if (source.is(DamageTypes.FELL_OUT_OF_WORLD) || source.is(DamageTypes.GENERIC_KILL)
-				|| LivingRevivalBlockers.isBlocked(dead, LivingRevivalKind.LETHAL_DAMAGE_RESCUE)
-				|| !SaintCorpseHolders.dropOnePart(dead)) {
+		if (isVoidOrCommand(source) || LivingRevivalBlockers.isBlocked(dead, LivingRevivalKind.LETHAL_DAMAGE_RESCUE)) {
 			return false;
 		}
+		Before before = beforeSameDeath(dead, source);
+		if (before == null) {
+			if (!SaintCorpseHolders.dropOnePart(dead)) {
+				return false;
+			}
+			before = beforeBlow(dead);
+			LAST_SPARED.put(dead, new Spared(dead.getServer().getTickCount(), source.typeHolder(), dealer(source), before));
+		}
 		event.setCanceled(true);
-		Before before = dead.damageContainers.isEmpty() ? null : BEFORE_BLOW.get(dead.damageContainers.peek());
-		if (before != null && before.health() > 0.0F) {
-			dead.setHealth(before.health());
-			dead.setAbsorptionAmount(before.absorption());
-		}
-		else {
-			// killed without a blow
-			dead.setHealth(dead.getMaxHealth() / 2.0F);
-		}
+		dead.setHealth(before.health());
+		dead.setAbsorptionAmount(before.absorption());
 		// Not JojoModUtil.onLivingResurrect, which takes a player's experience.
 		if (dead.deathTime > 0) {
 			dead.deathTime = 0;
 			PacketDistributor.sendToPlayersTrackingEntityAndSelf(dead, new TrResetDeathTimePacket(dead.getId()));
 		}
 		return true;
+	}
+
+	// Told by their own types: the tag that keeps the totem out of them is on the hits of Gold Experience Requiem as well.
+	private static boolean isVoidOrCommand(DamageSource source) {
+		return (source.is(DamageTypes.FELL_OUT_OF_WORLD) || source.is(DamageTypes.GENERIC_KILL))
+				&& !SaintCorpseHolders.isAttack(source);
+	}
+
+	// What has to kill deals its blow and then calls the death itself for whoever is left alive: one death, one part.
+	@Nullable
+	private static Before beforeSameDeath(LivingEntity dead, DamageSource source) {
+		Spared spared = LAST_SPARED.get(dead);
+		return spared != null && dead.damageContainers.isEmpty() && spared.serverTick() == dead.getServer().getTickCount()
+				&& spared.type().equals(source.typeHolder()) && Objects.equals(spared.dealer(), dealer(source))
+						? spared.before() : null;
+	}
+
+	private static Before beforeBlow(LivingEntity dead) {
+		Before before = dead.damageContainers.isEmpty() ? null : BEFORE_BLOW.get(dead.damageContainers.peek());
+		// half where nothing struck them
+		return before != null && before.health() > 0.0F ? before
+				: new Before(dead.getMaxHealth() / 2.0F, dead.getAbsorptionAmount());
+	}
+
+	@Nullable
+	private static UUID dealer(DamageSource source) {
+		return source.getEntity() == null ? null : source.getEntity().getUUID();
 	}
 }
