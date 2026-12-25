@@ -229,7 +229,6 @@
   "jojo_ripples.config.screen.reset_all_title": "Réinitialiser tous les paramètres %s ?",
   "jojo_ripples.config.screen.confirm_reset": "Réinitialiser",
   "jojo_ripples.config.neoforge_reset.title": "Réinitialiser cette page ?",
-  "jojo_ripples.config.neoforge_reset.confirm": "Réinitialise tous les paramètres de cette page par défaut. Annuler restaure vos choix jusqu'à Terminer.",
   "jojo_ripples.config.screen.default": "Par défaut : %s",
   "jojo_ripples.config.screen.range": "De %s à %s",
   "jojo_ripples.config.screen.range_from": "%s ou plus",

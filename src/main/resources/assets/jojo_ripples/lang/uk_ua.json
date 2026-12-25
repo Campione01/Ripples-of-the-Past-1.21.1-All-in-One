@@ -378,7 +378,6 @@
   "jojo_ripples.config.screen.reset_all_title": "Скинути всі налаштування: %s?",
   "jojo_ripples.config.screen.confirm_reset": "Скинути",
   "jojo_ripples.config.neoforge_reset.title": "Скинути цю сторінку?",
-  "jojo_ripples.config.neoforge_reset.confirm": "Скидає всі параметри на цій сторінці до типових. Скасування повертає зміни, доки не натиснуто «Готово».",
   "jojo_ripples.config.screen.default": "Типово: %s",
   "jojo_ripples.config.screen.range": "Від %s до %s",
   "jojo_ripples.config.screen.range_from": "%s і більше",
