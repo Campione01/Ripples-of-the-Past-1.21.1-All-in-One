@@ -62,6 +62,7 @@ import net.minecraft.world.phys.Vec3;
  */
 public final class EntityWork {
 	private static final Logger LOGGER = LogUtils.getLogger();
+	private static final double MOUNT_REACH_BLOCKS = 2.0;
 
 	private EntityWork() {}
 
@@ -96,6 +97,11 @@ public final class EntityWork {
 		 * the caller takes everything back.
 		 */
 		public boolean goesOn;
+		/**
+		 * Whether a rider is taken to what they rode, wherever that is. If not, they only get on if it is where they are:
+		 * under a square each goes back to where they came in, and some of what they rode stays.
+		 */
+		public boolean mountsAnywhere = true;
 		public int removed;
 		public int reloaded;
 		public int returned;
@@ -259,7 +265,7 @@ public final class EntityWork {
 				continue;
 			}
 			Entity now = live.get(uuid);
-			if (ranged && !reachesNow(session, uuid, now, true)) {
+			if (ranged && !reachesNow(session, uuid, now, !session.ofSquare())) {
 				plan.leaveAlone(uuid);
 			}
 			else if (now == null) {
@@ -431,7 +437,8 @@ public final class EntityWork {
 				plan.laid.add(new Laid((ServerLevel) gone.level(), gone.position(), heldByStand));
 			}
 		}
-		made.forEach((uuid, entity) -> step(plan, uuid, plan.notSeated, () -> mount(made, entity, vehicles.get(uuid)),
+		made.forEach((uuid, entity) -> step(plan, uuid, plan.notSeated,
+				() -> mount(made, entity, vehicles.get(uuid), plan.mountsAnywhere),
 				failure -> LogOnce.warn(LOGGER, entity.getType(), "World history: {} does not get on what it rode at the mark",
 						EntityType.getKey(entity.getType()), failure)));
 	}
@@ -535,7 +542,7 @@ public final class EntityWork {
 			}
 		}
 		plan.taken.clear();
-		made.forEach((uuid, entity) -> recovery.attempt(() -> mount(made, entity, vehicles.get(uuid))));
+		made.forEach((uuid, entity) -> recovery.attempt(() -> mount(made, entity, vehicles.get(uuid), true)));
 		recovery.throwIfFailed();
 	}
 
@@ -736,11 +743,18 @@ public final class EntityWork {
 		return true;
 	}
 
-	private static void mount(Map<UUID, Entity> made, Entity rider, @Nullable UUID vehicleId) {
+	/** Whether somebody stands where they could have got on. */
+	static boolean isBeside(Entity rider, Entity vehicle) {
+		return rider.getBoundingBox().inflate(MOUNT_REACH_BLOCKS).intersects(vehicle.getBoundingBox());
+	}
+
+	/** @param anywhere see {@link Plan#mountsAnywhere} */
+	private static void mount(Map<UUID, Entity> made, Entity rider, @Nullable UUID vehicleId, boolean anywhere) {
 		if (vehicleId == null) return;
 		Entity vehicle = made.get(vehicleId);
 		if (vehicle == null) vehicle = ((ServerLevel) rider.level()).getEntity(vehicleId);
-		if (vehicle != null && vehicle != rider && !vehicle.isRemoved() && vehicle.level() == rider.level()) {
+		if (vehicle != null && vehicle != rider && !vehicle.isRemoved() && vehicle.level() == rider.level()
+				&& (anywhere || isBeside(rider, vehicle))) {
 			if (rider.getVehicle() != vehicle && !rider.startRiding(vehicle, true)) {
 				throw new IllegalStateException("Could not remount history entity " + rider.getUUID());
 			}

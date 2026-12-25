@@ -1030,7 +1030,7 @@ public final class WorldHistoryDataGameTests {
 		});
 	}
 
-	private static Pig pig(ServerLevel level, BlockPos pos) {
+	static Pig pig(ServerLevel level, BlockPos pos) {
 		Pig pig = EntityType.PIG.create(level);
 		pig.setPos(pos.getBottomCenter());
 		pig.setNoGravity(true);

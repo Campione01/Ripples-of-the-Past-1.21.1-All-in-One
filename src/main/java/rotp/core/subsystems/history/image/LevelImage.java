@@ -20,7 +20,7 @@ public final class LevelImage {
 	public final Long2ObjectOpenHashMap<ChunkImage> chunks = new Long2ObjectOpenHashMap<>();
 	/**
 	 * Chunks a player has had in his view since the mark. Filled only by a session whose rewind reaches chunks near
-	 * players alone; a chunk never leaves it while the session is open.
+	 * players alone; a chunk never leaves it while the session is open. For a session of a square these are its chunks.
 	 */
 	public final LongOpenHashSet nearPlayers = new LongOpenHashSet();
 	public final Map<String, SavedImage> savedData = new HashMap<>();

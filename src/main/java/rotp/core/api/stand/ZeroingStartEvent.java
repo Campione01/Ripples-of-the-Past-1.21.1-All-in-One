@@ -1,40 +1,68 @@
 package rotp.core.api.stand;
 
 import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
 
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.bus.api.Event;
+import net.neoforged.bus.api.ICancellableEvent;
 import net.neoforged.neoforge.common.NeoForge;
 
 /**
- * A server game bus notification posted once as a zeroing ability is about to rewind to its mark: nothing refuses it
- * any more, and what goes back is planned right after. Whoever keeps records of deeds of their own takes back here what
- * this user may take back, and the rewind starts from the world as that leaves it. They do so at the normal priority:
- * who has which items is looked at first and last of all. The event is informational and cannot be cancelled;
- * {@link ZeroingEvent} follows once the rewind is done.
+ * A server game bus event posted once as a zeroing ability is about to rewind to its mark. Nothing of its own refuses it
+ * any more, and nothing has changed yet; what goes back is planned right after. {@link ZeroingEvent} follows once the
+ * rewind is done.
+ *
+ * <ul>
+ * <li>Whoever does not let it happen, for the zeroing cannot touch them or what they did, cancels it. They listen at
+ * {@link net.neoforged.bus.api.EventPriority#HIGH} and change nothing: another may cancel after them.</li>
+ * <li>Whoever keeps records of deeds of their own takes back what this user may take back, and the rewind starts from
+ * the world as that leaves it. They listen at the normal priority or a lower one, and not to a cancelled event: nobody
+ * can cancel it any more by then.</li>
+ * <li>The highest and the lowest priority are for those who only look at how things are before and after that.</li>
+ * </ul>
  */
-public final class ZeroingStartEvent extends Event {
+public final class ZeroingStartEvent extends Event implements ICancellableEvent {
 	private final LivingEntity user;
 	private final ServerLevel level;
 	private final AABB region;
 	private final long rewindPoint;
+	private final Set<UUID> players;
 
-	public ZeroingStartEvent(LivingEntity user, ServerLevel level, AABB region, long rewindPoint) {
+	/** @param players see {@link #getPlayers} */
+	public ZeroingStartEvent(LivingEntity user, ServerLevel level, AABB region, long rewindPoint, Set<UUID> players) {
 		this.user = Objects.requireNonNull(user, "user");
 		this.level = Objects.requireNonNull(level, "level");
 		this.region = Objects.requireNonNull(region, "region");
 		this.rewindPoint = rewindPoint;
+		this.players = Set.copyOf(Objects.requireNonNull(players, "players"));
 	}
 
-	/** Server thread only. */
-	public static void post(LivingEntity user, ServerLevel level, AABB region, long rewindPoint) {
-		NeoForge.EVENT_BUS.post(new ZeroingStartEvent(user, level, region, rewindPoint));
+	/**
+	 * Server thread only.
+	 *
+	 * @param players see {@link #getPlayers}
+	 * @return whether nobody has cancelled it
+	 */
+	public static boolean post(LivingEntity user, ServerLevel level, AABB region, long rewindPoint, Set<UUID> players) {
+		return !NeoForge.EVENT_BUS.post(new ZeroingStartEvent(user, level, region, rewindPoint, players)).isCanceled();
+	}
+
+	/** For a zeroing that takes no players back. */
+	public static boolean post(LivingEntity user, ServerLevel level, AABB region, long rewindPoint) {
+		return post(user, level, region, rewindPoint, Set.of());
 	}
 
 	public LivingEntity getUser() {
 		return user;
+	}
+
+	/** The players who go back, by UUID; those who are elsewhere by now or have logged off are among them. */
+	public Set<UUID> getPlayers() {
+		return players;
 	}
 
 	public ServerLevel getLevel() {

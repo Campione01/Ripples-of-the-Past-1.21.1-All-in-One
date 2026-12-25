@@ -467,6 +467,11 @@ public final class FateRuntime {
 		}
 	}
 
+	/** See {@link rotp.core.api.fate.FateLedger#takeBack}. */
+	public int takeBack(long since, Predicate<FateNode> undone) {
+		return recordings.stream().mapToInt(open -> open.takeBack(since, undone)).sum();
+	}
+
 	/** A whole-world session ended: a recording that kept to its reach has none any more. */
 	public void sessionClosed(HistorySession session) {
 		for (LedgerRecordingImpl open : List.copyOf(recordings)) {

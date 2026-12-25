@@ -15,7 +15,8 @@ import net.minecraft.server.level.ServerPlayer;
  * Saved data on entities, players, block entities, chunks and levels, and world saved data, need no participant.
  *
  * <p>Every method runs on the server thread. A participant is asked for every whole-world session and tells by the
- * session's source whether it is concerned.</p>
+ * session's source whether it is concerned. A session of {@link WholeWorldRequest.Range#SQUARE} asks only
+ * {@link #captureAtMark} and {@link #afterPlayerRestored}: the state of a whole server does not go back with it.</p>
  */
 public interface HistoryParticipant {
 

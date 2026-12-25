@@ -287,6 +287,11 @@ public class ServerDuplicateCounter {
 			return discs.containsKey(discId);
 		}
 
+		/** The Stand that each disc on record keeps, by the disc's id. */
+		public Map<UUID, ResourceLocation> standsByDisc() {
+			return Map.copyOf(discs);
+		}
+
 		public List<String> discRecords() {
 			return discs.entrySet().stream().map(entry -> entry.getValue() + "#" + entry.getKey()).sorted().toList();
 		}

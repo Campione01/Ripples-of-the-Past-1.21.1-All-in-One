@@ -1,8 +1,10 @@
 package rotp.core.subsystems.history.apply;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -42,6 +44,7 @@ final class GiveBack {
 	private final RewindRequest request;
 	private final Set<UUID> playersLeft;
 	private final Set<GlobalPos> placesLeft = new HashSet<>();
+	private final Map<Object, Boolean> strangers = new HashMap<>();
 
 	/** @param playersLeft those online who stay as they are, but not those who are as at the mark: they gave nothing */
 	GiveBack(HistoryRuntime runtime, WholeWorldSessionImpl session, RewindRequest request, Rewinder rewinder,
@@ -74,17 +77,29 @@ final class GiveBack {
 	private boolean stays(Side side, EntityWork.Plan entities) {
 		return switch (side.kind()) {
 			case PLACE -> placesLeft.contains(side.at());
-			case ELSEWHERE -> !HistorySettings.rewindSavedData();
+			case ELSEWHERE -> session.ofSquare() || !HistorySettings.rewindSavedData();
 			case PLAYER, WORN -> playersLeft.contains(side.who()) || request.untouched().contains(side.who())
 					|| !session.players.containsKey(side.who());
-			case BEING, ITEM -> entities.leftAlone.contains(side.who()) || request.untouched().contains(side.who());
+			case BEING, ITEM -> entities.leftAlone.contains(side.who()) || request.untouched().contains(side.who())
+					|| isStranger(side);
 		};
+	}
+
+	/**
+	 * Whether a session of a square never followed them: they stayed out of it. What came to be in it and has ended
+	 * since is not followed any more either, and counts by where it was first.
+	 */
+	private boolean isStranger(Side side) {
+		return session.ofSquare() && !session.ledger.marked.containsKey(side.who()) && strangers.computeIfAbsent(side.who(),
+				who -> !session.reaches(side.at().dimension(), ChunkPos.asLong(side.at().pos())));
 	}
 
 	/** Once the rewind stands. */
 	void pay(EntityWork.Plan entities, KeptStands kept) {
-		for (Parted parted : runtime.items.moves.takeBack(session.movesAtMark(), session.markGameTime(),
-				side -> stays(side, entities), runtime.server.registryAccess())) {
+		List<Parted> parting = runtime.items.moves.takeBack(session.movesAtMark(), session.markGameTime(),
+				side -> stays(side, entities), runtime.server.registryAccess());
+		runtime.movesCutAt(session);
+		for (Parted parted : parting) {
 			ForeignCode.run(() -> give(parted, kept.without(parted.stack())), failure -> LOGGER.error(
 					"World history: after a rewind, {} could not be given back", parted, failure));
 		}

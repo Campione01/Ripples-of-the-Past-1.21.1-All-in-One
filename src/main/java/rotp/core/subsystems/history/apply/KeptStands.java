@@ -2,6 +2,7 @@ package rotp.core.subsystems.history.apply;
 
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -84,8 +85,8 @@ final class KeptStands {
 	private StandHolders recordAtTheMark() {
 		LevelImage overworld = session.levels.get(Level.OVERWORLD);
 		SavedImage saved = overworld != null ? overworld.savedData.get(StandHolders.FILE_NAME) : null;
-		return saved != null && saved.data() != null ? StandHolders.load(saved.data().decode(), registries)
-				: new StandHolders();
+		TagBytes data = session.ofSquare() ? session.standHoldersAtMark() : saved != null ? saved.data() : null;
+		return data != null ? StandHolders.load(data.decode(), registries) : new StandHolders();
 	}
 
 	// ---- who stays
@@ -286,6 +287,38 @@ final class KeptStands {
 			}
 		});
 		usedUp.forEach(record::takeFromDisc);
+	}
+
+	/**
+	 * Under a square the record did not go back: takes off it the discs that went with what was taken back, and puts on
+	 * it those that came with the mark. A disc made since that lies in a chunk out of memory, or with somebody who is
+	 * away, stays on it: nobody knows it is there.
+	 *
+	 * @param before all that was there and has gone or been replaced, as saved
+	 * @param after  all that came in its place, or was as at the mark
+	 */
+	void moveTheRecord(Supplier<List<CompoundTag>> before, Supplier<List<TagBytes>> after) {
+		StandHolders record = StandHolders.get(server);
+		Map<UUID, ResourceLocation> then = recordThen.get().standsByDisc();
+		if (record.standsByDisc().equals(then)) {
+			return;
+		}
+		Map<UUID, ResourceLocation> back = new HashMap<>();
+		after.get().stream().filter(data -> data.contains(DISCS_ID))
+				.forEach(data -> back.putAll(SingleStacks.discs(data.decode(), registries)));
+		before.get().forEach(saved -> SingleStacks.discs(saved, registries).forEach((disc, stand) -> {
+			if (!back.containsKey(disc) && !discs.containsKey(disc)) {
+				record.takeFromDisc(disc, stand);
+			}
+		}));
+		back.keySet().retainAll(then.keySet());
+		back.forEach(record::putOnDisc);
+	}
+
+	/** Under a square: somebody who went back and is away has the Stand of the mark again, and the record does not know it. */
+	void recordAway(UUID uuid, CompoundTag saved) {
+		StandHolders.get(server).setHeld(uuid,
+				StandUniqueness.savedStands(saved).isEmpty() ? null : recordThen.get().getHeld(uuid));
 	}
 
 	/**

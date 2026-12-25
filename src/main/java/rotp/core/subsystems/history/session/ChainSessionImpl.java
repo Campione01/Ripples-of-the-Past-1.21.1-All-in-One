@@ -460,7 +460,7 @@ public final class ChainSessionImpl implements ChainSession {
 
 	private HistoryRefusal admission(WholeWorldSessionImpl target) {
 		if (!target.chained() || !target.recording() || state != State.OPEN) return HistoryRefusal.SESSION_CLOSED;
-		if (runtime.ownSessionCount() >= HistorySettings.maxSessions()) return HistoryRefusal.SESSION_LIMIT;
+		if (runtime.atSessionLimit()) return HistoryRefusal.SESSION_LIMIT;
 		return runtime.wholeWorldBytes() + target.landingCost() > HistorySettings.maxMemoryBytes()
 				? HistoryRefusal.BUDGET : HistoryRefusal.NONE;
 	}

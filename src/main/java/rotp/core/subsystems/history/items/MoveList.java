@@ -2,6 +2,7 @@ package rotp.core.subsystems.history.items;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -181,6 +182,44 @@ public final class MoveList {
 		lastChanges.clear();
 		settlement.remains().forEach(this::add);
 		return settlement.parted();
+	}
+
+	/**
+	 * Puts the entries since a mark into the order of time: after {@link #takeBack} what those who stay have from there
+	 * stands last, whenever they got it. A change or a box stays behind what came before it.
+	 */
+	public void sortSince(long mark) {
+		record Timed(Entry entry, long time) {}
+		List<Entry> since = since(mark);
+		List<Timed> timed = new ArrayList<>(since.size());
+		long time = Long.MIN_VALUE;
+		for (Entry entry : since) {
+			time = timeOf(entry, time);
+			timed.add(new Timed(entry, time));
+		}
+		timed.sort(Comparator.comparingLong(Timed::time));
+		for (int index = 0; index < timed.size(); index++) {
+			since.set(index, timed.get(index).entry());
+		}
+	}
+
+	/** The number of the first entry that came later than a game time, among those since a mark that lie in the order of time. */
+	public long firstAfter(long mark, long time) {
+		List<Entry> since = since(mark);
+		int index = since.size();
+		while (index > 0 && timeOf(since.get(index - 1), Long.MAX_VALUE) > time) {
+			index--;
+		}
+		return mark + index;
+	}
+
+	private static long timeOf(Entry entry, long ifNone) {
+		return switch (entry) {
+			case Move move -> move.time();
+			case TurnedBack turned -> turned.time();
+			case Change change -> ifNone;
+			case Box box -> ifNone;
+		};
 	}
 
 	/** What was given back lies on the ground. It is still theirs, for another rewind may take it away. */

@@ -1,5 +1,8 @@
 package rotp.core.api.history;
 
+import java.util.Set;
+import java.util.UUID;
+
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
@@ -19,8 +22,16 @@ public interface WholeWorldSession extends HistorySession {
 	/**
 	 * Whether a rewind, as things stand, puts that chunk and what stands in it back to the mark. Always true under
 	 * {@link WholeWorldRequest.Range#ALL_LOADED}; under {@link WholeWorldRequest.Range#NEAR_PLAYERS} once a player has
-	 * had the chunk in his view since the mark. For an add-on that records beside the session and must keep to the
-	 * same reach. False before the mark is taken and after the session closed.
+	 * had the chunk in his view since the mark; under {@link WholeWorldRequest.Range#SQUARE} for the chunks of the
+	 * square. For an add-on that records beside the session and must keep to the same reach. False before the mark is
+	 * taken and after the session closed.
 	 */
 	boolean reaches(ResourceKey<Level> dimension, ChunkPos chunk);
+
+	/**
+	 * The players a rewind, as things stand, takes back if the request leaves out nobody; by UUID, those who have logged
+	 * off since among them. Under {@link WholeWorldRequest.Range#SQUARE} those who were in the square at some time since
+	 * the mark, else everybody who was online then or later. Empty before the mark is taken and after the session closed.
+	 */
+	Set<UUID> playersReached();
 }

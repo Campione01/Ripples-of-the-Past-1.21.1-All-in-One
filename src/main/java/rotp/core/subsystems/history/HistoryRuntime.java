@@ -11,6 +11,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 import javax.annotation.Nullable;
 
@@ -76,6 +78,8 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 	public static volatile boolean guardingJoins;
 	/** Whether a whole-world session is open whose rewind reaches only chunks near players. */
 	public static volatile boolean anyNearPlayers;
+	/** Whether a whole-world session is open whose rewind reaches a square of chunks. */
+	public static volatile boolean anySquare;
 
 	/** How many checkpoint chains may run at once: each samples the world every step. */
 	private static final int MAX_CHAINS = 2;
@@ -164,6 +168,7 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 		anySession = false;
 		guardingJoins = false;
 		anyNearPlayers = false;
+		anySquare = false;
 	}
 
 	/** The runtime of the running server, on its thread; null for any other server, thread or time. */
@@ -264,6 +269,12 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 		return count;
 	}
 
+	/** Whether add-ons hold as many whole-world sessions as the server allows; one of a square does not count. */
+	public boolean atSessionLimit() {
+		return wholeWorld.stream().filter(session -> !session.chained() && !session.ofSquare()).count()
+				>= HistorySettings.maxSessions();
+	}
+
 	public int entityCount() {
 		int entities = 0;
 		for (ServerLevel level : server.getAllLevels()) {
@@ -290,13 +301,17 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 		if (!HistorySettings.wholeWorldEnabled()) {
 			return HistoryRefusal.DISABLED;
 		}
-		if (ownSessionCount() >= HistorySettings.maxSessions()) {
+		if (atSessionLimit()) {
 			return HistoryRefusal.SESSION_LIMIT;
 		}
-		if (wholeWorldBytes() >= HistorySettings.maxMemoryBytes()) {
+		if (isMemoryFull()) {
 			return HistoryRefusal.BUDGET;
 		}
 		return entityCount() > HistorySettings.maxEntitiesAtMark() ? HistoryRefusal.ENTITY_LIMIT : HistoryRefusal.NONE;
+	}
+
+	private boolean isMemoryFull() {
+		return wholeWorldBytes() >= HistorySettings.maxMemoryBytes();
 	}
 
 	public OpenResult<ChainSession> openChain(ChainRequest request) {
@@ -352,7 +367,8 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 	}
 
 	public OpenResult<WholeWorldSession> openWholeWorld(WholeWorldRequest request) {
-		HistoryRefusal refusal = canOpenWholeWorld();
+		HistoryRefusal refusal = request.square() == null ? canOpenWholeWorld()
+				: isMemoryFull() ? HistoryRefusal.BUDGET : HistoryRefusal.NONE;
 		if (refusal != HistoryRefusal.NONE) {
 			return OpenResult.refused(refusal);
 		}
@@ -421,23 +437,43 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 		return own;
 	}
 
-	/** After a session rewound: a mark set later lies in a future that is gone. */
-	public void closeMarksAfter(AbstractSession rewound) {
+	/**
+	 * After a session rewound: a mark set later lies in a future that is gone.
+	 *
+	 * @param whose which of the later marks
+	 */
+	public void closeMarksAfter(AbstractSession rewound, Predicate<HistorySession> whose) {
 		for (AbstractSession session : sessions()) {
-			if (session != rewound && session.markGameTime() > rewound.markGameTime()) {
+			if (session != rewound && session.markGameTime() > rewound.markGameTime() && whose.test(session)) {
 				close(session, HistoryCloseReason.MARK_UNDONE);
 			}
 		}
 	}
 
+	/** The list of moves was cut at the mark of a session that rewound: where the later marks that stand begin in it now. */
+	public void movesCutAt(WholeWorldSessionImpl rewound) {
+		List<WholeWorldSessionImpl> later = wholeWorld.stream().filter(session -> session != rewound
+				&& session.state() == HistorySession.State.OPEN && session.movesAtMark() > rewound.movesAtMark()).toList();
+		if (!later.isEmpty()) {
+			items.moves.sortSince(rewound.movesAtMark());
+			later.forEach(session -> session.movesAtMark(
+					items.moves.firstAfter(rewound.movesAtMark(), session.markGameTime())));
+		}
+	}
+
 	private void refreshFlags() {
 		anySession = !wholeWorld.isEmpty() || !ranged.isEmpty();
-		SavedDataJournal.active = !wholeWorld.isEmpty();
+		boolean savedData = false;
 		boolean near = false;
+		boolean square = false;
 		for (WholeWorldSessionImpl session : wholeWorld) {
-			near |= session.ranged();
+			savedData |= !session.ofSquare();
+			near |= session.request().range() == WholeWorldRequest.Range.NEAR_PLAYERS;
+			square |= session.ofSquare();
 		}
+		SavedDataJournal.active = savedData;
 		anyNearPlayers = near;
+		anySquare = square;
 		items.keepMovesFor(wholeWorld);
 	}
 
@@ -600,18 +636,23 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 	/**
 	 * Whether a whole-world rewind is being staged, applied, taken back or committed. It takes everything back to its
 	 * mark, what an area write holds over the rewinds of others included: that is written once more at its end
-	 * ({@link #worldRewound}). So a rule that keeps such cells and beings out of a rewind answers no to this one.
+	 * ({@link #worldRewound}). So a rule that keeps such cells and beings out of a rewind answers no to this one. The
+	 * rewind of a square is none: nothing is written again after it, so what is held stays as it is.
 	 */
 	public boolean rewindingWorld() {
 		return worldRewinds > 0;
 	}
 
-	public void beginWorldRewind() {
-		worldRewinds++;
-	}
-
-	public void endWorldRewind() {
-		worldRewinds--;
+	/** Runs a part of a session's rewind, see {@link #rewindingWorld}. */
+	public <T> T inRewindOf(WholeWorldSessionImpl session, Supplier<T> part) {
+		int one = session.ofSquare() ? 0 : 1;
+		worldRewinds += one;
+		try {
+			return part.get();
+		}
+		finally {
+			worldRewinds -= one;
+		}
 	}
 
 	// The outer journal can still roll back after endApply, until the safe-point callback returns.
@@ -728,6 +769,10 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 
 	public void entityLeft(Entity entity) {
 		sampleAll(session -> session.entityLeft(entity));
+	}
+
+	public void chunkEntered(Entity entity) {
+		sampleAll(session -> session.chunkEntered(entity));
 	}
 
 	public void protectedEntityStored(Entity entity) {
