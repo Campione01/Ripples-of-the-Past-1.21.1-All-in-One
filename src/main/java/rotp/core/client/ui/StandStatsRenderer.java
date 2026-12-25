@@ -29,8 +29,10 @@ import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.client.util.functions.RGBUtil;
 import rotp.core.config.client.ClientModSettings;
 import rotp.core.core.JojoMod;
+import rotp.core.impl.stands._entitybase.StandMeleeReach;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.api.stand.MeleeReachProfile;
 import rotp.core.api.stand.StandStatRank;
 import rotp.core.powersystem.standpower.StandStats;
 import rotp.core.powersystem.standpower.type.StandTypePersistentData;
@@ -280,9 +282,7 @@ public class StandStatsRenderer {
 		RANGE           ("jojo_ripples.stand_stat.range",          58,  32) {
 			@Override
 			float getValueConverted(StandPower standData, StandStats stats, float levelRatio) {
-				float value = (float) (stats.rangeEffective() + (stats.rangeMax() - stats.rangeEffective()) * 0.5);
-				if (value > 0) value = (float) (Math.log(value / 1.5) / LN_2 /* or log2(val / 1.5) */ + 1); 
-				return value;
+				return rangeConverted(standData.getPowerType().getId(), stats);
 			}
 		},
 		DURABILITY      ("jojo_ripples.stand_stat.durability",     0,   65) {
@@ -332,6 +332,20 @@ public class StandStatsRenderer {
 		}
 
 		abstract float getValueConverted(StandPower standData, StandStats stats, float levelRatio);
+	}
+
+	/**
+	 * The range on the panel's scale. A Stand type whose melee reach row gives both how far it strikes at full strength
+	 * and how far it reaches shows those two, any other the range of its stats; all of them in blocks.
+	 */
+	static float rangeConverted(ResourceLocation standId, StandStats stats) {
+		MeleeReachProfile reach = StandMeleeReach.coreRows().get(standId);
+		boolean hasBoth = reach != null && reach.hasFullStrengthRange() && reach.hasFarthestReach();
+		double effective = hasBoth ? reach.fullStrengthRange() : stats.rangeEffective();
+		double max = hasBoth ? reach.farthestReach() : stats.rangeMax();
+		float value = (float) (effective + (max - effective) * 0.5);
+		if (value > 0) value = (float) (Math.log(value / 1.5) / LN_2 /* or log2(val / 1.5) */ + 1);
+		return value;
 	}
 
 
