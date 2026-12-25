@@ -20,27 +20,23 @@ final class RunningRimSmokeTest {
 
 	static void run() {
 		for (boolean chosen : new boolean[] { false, true }) {
-			for (RunningRim.Way way : RunningRim.Way.values()) {
-				for (boolean pressed : new boolean[] { false, true }) {
-					verifyDarkens(way + " chosen=" + chosen, left -> RunningRim.steel(way, left, chosen, pressed));
-				}
+			for (boolean pressed : new boolean[] { false, true }) {
+				verifyDarkens("steel chosen=" + chosen + " pressed=" + pressed, left -> RunningRim.steel(left, chosen, pressed));
 			}
 			verifyDarkens("classic chosen=" + chosen, left -> RunningRim.classic(left, chosen));
 		}
-		for (RunningRim.Way way : RunningRim.Way.values()) {
-			verifyStaysOutOfChosen(way, true);
-			verifyStaysOutOfChosen(way, false);
-		}
+		verifyStaysOutOfChosen(true);
+		verifyStaysOutOfChosen(false);
 	}
 
 	/** The chosen frame is two pixels thick, and what lies under it is seen in its middle. */
-	private static void verifyStaysOutOfChosen(RunningRim.Way way, boolean chosenIsToTheRight) {
+	private static void verifyStaysOutOfChosen(boolean chosenIsToTheRight) {
 		int corner = chosenIsToTheRight ? SkillSprite.SLOT_STEP : -SkillSprite.SLOT_STEP;
 		int first = corner + 2;
 		int end = corner + SkillSprite.SLOT_SIZE - 2;
-		List<RunningRim.Fill> alone = RunningRim.steel(way, 1, false, false);
-		List<RunningRim.Fill> beside = RunningRim.steelBesideChosen(way, 1, chosenIsToTheRight);
-		String name = way + " beside a chosen slot, to the right=" + chosenIsToTheRight;
+		List<RunningRim.Fill> alone = RunningRim.steel(1, false, false);
+		List<RunningRim.Fill> beside = RunningRim.steelBesideChosen(1, chosenIsToTheRight);
+		String name = "steel beside a chosen slot, to the right=" + chosenIsToTheRight;
 		for (RunningRim.Fill fill : beside) {
 			boolean inFrameHeight = fill.y1() > 2 && fill.y0() < SkillSprite.SLOT_SIZE - 2;
 			require(!inFrameHeight || fill.x1() <= first || fill.x0() >= end, name + " shows inside its frame: " + fill);

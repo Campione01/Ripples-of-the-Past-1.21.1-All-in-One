@@ -8,20 +8,11 @@ import net.minecraft.util.Mth;
 
 /**
  * The gold round the slot of a skill that stays on for a set time (Ability#cl_timeLeftShare): it stands still and gets
- * darker as a whole, little by little, and is gone when the time is. Never wider than the chosen slot's frame: one column
- * further and it would lie over the neighbour's icon. Kept free of client classes for the tests.
+ * darker as a whole, little by little, and is gone when the time is. On a chosen slot of the R775 look it takes the place and
+ * the shape of the chosen frame. Never wider than that frame: one column further and it would lie over the neighbour's icon.
+ * Kept free of client classes for the tests.
  */
 public final class RunningRim {
-	/** Where it lies on a chosen slot of the R775 look. */
-	enum Way {
-		/** Round the chosen frame, which stays. */
-		AROUND_CHOSEN,
-		/** In the place of the chosen frame, whose shape it takes. */
-		AS_CHOSEN
-	}
-
-	static final Way SHOWN = Way.AS_CHOSEN;
-
 	/**
 	 * What it goes through from the end of the time to its beginning, as far from one to the next: the gold, the ink round it,
 	 * and the bevel in it, towards the light and away from it.
@@ -43,30 +34,20 @@ public final class RunningRim {
 	}
 
 	/** Beside a chosen slot in the R775 look, whose frame is open in the middle: the column that would show in there is left out. */
-	static List<Fill> steelBesideChosen(Way way, float left, boolean chosenIsToTheRight) {
-		List<Fill> fills = steel(way, left, false, false);
+	static List<Fill> steelBesideChosen(float left, boolean chosenIsToTheRight) {
+		List<Fill> fills = steel(left, false, false);
 		int column = chosenIsToTheRight ? SkillSprite.SLOT_SIZE : -1;
 		return fills.stream().filter(fill -> fill.x0() != column).toList();
 	}
 
 	/** In the R775 look. {@code left}: share of the time; none is left, nothing is drawn. */
-	static List<Fill> steel(Way way, float left, boolean chosen, boolean pressed) {
+	static List<Fill> steel(float left, boolean chosen, boolean pressed) {
 		if (left <= 0) {
 			return List.of();
 		}
 		List<Fill> fills = new ArrayList<>();
 		int size = SkillSprite.SLOT_SIZE;
 		int gold = tone(GOLD, left);
-		if (way == Way.AROUND_CHOSEN) {
-			if (chosen) {
-				frame(fills, -1, -2, size + 1, size + 2, false, gold);
-			}
-			else {
-				frame(fills, -1, -1, size + 1, size + 1, false, gold);
-				corners(fills, 0, 0, size, size, gold);
-			}
-			return fills;
-		}
 		int ink = tone(INK, left);
 		frame(fills, -1, -1, size + 1, size + 1, false, ink);
 		frame(fills, 0, 0, size, size, true, gold);
@@ -99,12 +80,5 @@ public final class RunningRim {
 		fills.add(new Fill(x0 + in, y1 - 1, x1 - in, y1, color));
 		fills.add(new Fill(x0, y0 + 1, x0 + 1, y1 - 1, color));
 		fills.add(new Fill(x1 - 1, y0 + 1, x1, y1 - 1, color));
-	}
-
-	private static void corners(List<Fill> fills, int x0, int y0, int x1, int y1, int color) {
-		fills.add(new Fill(x0, y0, x0 + 1, y0 + 1, color));
-		fills.add(new Fill(x1 - 1, y0, x1, y0 + 1, color));
-		fills.add(new Fill(x0, y1 - 1, x0 + 1, y1, color));
-		fills.add(new Fill(x1 - 1, y1 - 1, x1, y1, color));
 	}
 }

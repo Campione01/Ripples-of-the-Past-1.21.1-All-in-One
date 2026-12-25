@@ -58,7 +58,7 @@ final class RunningRims {
 			if (i != chosen && ability != null) {
 				boolean besideChosen = chosen >= 0 && Math.abs(chosen - i) == 1;
 				if (besideChosen && !UiLook.classic()) {
-					draw(guiGraphics, x, y, RunningRim.steelBesideChosen(RunningRim.SHOWN, ability.timeLeft, chosen > i), alpha);
+					draw(guiGraphics, x, y, RunningRim.steelBesideChosen(ability.timeLeft, chosen > i), alpha);
 				}
 				else {
 					draw(guiGraphics, x, y, ability, false, alpha);
@@ -70,12 +70,12 @@ final class RunningRims {
 
 	/** Whether it takes the place of the chosen frame on this slot of the R775 look. */
 	static boolean replacesChosen(@Nullable AbilityBindUI chosen) {
-		return RunningRim.SHOWN == RunningRim.Way.AS_CHOSEN && chosen != null && chosen.timeLeft > 0;
+		return chosen != null && chosen.timeLeft > 0;
 	}
 
 	static void draw(GuiGraphics guiGraphics, int x, int y, AbilityBindUI ability, boolean chosen, int alpha) {
 		draw(guiGraphics, x, y, UiLook.classic() ? RunningRim.classic(ability.timeLeft, chosen)
-				: RunningRim.steel(RunningRim.SHOWN, ability.timeLeft, chosen, ability.rim == SkillSprite.PRESSED), alpha);
+				: RunningRim.steel(ability.timeLeft, chosen, ability.rim == SkillSprite.PRESSED), alpha);
 	}
 
 	private static void draw(GuiGraphics guiGraphics, int x, int y, List<RunningRim.Fill> fills, int alpha) {

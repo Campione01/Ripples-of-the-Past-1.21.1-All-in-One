@@ -1477,9 +1477,6 @@ public class PowerHudControlsElement extends HudElement {
 			else {
 				renderChosen(guiGraphics, chosenX, y, ability != null ? ability.rim : null, controlsEnabled && hotbar.highlight,
 						yieldedSelectionTint(hotbar, alpha), alpha);
-				if (ability != null) {
-					RunningRims.draw(guiGraphics, chosenX, y, ability, true, alpha);
-				}
 			}
 		}
 		for (HotbarSlotUI slot : hotbar.slots) {
