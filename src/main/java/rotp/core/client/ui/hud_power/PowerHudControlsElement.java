@@ -1637,9 +1637,12 @@ public class PowerHudControlsElement extends HudElement {
 				drawnCondition(abilityUi.ability), surface, alpha);
 	}
 
-	/** Whether a slot of the R775 look is drawn usable ({@link #drawnUsable}) and its press is not given to a held item. */
+	/**
+	 * Whether a slot of the R775 look is drawn usable: its skill's time runs, or it can be used ({@link #drawnUsable}) and its
+	 * press is not given to a held item.
+	 */
 	static boolean slotUsable(AbilityBindUI abilityUi) {
-		return !abilityUi.givenToItem && drawnUsable(abilityUi.ability);
+		return abilityUi.timeLeft > 0 || !abilityUi.givenToItem && drawnUsable(abilityUi.ability);
 	}
 
 	/**
@@ -1814,12 +1817,16 @@ public class PowerHudControlsElement extends HudElement {
 		return classic ? CLASSIC_UNUSABLE_ICON_TINT : UNUSABLE_ICON_TINT;
 	}
 
-	/** A slot's icon tint: as an unusable slot's when its press goes to a held item, else by its ability's condition. */
+	/**
+	 * A slot's icon tint: plain for as long as its skill's time runs, whatever else its user does; as an unusable slot's when its
+	 * press goes to a held item; else by its ability's condition.
+	 */
 	static int slotColor(int alpha, AbilityBindUI abilityUi) {
 		return slotColor(alpha, abilityUi, UiLook.classic());
 	}
 
 	static int slotColor(int alpha, AbilityBindUI abilityUi, boolean classic) {
+		if (abilityUi.timeLeft > 0) return alpha;
 		return abilityUi.givenToItem ? ARGB32.multiply(alpha, unusableIconTint(classic)) : abilityColor(alpha, abilityUi.ability, classic);
 	}
 
