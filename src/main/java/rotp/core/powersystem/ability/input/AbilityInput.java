@@ -751,7 +751,7 @@ public class AbilityInput {
 					try (var stand = StandDamageContext.enter(StandDamageContext.of(entry.powerClass, user));
 							var use = StandAbilityFatigue.enterUse(user, entry.action);
 							var scope = PowerAbilityScope.open(user, entry.powerClass, entry.abilitySource, user)) {
-						entry.action.onKeyRelease(user);
+						entry.action.onKeyInterrupted(user);
 					}
 				}
 				else if (entry.action != null) {

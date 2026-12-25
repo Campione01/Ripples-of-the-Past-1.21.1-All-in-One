@@ -54,6 +54,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ChunkPos;
@@ -195,6 +196,17 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 			});
 		}
 		return away;
+	}
+
+	@Override
+	public List<Being> beings() {
+		List<Being> beings = new ArrayList<>();
+		ledger.marked.forEach((uuid, marked) -> {
+			CompoundTag then = marked.data().decode();
+			beings.add(new Being(uuid, EntityType.by(then).orElse(null), then, ledger.destroyed.contains(uuid)));
+		});
+		ledger.created.forEach(uuid -> beings.add(new Being(uuid, null, null, false)));
+		return beings;
 	}
 
 	/** See {@link #standHolders}; null if the mark has none. */

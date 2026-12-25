@@ -151,6 +151,41 @@ public final class HeldInputStopGameTests {
 		helper.succeed();
 	}
 
+	// one hold of an add-on that takes an interruption for a release, and one that tells them apart
+	@GameTest(template = "empty")
+	public static void aHoldCanTellAnInterruptionFromItsUsersRelease(GameTestHelper helper) {
+		FakePlayer user = addedUser(helper, "Interrupted");
+		List<String> calls = new ArrayList<>();
+		HeldInput ownDoing = new HeldInput() {
+			@Override
+			public void onKeyRelease(LivingEntity released) {
+				calls.add("own fired");
+			}
+
+			@Override
+			public void onKeyInterrupted(LivingEntity interrupted) {
+				calls.add("own interrupted");
+			}
+		};
+		try {
+			EntityActionInputState input = user.getData(ModDataAttachmentTypes.ENTITY_ABILITY_INPUT.get());
+			short key = 10;
+			hold(input, (short) 9, calls, "plain");
+			input.heldKeys.put(key, new HeldInputEntry(key, input.nextInputGeneration(key), PowerClass.PLAYER_POWER, ownDoing));
+			AbilityInput.interruptHeldInputs(user, PowerClass.PLAYER_POWER);
+			helper.assertTrue(calls.stream().sorted().toList().equals(List.of("own interrupted", "plain fired"))
+					&& input.heldKeys.isEmpty(), "Two interrupted holds were told " + calls);
+			input.heldKeys.put(key, new HeldInputEntry(key, input.nextInputGeneration(key), PowerClass.PLAYER_POWER, ownDoing));
+			AbilityInput.keyRelease(key, user);
+			helper.assertTrue(calls.size() == 3 && calls.getLast().equals("own fired"),
+					"A hold its user let go of was told " + calls);
+		}
+		finally {
+			user.discard();
+		}
+		helper.succeed();
+	}
+
 	@GameTest(template = "empty")
 	public static void aReplayedHoldIsKeptUnderTheAbilityItReplayedAs(GameTestHelper helper) {
 		FakePlayer user = addedUser(helper, "ReplayedHold");

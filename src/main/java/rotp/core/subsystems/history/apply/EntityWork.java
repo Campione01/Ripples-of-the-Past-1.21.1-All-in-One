@@ -12,6 +12,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 import javax.annotation.Nullable;
 
@@ -202,11 +203,13 @@ public final class EntityWork {
 				plan.unchanged++;
 				continue;
 			}
-			EntityImage image = kept.without(marked, () -> now != null ? EntityImages.save(now) : null);
-			if (image == null) {
+			Supplier<CompoundTag> dataNow = () -> now != null ? EntityImages.save(now) : null;
+			EntityImage comes = kept.without(marked, dataNow);
+			if (comes == null) {
 				plan.leaveAlone(uuid);
 				continue;
 			}
+			EntityImage image = WholeWorldRewind.asAsked(request, uuid, comes, dataNow);
 			EntityLedger.Living living = ledger.living.get(uuid);
 			if (now == null) {
 				boolean stored = !ledger.destroyed.contains(uuid);

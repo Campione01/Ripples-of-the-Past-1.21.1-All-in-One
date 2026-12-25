@@ -12,6 +12,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 import javax.annotation.Nullable;
@@ -28,6 +29,7 @@ import rotp.core.api.history.HistoryParticipant;
 import rotp.core.api.history.HistoryParticipants;
 import rotp.core.api.history.HistoryRefusal;
 import rotp.core.api.history.HistorySession;
+import rotp.core.api.history.ReturnForm;
 import rotp.core.api.history.RewindRequest;
 import rotp.core.api.history.RewindSummary;
 import rotp.core.api.history.RewindTransaction;
@@ -210,8 +212,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 		Set<UUID> untouched = new HashSet<>(session.players.keySet());
 		server.getPlayerList().getPlayers().forEach(player -> untouched.add(player.getUUID()));
 		untouched.removeAll(session.playersReached());
-		untouched.addAll(request.untouched());
-		return new RewindRequest(untouched, request.rewinder(), request.respectsTimeImmunities());
+		return request.leaving(untouched.toArray(UUID[]::new));
 	}
 
 	private static Rewinder rewinderOf(WholeWorldSessionImpl session, RewindRequest request) {
@@ -247,7 +248,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 				untouched.add(uuid);
 			}
 		}
-		return untouched.equals(request.untouched()) ? request : new RewindRequest(untouched, request.rewinder(), true);
+		return untouched.equals(request.untouched()) ? request : request.leaving(untouched.toArray(UUID[]::new));
 	}
 
 	private static boolean isTimeImmune(WholeWorldSessionImpl session, MinecraftServer server, UUID uuid,
@@ -326,7 +327,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 				continue;
 			}
 			CompoundTag now = EntityImages.savePlayer(player);
-			EntityImage marked = kept.without(session.players.get(uuid), () -> now);
+			EntityImage marked = asAsked(request, uuid, kept.without(session.players.get(uuid), () -> now), now::copy);
 			// a Stand that is out is no saved data: a player is as at the mark only if his Stand is out or away as then.
 			// Another mod's menu may hold what no data says
 			CompoundTag comparable = AttachmentHistory.playerSnapshot(now);
@@ -340,12 +341,24 @@ public final class WholeWorldRewind implements RewindTransaction {
 		for (Map.Entry<UUID, EntityImage> entry : session.players.entrySet()) {
 			UUID uuid = entry.getKey();
 			if (server.getPlayerList().getPlayer(uuid) == null && !request.untouched().contains(uuid)) {
-				offline.add(Map.entry(uuid, kept.without(entry.getValue(), () -> PendingWork.dataOfAbsentPlayer(server, uuid))));
+				Supplier<CompoundTag> now = () -> PendingWork.dataOfAbsentPlayer(server, uuid);
+				offline.add(Map.entry(uuid, asAsked(request, uuid, kept.without(entry.getValue(), now), now)));
 			}
 		}
 		if (!session.ofSquare()) {
 			worldData = WorldDataWork.stage(session, server);
 		}
+	}
+
+	/**
+	 * The form in which the caller has somebody come back; the image itself if the request says nothing of it.
+	 *
+	 * @param now gives a copy of their data before the rewind, null as in {@link ReturnForm}
+	 */
+	static EntityImage asAsked(RewindRequest request, UUID uuid, EntityImage then, Supplier<CompoundTag> now) {
+		ReturnForm form = request.returnForm();
+		return form == null ? then : new EntityImage(TagBytes.of(form.of(uuid, then.data().decode(), now.get())),
+				then.dimension(), then.vehicle(), then.chunk());
 	}
 
 	// A chunk the session's range does not reach is not planned: it keeps what it holds, and its page and its sample

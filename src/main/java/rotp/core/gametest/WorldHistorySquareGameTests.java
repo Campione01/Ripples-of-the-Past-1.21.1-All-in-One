@@ -28,6 +28,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -227,6 +229,20 @@ public final class WorldHistorySquareGameTests {
 			helper.assertTrue(revived.isRemoved() && dead.isRemoved(), "Fixture: two have died");
 			helper.assertTrue(session.beingsAway().equals(List.of(away)), "out of the square, and to be fetched back, are "
 					+ session.beingsAway());
+			Map<UUID, WholeWorldSession.Being> known = new HashMap<>();
+			session.beings().forEach(being -> known.put(being.id(), being));
+			for (Pig noted : List.of(left, goes, away, revived, dead, walker, traveller)) {
+				WholeWorldSession.Being being = known.get(noted.getUUID());
+				helper.assertTrue(being != null && being.kind() == EntityType.PIG && being.then() != null
+						&& !being.then().contains("CustomName") && being.gone() == (noted == revived || noted == dead),
+						"the session knows " + being + " of one that was there or came in");
+			}
+			for (Pig later : born) {
+				WholeWorldSession.Being being = known.get(later.getUUID());
+				helper.assertTrue(new WholeWorldSession.Being(later.getUUID(), null, null, false).equals(being),
+						"the session knows " + being + " of one born since");
+			}
+			helper.assertTrue(!known.containsKey(stranger.getUUID()), "the session knows one that never came near");
 			scene.rewind(session, RewindRequest.EVERYTHING.leaving(left.getUUID(), dead.getUUID(),
 					born.getFirst().getUUID()));
 		});
@@ -292,6 +308,80 @@ public final class WorldHistorySquareGameTests {
 			assertAsAtMark(helper, back, placeThen);
 			helper.succeed();
 		});
+	}
+
+	// Whoever goes back keeps the wounds they have by now: a player who is here, one who has logged off and a creature. One
+	// creature is gone, and one is named by the request.
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "form")
+	public static void whoGoesBackComesAsTheCallerHasThem(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ServerLevel level = scene.level;
+		scene.floor(2);
+		ServerPlayer here = scene.player(1.5, 2.0, 2.5);
+		ServerPlayer away = scene.player(3.5, 2.0, 2.5);
+		Pig hurt = pig(level, scene.at(2, 2, 4));
+		Pig gone = pig(level, scene.at(4, 2, 4));
+		Pig named = pig(level, scene.at(4, 2, 1));
+		GameProfile awayProfile = away.getGameProfile();
+		Map<UUID, Vec3> placeThen = new HashMap<>();
+		List.of(here, away, hurt, gone).forEach(being -> placeThen.put(being.getUUID(), being.position()));
+		for (ServerPlayer player : List.of(here, away)) {
+			player.getInventory().setItem(0, new ItemStack(Items.DIAMOND, 7));
+		}
+		float whole = gone.getHealth();
+		WholeWorldSession session = open(scene, "form");
+		List<UUID> asked = new ArrayList<>();
+		List<UUID> withoutNow = new ArrayList<>();
+
+		helper.runAfterDelay(1, () -> {
+			for (ServerPlayer player : List.of(here, away)) {
+				player.getInventory().setItem(0, new ItemStack(Items.DIRT));
+				send(player, scene.at(2, 3, 2));
+			}
+			here.setHealth(8.0F);
+			away.setHealth(6.0F);
+			hurt.setPos(hurt.position().add(0.0, 2.0, 0.0));
+			hurt.setHealth(4.0F);
+			named.setHealth(4.0F);
+			gone.discard();
+			scene.server.getPlayerList().remove(away);
+		});
+		helper.runAfterDelay(2, () -> scene.rewind(session, RewindRequest.EVERYTHING.returningAs((id, then, now) -> {
+			if (placeThen.containsKey(id) || id.equals(named.getUUID())) {
+				asked.add(id);
+				if (now == null) {
+					withoutNow.add(id);
+				}
+				else {
+					then.putFloat("Health", now.getFloat("Health"));
+				}
+			}
+			return then;
+		}).leaving(named.getUUID())));
+		helper.runAfterDelay(3, () -> {
+			scene.rewound();
+			helper.assertTrue(asked.size() == placeThen.size() && placeThen.keySet().containsAll(asked)
+					&& Set.copyOf(asked).size() == asked.size() && withoutNow.equals(List.of(gone.getUUID())),
+					"asked were " + asked + ", without a form of now " + withoutNow);
+			assertAsAtMark(helper, scene.online(here.getUUID()), placeThen);
+			assertHealth(helper, scene.online(here.getUUID()), 8.0F);
+			assertBack(helper, "a wounded creature", hurt, placeThen.get(hurt.getUUID()));
+			assertHealth(helper, level.getEntity(hurt.getUUID()), 4.0F);
+			assertBack(helper, "a creature that was gone", gone, placeThen.get(gone.getUUID()));
+			assertHealth(helper, level.getEntity(gone.getUUID()), whole);
+			helper.assertTrue(level.getEntity(named.getUUID()) == named, "who is named stays");
+			scene.login(awayProfile);
+		});
+		helper.runAfterDelay(4, () -> {
+			assertAsAtMark(helper, scene.online(awayProfile.getId()), placeThen);
+			assertHealth(helper, scene.online(awayProfile.getId()), 6.0F);
+			helper.succeed();
+		});
+	}
+
+	private static void assertHealth(GameTestHelper helper, Entity being, float health) {
+		helper.assertTrue(being instanceof LivingEntity living && living.getHealth() == health,
+				being + " has not come back with a health of " + health);
 	}
 
 	private static Pig pig(ServerLevel level, BlockPos pos) {

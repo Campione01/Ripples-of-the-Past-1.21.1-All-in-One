@@ -4,8 +4,12 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
+import javax.annotation.Nullable;
+
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 
@@ -44,4 +48,19 @@ public interface WholeWorldSession extends HistorySession {
 	 * any range but {@link WholeWorldRequest.Range#SQUARE}, before the mark is taken and after the session closed.
 	 */
 	List<Entity> beingsAway();
+
+	/**
+	 * What this session knows of creatures and things, wherever they are now, out of memory with their chunk too: those it
+	 * noted, at the mark or as they came in later, and those born or made in its reach since and not gone again. No players.
+	 * Reads the saved form of each anew: call it once and keep the list. Server thread. Empty before the mark is taken and
+	 * after the session closed.
+	 */
+	List<Being> beings();
+
+	/**
+	 * @param kind null if born or made since: ask the level by the id
+	 * @param then as saved when it was noted, a copy; null if born or made since
+	 * @param gone whether it was killed or taken out of the world since, and not merely out of memory with its chunk
+	 */
+	record Being(UUID id, @Nullable EntityType<?> kind, @Nullable CompoundTag then, boolean gone) {}
 }

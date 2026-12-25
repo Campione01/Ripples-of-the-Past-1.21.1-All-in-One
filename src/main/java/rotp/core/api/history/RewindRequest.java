@@ -15,13 +15,19 @@ import javax.annotation.Nullable;
  * @param rewinder   who rewinds, for the {@link rotp.core.api.time.event.RewindAppliedEvent} of each level and, with the
  *                   session's source, for the rules of {@link rotp.core.api.time.TimeImmunities}
  * @param respectsTimeImmunities whether to also leave out entities and blocks exempt at the selected mark
+ * @param returnForm how those who go back come back; null for just as they were at the mark
  */
-public record RewindRequest(Set<UUID> untouched, @Nullable UUID rewinder, boolean respectsTimeImmunities) {
+public record RewindRequest(Set<UUID> untouched, @Nullable UUID rewinder, boolean respectsTimeImmunities,
+		@Nullable ReturnForm returnForm) {
 
 	public static final RewindRequest EVERYTHING = new RewindRequest(Set.of(), null);
 
 	public RewindRequest {
 		untouched = Set.copyOf(Objects.requireNonNull(untouched, "untouched"));
+	}
+
+	public RewindRequest(Set<UUID> untouched, @Nullable UUID rewinder, boolean respectsTimeImmunities) {
+		this(untouched, rewinder, respectsTimeImmunities, null);
 	}
 
 	public RewindRequest(Set<UUID> untouched, @Nullable UUID rewinder) {
@@ -37,7 +43,12 @@ public record RewindRequest(Set<UUID> untouched, @Nullable UUID rewinder, boolea
 	 * saved game time. The effective request sent to listeners includes the exempt entity UUIDs.
 	 */
 	public RewindRequest respectingTimeImmunities() {
-		return respectsTimeImmunities ? this : new RewindRequest(untouched, rewinder, true);
+		return respectsTimeImmunities ? this : new RewindRequest(untouched, rewinder, true, returnForm);
+	}
+
+	/** The same request, with the caller's word on how each of those who go back comes back. */
+	public RewindRequest returningAs(ReturnForm form) {
+		return new RewindRequest(untouched, rewinder, respectsTimeImmunities, Objects.requireNonNull(form, "form"));
 	}
 
 	public RewindRequest leaving(UUID... uuids) {
@@ -45,6 +56,6 @@ public record RewindRequest(Set<UUID> untouched, @Nullable UUID rewinder, boolea
 		for (UUID uuid : uuids) {
 			left.add(Objects.requireNonNull(uuid, "uuid"));
 		}
-		return new RewindRequest(left, rewinder, respectsTimeImmunities);
+		return new RewindRequest(left, rewinder, respectsTimeImmunities, returnForm);
 	}
 }
