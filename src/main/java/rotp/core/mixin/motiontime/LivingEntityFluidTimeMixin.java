@@ -319,7 +319,6 @@ public abstract class LivingEntityFluidTimeMixin implements MotionFilmStep.Holde
 				// Where in this part the feet crossed the surface.
 				double crossed = before > self.getY() ? Mth.clamp((before - surface) / (before - self.getY()), 0.0, 1.0) : 1.0;
 				jojo_ripples$airShare = (part - 1 + crossed) / parts;
-				jojo_ripples$enteredDrag = jojo_ripples$fluidDragAtFeet(self);
 				jojo_ripples$fallBeforeGravity = displacement.y;
 				return;
 			}
@@ -338,8 +337,16 @@ public abstract class LivingEntityFluidTimeMixin implements MotionFilmStep.Holde
 			float part = Math.min(finishingTakeoff ? jojo_ripples$takeoffRemainder : 1.0F, rate - elapsed);
 			float friction = motion.blockFriction();
 			if (elapsed > 0.0F) {
-				BlockPos below = self.getBlockPosBelowThatAffectsMyMovement();
-				friction = self.level().getBlockState(below).getFriction(self.level(), below, self);
+				// Vanilla may inspect the supporting block when choosing the friction position.
+				BlockPos support = self.getOnPos();
+				var chunks = self.level().getChunkSource();
+				if (chunks.getChunkNow(support.getX() >> 4, support.getZ() >> 4) != null) {
+					BlockPos below = self.getBlockPosBelowThatAffectsMyMovement();
+					var chunk = chunks.getChunkNow(below.getX() >> 4, below.getZ() >> 4);
+					if (chunk != null) {
+						friction = chunk.getBlockState(below).getFriction(self.level(), below, self);
+					}
+				}
 				ForeignMotion.replaySet(self);
 				velocity = self.getDeltaMovement();
 				float speed = finishingTakeoff ? jojo_ripples$unfinishedTakeoffSpeed(self)
@@ -394,7 +401,6 @@ public abstract class LivingEntityFluidTimeMixin implements MotionFilmStep.Holde
 					double crossed = beforeY > self.getY()
 							? Mth.clamp((beforeY - surface) / (beforeY - self.getY()), 0.0, 1.0) : 1.0;
 					jojo_ripples$airShare = (elapsed + part * crossed) / rate;
-					jojo_ripples$enteredDrag = jojo_ripples$fluidDragAtFeet(self);
 					jojo_ripples$fallBeforeGravity = displacement.y;
 					return;
 				}
@@ -420,17 +426,19 @@ public abstract class LivingEntityFluidTimeMixin implements MotionFilmStep.Holde
 	}
 
 	// The height of the surface of the fluid the being's feet are in, NaN for none.
-	private static double jojo_ripples$fluidSurfaceAtFeet(LivingEntity self) {
+	private double jojo_ripples$fluidSurfaceAtFeet(LivingEntity self) {
 		BlockPos feet = BlockPos.containing(self.getX(), self.getY(), self.getZ());
-		FluidState fluid = self.level().getFluidState(feet);
+		var chunk = self.level().getChunkSource().getChunkNow(feet.getX() >> 4, feet.getZ() >> 4);
+		if (chunk == null) {
+			return Double.NaN;
+		}
+		FluidState fluid = chunk.getFluidState(feet);
 		double surface = feet.getY() + fluid.getHeight(self.level(), feet);
-		return fluid.isEmpty() || !(self.getY() < surface) ? Double.NaN : surface;
-	}
-
-	// The vertical drag of the fluid the being's feet are in.
-	private static double jojo_ripples$fluidDragAtFeet(LivingEntity self) {
-		return self.level().getFluidState(BlockPos.containing(self.getX(), self.getY(), self.getZ())).is(FluidTags.LAVA)
-				? LAVA_DRAG : FLUID_VERTICAL_DRAG;
+		if (fluid.isEmpty() || !(self.getY() < surface)) {
+			return Double.NaN;
+		}
+		jojo_ripples$enteredDrag = fluid.is(FluidTags.LAVA) ? LAVA_DRAG : FLUID_VERTICAL_DRAG;
+		return surface;
 	}
 
 	private float jojo_ripples$fluidDragRate() {

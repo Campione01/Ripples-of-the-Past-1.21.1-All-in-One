@@ -86,7 +86,13 @@ public class HitResultUtil {
 		}
 
 		Vec3 rayVec = directionVec.normalize().scale(maxRange);
-		Vec3 endPos = startingPos.add(rayVec);
+		Vec3 requested = startingPos.add(rayVec);
+		Vec3 endPos = loadedEnd(level, startingPos, requested);
+		if (endPos == startingPos) return List.of();
+		if (endPos != requested) {
+			rayVec = endPos.subtract(startingPos);
+			entityMaxRange = rayVec.length();
+		}
 		CollisionContext entityCtx = aiming != null ? CollisionContext.of(aiming) : CollisionContext.empty();
 		BlockHitResult blockHitResult = clipBlocks(new ClipContext(startingPos, endPos,
 				ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, entityCtx), level);
@@ -226,7 +232,10 @@ public class HitResultUtil {
 
 		// raytrace entities
 		
-		Vec3 endPosEntities = startingPos.add(directionVec.x * maxRange, directionVec.y * maxRange, directionVec.z * maxRange);
+		Vec3 requested = startingPos.add(directionVec.x * maxRange, directionVec.y * maxRange, directionVec.z * maxRange);
+		Vec3 endPosEntities = loadedEnd(level, startingPos, requested);
+		if (endPosEntities == startingPos) return ActionTarget.EMPTY;
+		if (endPosEntities != requested) maxRange = startingPos.distanceTo(endPosEntities);
 		AABB boundingBox = new AABB(startingPos, endPosEntities).inflate(1.0, 1.0, 1.0);
 
 		double closestEntityDistSqr = maxRange * maxRange;
@@ -324,9 +333,41 @@ public class HitResultUtil {
 		return aabb;
 	}
 	
+	// Entity picks can travel farther than the block ray, even through walls. Stop at the first missing column.
+	private static Vec3 loadedEnd(Level level, Vec3 from, Vec3 to) {
+		if (level.isClientSide()) return to;
+		int x = Mth.floor(from.x) >> 4, z = Mth.floor(from.z) >> 4;
+		if (x == (Mth.floor(to.x) >> 4) && z == (Mth.floor(to.z) >> 4)) {
+			return level.getChunkSource().getChunkNow(x, z) == null ? from : to;
+		}
+		return BlockGetter.traverseBlocks(new Vec3(from.x / 16, 0, from.z / 16), new Vec3(to.x / 16, 0, to.z / 16),
+				level.getChunkSource(), (chunks, column) -> chunks.getChunkNow(column.getX(), column.getZ()) != null
+						? null : beforeColumn(from, to, column.getX(), column.getZ()), chunks -> to);
+	}
+
+	@Nullable
+	private static Vec3 beforeColumn(Vec3 from, Vec3 to, int x, int z) {
+		double dx = to.x - from.x, dz = to.z - from.z;
+		double tx = dx == 0 ? Double.NEGATIVE_INFINITY : (16.0 * (dx > 0 ? x : x + 1) - from.x) / dx;
+		double tz = dz == 0 ? Double.NEGATIVE_INFINITY : (16.0 * (dz > 0 ? z : z + 1) - from.z) / dz;
+		double entry = Math.max(tx, tz);
+		// traverseBlocks probes a little behind the start, including when facing away from a border.
+		if (entry < 0 && (x != (Mth.floor(from.x) >> 4) || z != (Mth.floor(from.z) >> 4))) return null;
+		if (entry <= 0) return from;
+		if (entry > 1) return to;
+		return from.lerp(to, Math.max(0, entry - 1.0E-7 / Math.max(Math.abs(dx), Math.abs(dz))));
+	}
+
 	public static BlockHitResult clipBlocks(ClipContext blockClipCtx, Level level) {
 		return BlockGetter.traverseBlocks(blockClipCtx.getFrom(), blockClipCtx.getTo(), blockClipCtx, 
 				(ClipContext ctx, BlockPos blockPos) -> {
+					int x = blockPos.getX() >> 4, z = blockPos.getZ() >> 4;
+					if (!level.isClientSide() && level.getChunkSource().getChunkNow(x, z) == null) {
+						Vec3 end = beforeColumn(ctx.getFrom(), ctx.getTo(), x, z);
+						if (end == null) return null;
+						Vec3 back = ctx.getFrom().subtract(ctx.getTo());
+						return BlockHitResult.miss(end, Direction.getNearest(back.x, back.y, back.z), BlockPos.containing(end));
+					}
 					BlockState blockState = level.getBlockState(blockPos);
 					FluidState fluidState = level.getFluidState(blockPos);
 					Vec3 from = ctx.getFrom();

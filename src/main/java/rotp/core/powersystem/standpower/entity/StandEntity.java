@@ -2043,6 +2043,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 			double y = pos.y + getEyeHeight() + (double) (((float) ((i >> 1) % 2) - 0.5F) * 0.1F);
 			double z = pos.z + (double) (((float) ((i >> 2) % 2) - 0.5F) * getBbWidth() * 0.8F);
 			blockPos.set(x, y, z);
+			if (!level().isClientSide() && level().getChunkSource().getChunkNow(blockPos.getX() >> 4, blockPos.getZ() >> 4) == null) continue;
 			BlockState blockState = level().getBlockState(blockPos);
 			if (blockState.getRenderShape() != RenderShape.INVISIBLE && blockState.isSuffocating(level(), blockPos)) {
 				return true;

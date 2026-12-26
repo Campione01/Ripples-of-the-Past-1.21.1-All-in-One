@@ -116,6 +116,7 @@ public class GETreeLeavesDecayState {
 
 			boolean validBlock = false;
 			BlockPos pos = originalPos.offset(offset);
+			if (level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) == null) return;
 			Block block = level.getBlockState(pos).getBlock();
 
 			if (logType == block) {
@@ -179,6 +180,7 @@ public class GETreeLeavesDecayState {
 				Iterator<BlockPos> setIter = furthestLeaves.iterator();
 				while (leavesRemoved < decayPerTick && setIter.hasNext()) {
 					BlockPos pos = setIter.next();
+					if (level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) == null) continue;
 					BlockState blockState = level.getBlockState(pos);
 					if (blockState.getBlock() == leavesType) {
 						Block.dropResources(blockState, level, pos);

@@ -119,11 +119,13 @@ public final class TimeStopRedstoneHold {
 			HeldUpdate update = entry.getKey();
 			ChunkPos pos = new ChunkPos(update.pos());
 			Pending pending = loaded.get(pos.toLong());
+			LevelChunk chunk = level.getChunkSource().getChunkNow(pos.x, pos.z);
+			if (chunk == null) continue;
 			// A previous receiver can start a new stop or unload another receiver.
 			if (pending == null || state.isTimeStopped(pos) || TimeFlowFields.isStill(level, pos) || !pending.updates.remove(update, entry.getValue())) continue;
 			if (pending.updates.isEmpty()) loaded.remove(pos.toLong());
-			level.getChunkAt(update.pos()).setUnsaved(true);
-			level.neighborChanged(level.getBlockState(update.pos()), update.pos(), update.source(), update.sourcePos(),
+			chunk.setUnsaved(true);
+			level.neighborChanged(chunk.getBlockState(update.pos()), update.pos(), update.source(), update.sourcePos(),
 					update.movedByPiston());
 		}
 	}

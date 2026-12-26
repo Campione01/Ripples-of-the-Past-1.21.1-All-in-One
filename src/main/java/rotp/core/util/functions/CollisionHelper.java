@@ -132,6 +132,8 @@ public class CollisionHelper {
 
 							if (k2 < 3) {
 								blockpos.set(axisrotation, i2, j2, l1);
+								if (pLevelReader instanceof Level level && !level.isClientSide()
+										&& level.getChunkSource().getChunkNow(blockpos.getX() >> 4, blockpos.getZ() >> 4) == null) continue;
 								BlockState blockstate = pLevelReader.getBlockState(blockpos);
 								if ((k2 != 1 || blockstate.hasLargeCollisionShape()) && (k2 != 2 || blockstate.is(Blocks.MOVING_PISTON))) {
 									VoxelShape collisionShape = blockstate.getCollisionShape(pLevelReader, blockpos, pSelectionContext);
