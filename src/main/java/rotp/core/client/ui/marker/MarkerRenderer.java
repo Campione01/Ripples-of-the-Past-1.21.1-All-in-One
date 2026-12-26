@@ -112,6 +112,7 @@ public abstract class MarkerRenderer {
 					if (renderThroughBlocks) {
 						RenderSystem.disableDepthTest();
 					} else {
+						rotp.core.client.postfx.SceneDepth.restoreMainDepth();
 						RenderSystem.enableDepthTest();
 					}
 					Vec3 diff = marker.pos.subtract(camera.getPosition())

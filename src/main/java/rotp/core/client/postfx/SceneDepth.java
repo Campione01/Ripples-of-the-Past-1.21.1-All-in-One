@@ -56,6 +56,13 @@ public final class SceneDepth {
 			+ "void main() {\n"
 			+ "    fragColor = vec4(texelFetch(Src, ivec2(gl_FragCoord.xy), 0).r, 0.0, 0.0, 1.0);\n"
 			+ "}\n";
+	private static final String RESTORE = "#version 330 core\n"
+			+ "uniform sampler2D Layers[4];\n"
+			+ "void main() {\n"
+			+ "    ivec2 p = ivec2(gl_FragCoord.xy);\n"
+			+ "    gl_FragDepth = min(min(texelFetch(Layers[0], p, 0).r, texelFetch(Layers[1], p, 0).r),\n"
+			+ "                       min(texelFetch(Layers[2], p, 0).r, texelFetch(Layers[3], p, 0).r));\n"
+			+ "}\n";
 	private static final Plan PLAN = new Plan();
 	private static volatile boolean requestPending;
 	private static boolean failed;
@@ -64,6 +71,8 @@ public final class SceneDepth {
 	private static int fboA;
 	private static int fboB;
 	private static int program;
+	private static int restoreProgram;
+	private static boolean mainDepthRestored;
 	private static int vao;
 	private static float extentX = 1.0F;
 	private static float extentY = 1.0F;
@@ -76,6 +85,44 @@ public final class SceneDepth {
 	 */
 	public static void request() {
 		requestPending = true;
+	}
+
+	/** Call just before a pass that tests against the main depth at AFTER_LEVEL. The first such pass under
+	 * Fabulous replaces the fullscreen composite's depth. Later passes keep the depth written by earlier ones. */
+	public static void restoreMainDepth() {
+		if (mainDepthRestored || !Minecraft.useShaderTransparency() || ClientRenderCompatibility.snapshot().irisShaderPackInUse()) {
+			return;
+		}
+		RenderSystem.assertOnRenderThread();
+		RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
+		int[] layers = finished(main);
+		if (main.getDepthTextureId() <= 0 || layers[0] == main.getDepthTextureId()) {
+			return;
+		}
+		PostFxGl.saving(() -> {
+			if (restoreProgram == 0) {
+				restoreProgram = link(RESTORE);
+				glUseProgram(restoreProgram);
+				glUniform1iv(glGetUniformLocation(restoreProgram, "Layers[0]"), new int[] {0, 1, 2, 3});
+			}
+			glBindFramebuffer(GL_DRAW_FRAMEBUFFER, main.frameBufferId);
+			glViewport(0, 0, main.width, main.height);
+			glDisable(GL_CULL_FACE);
+			glDisable(GL_SCISSOR_TEST);
+			glDisable(GL_STENCIL_TEST);
+			glColorMask(false, false, false, false);
+			glEnable(GL_DEPTH_TEST);
+			glDepthFunc(GL_ALWAYS);
+			glDepthMask(true);
+			glUseProgram(restoreProgram);
+			glBindVertexArray(vao);
+			// Repeating the translucent layer leaves the minimum unchanged when a layer is absent.
+			for (int i = 0; i < 4; i++) {
+				PostFxGl.bind(i, GL_TEXTURE_2D, layers[i < layers.length ? i : 0]);
+			}
+			glDrawArrays(GL_TRIANGLES, 0, 3);
+		});
+		mainDepthRestored = true;
 	}
 
 	/** This frame's opaque-scene depth (R32F texture), or 0 when none was taken. */
@@ -131,6 +178,7 @@ public final class SceneDepth {
 
 	@SubscribeEvent(priority = EventPriority.LOWEST)
 	public static void onFrameStart(RenderFrameEvent.Pre event) {
+		mainDepthRestored = false;
 		boolean request = requestPending;
 		requestPending = false;
 		if (failed) {
@@ -326,10 +374,16 @@ public final class SceneDepth {
 	}
 
 	private static void build() {
+		program = link(FRAGMENT);
+		glUseProgram(program);
+		glUniform1i(glGetUniformLocation(program, "Src"), 0);
+	}
+
+	private static int link(String fragment) {
 		int vs = shader(GL_VERTEX_SHADER, VERTEX);
 		int fs;
 		try {
-			fs = shader(GL_FRAGMENT_SHADER, FRAGMENT);
+			fs = shader(GL_FRAGMENT_SHADER, fragment);
 		}
 		catch (RuntimeException failure) {
 			glDeleteShader(vs);
@@ -346,10 +400,10 @@ public final class SceneDepth {
 			glDeleteProgram(p);
 			throw new IllegalStateException("depth copy program: " + log);
 		}
-		glUseProgram(p);
-		glUniform1i(glGetUniformLocation(p, "Src"), 0);
-		program = p;
-		vao = glGenVertexArrays();
+		if (vao == 0) {
+			vao = glGenVertexArrays();
+		}
+		return p;
 	}
 
 	private static int shader(int type, String source) {
