@@ -8,8 +8,12 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 import javax.annotation.Nullable;
 
@@ -25,6 +29,7 @@ import rotp.core.api.history.HistoryParticipant;
 import rotp.core.api.history.HistoryParticipants;
 import rotp.core.api.history.HistoryRefusal;
 import rotp.core.api.history.HistorySession;
+import rotp.core.api.history.ReturnForm;
 import rotp.core.api.history.RewindRequest;
 import rotp.core.api.history.RewindSummary;
 import rotp.core.api.history.RewindTransaction;
@@ -34,8 +39,7 @@ import rotp.core.api.rollback.AtomicRollbackJournal;
 import rotp.core.api.time.TimeImmunities;
 import rotp.core.api.time.TimeImmunities.Rewinder;
 import rotp.core.api.time.event.RewindAppliedEvent;
-import rotp.core.powersystem.standpower.StandPower;
-import rotp.core.powersystem.standpower.StandUtil;
+import rotp.core.subsystems.fate.FateRuntime;
 import rotp.core.subsystems.history.HistoryRuntime;
 import rotp.core.subsystems.history.copy.Leftovers;
 import rotp.core.subsystems.history.image.ChunkImage;
@@ -50,12 +54,14 @@ import rotp.core.subsystems.history.journal.BlockJournal;
 import rotp.core.subsystems.history.journal.ChunkPage;
 import rotp.core.subsystems.history.pending.ChunkPatch;
 import rotp.core.subsystems.history.pending.PendingStore;
+import rotp.core.subsystems.history.pending.PendingWork;
 import rotp.core.subsystems.history.session.WholeWorldSessionImpl;
 import rotp.core.subsystems.history.world.LoadedChunks;
 import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.subsystems.uniqueness.StandUniqueness;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceKey;
@@ -81,6 +87,8 @@ import net.neoforged.neoforge.common.NeoForge;
  * chunk attachments of the loaded chunks; entities; players; level data and world saved data. What is not in memory
  * (unloaded chunks, entities stored with them, offline players) is settled by the commit through the pending
  * store.</p>
+ *
+ * <p>A session of a square goes the same way with less: see {@link rotp.core.api.history.WholeWorldRequest.Range#SQUARE}.</p>
  */
 public final class WholeWorldRewind implements RewindTransaction {
 	private static final Logger LOGGER = LogUtils.getLogger();
@@ -102,7 +110,10 @@ public final class WholeWorldRewind implements RewindTransaction {
 
 	private final HistoryRuntime runtime;
 	private final WholeWorldSessionImpl session;
-	private final RewindRequest request;
+	/** With all who are left alone besides those the caller names. */
+	private RewindRequest request;
+	/** Whom the caller names. */
+	private final Set<UUID> named;
 	private final Rewinder rewinder;
 	private final HistoryRefusal refusal;
 	private final int serial;
@@ -149,10 +160,11 @@ public final class WholeWorldRewind implements RewindTransaction {
 	private boolean committed;
 
 	private WholeWorldRewind(HistoryRuntime runtime, WholeWorldSessionImpl session, RewindRequest request,
-			HistoryRefusal refusal) {
+			Set<UUID> named, HistoryRefusal refusal) {
 		this.runtime = runtime;
 		this.session = session;
 		this.request = request;
+		this.named = named;
 		this.rewinder = rewinderOf(session, request);
 		this.refusal = refusal;
 		this.serial = runtime.safePointSerial();
@@ -176,24 +188,32 @@ public final class WholeWorldRewind implements RewindTransaction {
 			refusal = HistoryRefusal.REWIND_IN_PROGRESS;
 		}
 		if (refusal != HistoryRefusal.NONE) {
-			return new WholeWorldRewind(runtime, session, request, refusal);
+			return new WholeWorldRewind(runtime, session, request, request.untouched(), refusal);
 		}
 		long start = System.nanoTime();
 		// what went from one to another in the work before this is no part of the rewind
 		runtime.items.look();
 		Map<UUID, Entity> live = EntityWork.liveEntities(runtime.server);
-		runtime.beginWorldRewind();
-		try {
-			RewindRequest effective = request.respectsTimeImmunities()
-					? excludingImmuneEntities(runtime.server, session, request, live) : request;
-			WholeWorldRewind rewind = new WholeWorldRewind(runtime, session, effective, refusal);
+		return runtime.inRewindOf(session, () -> {
+			RewindRequest effective = session.ofSquare() ? leavingWhoWasNeverThere(runtime.server, session, request) : request;
+			if (request.respectsTimeImmunities()) {
+				effective = excludingImmuneEntities(runtime.server, session, effective, live);
+			}
+			WholeWorldRewind rewind = new WholeWorldRewind(runtime, session, effective, request.untouched(),
+					HistoryRefusal.NONE);
 			rewind.plan(live);
 			rewind.stageNanos = System.nanoTime() - start;
 			return rewind;
-		}
-		finally {
-			runtime.endWorldRewind();
-		}
+		});
+	}
+
+	/** Players who stayed out of the square are as good as named in the request. */
+	private static RewindRequest leavingWhoWasNeverThere(MinecraftServer server, WholeWorldSessionImpl session,
+			RewindRequest request) {
+		Set<UUID> untouched = new HashSet<>(session.players.keySet());
+		server.getPlayerList().getPlayers().forEach(player -> untouched.add(player.getUUID()));
+		untouched.removeAll(session.playersReached());
+		return request.leaving(untouched.toArray(UUID[]::new));
 	}
 
 	private static Rewinder rewinderOf(WholeWorldSessionImpl session, RewindRequest request) {
@@ -229,7 +249,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 				untouched.add(uuid);
 			}
 		}
-		return untouched.equals(request.untouched()) ? request : new RewindRequest(untouched, request.rewinder(), true);
+		return untouched.equals(request.untouched()) ? request : request.leaving(untouched.toArray(UUID[]::new));
 	}
 
 	private static boolean isTimeImmune(WholeWorldSessionImpl session, MinecraftServer server, UUID uuid,
@@ -237,8 +257,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 		ResourceKey<Level> current = null;
 		if (entity != null && entity.level() instanceof ServerLevel level) {
 			current = level.dimension();
-			LevelImage image = session.levels.get(current);
-			if (image != null && TimeImmunities.exemptFromRewind(entity, image.gameTime, rewinder)) {
+			if (TimeImmunities.exemptFromRewind(entity, rewindPointIn(session, current), rewinder)) {
 				return true;
 			}
 		}
@@ -257,8 +276,13 @@ public final class WholeWorldRewind implements RewindTransaction {
 
 	private static boolean isTimeImmuneIn(WholeWorldSessionImpl session, MinecraftServer server, UUID uuid,
 			ResourceKey<Level> dimension, Rewinder rewinder) {
+		return TimeImmunities.exemptFromRewind(server.getLevel(dimension), uuid, rewindPointIn(session, dimension), rewinder);
+	}
+
+	/** For a level without an image, under a square all but one, the session's own mark: who is there can be proof too. */
+	private static long rewindPointIn(WholeWorldSessionImpl session, ResourceKey<Level> dimension) {
 		LevelImage image = session.levels.get(dimension);
-		return image != null && TimeImmunities.exemptFromRewind(server.getLevel(dimension), uuid, image.gameTime, rewinder);
+		return image != null ? image.gameTime : session.markGameTime();
 	}
 
 	private void plan(Map<UUID, Entity> live) {
@@ -266,7 +290,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 		Map<ResourceKey<Level>, HeldByTimeStop> held = new HashMap<>();
 		for (ServerLevel level : server.getAllLevels()) {
 			LevelImage image = session.levels.get(level.dimension());
-			if (image == null) {
+			if (image == null || session.ofSquare()) {
 				continue;
 			}
 			held.put(level.dimension(), HeldByTimeStop.of(level, image.gameTime, WHOLE_LEVEL,
@@ -280,12 +304,16 @@ public final class WholeWorldRewind implements RewindTransaction {
 				staying.add(player.getUUID());
 			}
 		}
-		giveBack = new GiveBack(runtime, session, request, rewinder, staying);
-		kept = new KeptStands(session, server);
+		giveBack = new GiveBack(runtime, session, request, rewinder, staying, live);
+		if (giveBack.origins != null) {
+			request = request.leaving(giveBack.origins.beings());
+		}
+		kept = new KeptStands(runtime, session, named, giveBack.origins);
 		staying.forEach(uuid -> kept.stays(requirePlayer(uuid)));
 		giveBack.placesLeft().forEach(kept::stays);
 		live.values().stream().filter(entity -> request.untouched().contains(entity.getUUID())
 				|| EntityWork.isHeld(held, entity)).forEach(kept::stays);
+		live.values().forEach(kept::liesThere);
 		for (ServerLevel level : server.getAllLevels()) {
 			LevelImage image = session.levels.get(level.dimension());
 			if (image != null) {
@@ -295,16 +323,18 @@ public final class WholeWorldRewind implements RewindTransaction {
 		entities = EntityWork.stage(session, request, live, held, kept, server.registryAccess(),
 				PendingStore.tombstoneAdmission(PendingStore.existingGlobal(server)));
 		entities.goesOn = true;
+		entities.mountsAnywhere = !session.ofSquare();
 		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
 			UUID uuid = player.getUUID();
 			if (staying.contains(uuid)) {
 				playersLeft++;
 				continue;
 			}
-			EntityImage marked = kept.without(session.players.get(uuid), player);
+			CompoundTag now = EntityImages.savePlayer(player);
+			EntityImage marked = asAsked(request, uuid, kept.without(session.players.get(uuid), () -> now), now::copy);
 			// a Stand that is out is no saved data: a player is as at the mark only if his Stand is out or away as then.
 			// Another mod's menu may hold what no data says
-			CompoundTag comparable = AttachmentHistory.playerSnapshot(EntityImages.savePlayer(player));
+			CompoundTag comparable = AttachmentHistory.playerSnapshot(now);
 			if (EntityImages.same(marked, EntityImages.image(player, comparable), comparable)
 					&& StandLinks.isOut(player) == session.standsOut.contains(uuid) && !OpenMenus.isOfAnotherMod(player)) {
 				playersLeft++;
@@ -313,11 +343,26 @@ public final class WholeWorldRewind implements RewindTransaction {
 			players.add(new PlayerStep(uuid, marked));
 		}
 		for (Map.Entry<UUID, EntityImage> entry : session.players.entrySet()) {
-			if (server.getPlayerList().getPlayer(entry.getKey()) == null && !request.untouched().contains(entry.getKey())) {
-				offline.add(Map.entry(entry.getKey(), kept.without(entry.getValue(), null)));
+			UUID uuid = entry.getKey();
+			if (server.getPlayerList().getPlayer(uuid) == null && !request.untouched().contains(uuid)) {
+				Supplier<CompoundTag> now = () -> PendingWork.dataOfAbsentPlayer(server, uuid);
+				offline.add(Map.entry(uuid, asAsked(request, uuid, kept.without(entry.getValue(), now), now)));
 			}
 		}
-		worldData = WorldDataWork.stage(session, server);
+		if (!session.ofSquare()) {
+			worldData = WorldDataWork.stage(session, server);
+		}
+	}
+
+	/**
+	 * The form in which the caller has somebody come back; the image itself if the request says nothing of it.
+	 *
+	 * @param now gives a copy of their data before the rewind, null as in {@link ReturnForm}
+	 */
+	static EntityImage asAsked(RewindRequest request, UUID uuid, EntityImage then, Supplier<CompoundTag> now) {
+		ReturnForm form = request.returnForm();
+		return form == null ? then : new EntityImage(TagBytes.of(form.of(uuid, then.data().decode(), now.get())),
+				then.dimension(), then.vehicle(), then.chunk());
 	}
 
 	// A chunk the session's range does not reach is not planned: it keeps what it holds, and its page and its sample
@@ -358,8 +403,8 @@ public final class WholeWorldRewind implements RewindTransaction {
 	private void planChunk(ServerLevel level, LevelImage image, long pos, @Nullable ChunkPage page,
 			@Nullable LevelChunk chunk) {
 		ChunkImage marked = image.chunks.get(pos);
-		if (request.respectsTimeImmunities()) {
-			ChunkContents contents = excludingImmuneBlocks(level, image.gameTime, new ChunkPos(pos), page, marked);
+		if (leavesBlocks()) {
+			ChunkContents contents = withoutBlocksLeft(level, image.gameTime, new ChunkPos(pos), page, marked);
 			page = contents.page();
 			marked = contents.image();
 		}
@@ -373,9 +418,18 @@ public final class WholeWorldRewind implements RewindTransaction {
 		}
 	}
 
+	private boolean leavesBlocks() {
+		return request.respectsTimeImmunities() || giveBack.origins != null;
+	}
+
+	private boolean isLeft(ServerLevel level, BlockPos pos, long rewindPoint) {
+		return giveBack.origins != null && giveBack.placesLeft().contains(GlobalPos.of(level.dimension(), pos))
+				|| request.respectsTimeImmunities() && TimeImmunities.exemptFromRewind(level, pos, rewindPoint, rewinder);
+	}
+
 	// Use the same decision for a position's block and saved data. This also filters patches before they can be
 	// committed to disk and ensures the inverse sees only positions the rewind actually wrote.
-	private ChunkContents excludingImmuneBlocks(ServerLevel level, long rewindPoint, ChunkPos chunk,
+	private ChunkContents withoutBlocksLeft(ServerLevel level, long rewindPoint, ChunkPos chunk,
 			@Nullable ChunkPage page, @Nullable ChunkImage marked) {
 		int minY = level.getMinBuildHeight();
 		ChunkPage blocks = page;
@@ -383,7 +437,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 			for (var record : page.entries()) {
 				int packed = record.getIntKey();
 				BlockPos pos = ChunkPage.unpack(packed, chunk, minY);
-				if (TimeImmunities.exemptFromRewind(level, pos, rewindPoint, rewinder)) {
+				if (isLeft(level, pos, rewindPoint)) {
 					if (blocks == page) {
 						blocks = new ChunkPage();
 						for (var original : page.entries()) {
@@ -400,7 +454,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 				BlockPos pos = BlockPos.of(packed);
 				int local = ChunkPage.pack(pos, minY);
 				boolean exempt = page != null && page.contains(local) ? blocks == null || !blocks.contains(local)
-						: TimeImmunities.exemptFromRewind(level, pos, rewindPoint, rewinder);
+						: isLeft(level, pos, rewindPoint);
 				if (exempt) {
 					if (data == marked) {
 						data = marked.copy();
@@ -435,13 +489,10 @@ public final class WholeWorldRewind implements RewindTransaction {
 	}
 
 	private void rewinding(Runnable part) {
-		runtime.beginWorldRewind();
-		try {
+		runtime.inRewindOf(session, () -> {
 			part.run();
-		}
-		finally {
-			runtime.endWorldRewind();
-		}
+			return null;
+		});
 	}
 
 	@Override
@@ -519,18 +570,14 @@ public final class WholeWorldRewind implements RewindTransaction {
 		runtime.pinForRewind(session);
 		started = true;
 		runtime.items.moves.goDeaf();
-		NeoForge.EVENT_BUS.post(new WorldRewindEvent.Pre(server, session, request));
+		if (!session.ofSquare()) {
+			NeoForge.EVENT_BUS.post(new WorldRewindEvent.Pre(server, session, request));
+		}
 		runtime.beginApply();
 		session.rewinding = true;
 		try {
-			for (HistoryParticipant participant : HistoryParticipants.all()) {
-				TagBytes marked = session.participantData.get(participant.id());
-				AtomicRollbackJournal.Entry step = participant.prepareRestore(server, session,
-						marked != null ? marked.decode() : null, request);
-				if (step != null) {
-					participantInverses.add(step.inverse());
-					step.apply().run();
-				}
+			if (!session.ofSquare()) {
+				restoreParticipants(server);
 			}
 			for (PlayerStep step : players) {
 				ServerPlayer player = requirePlayer(step.uuid());
@@ -552,7 +599,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 				PlayerWork.Reloaded back = PlayerWork.reload(runtime, player, step.marked(), session, request,
 						playersOver.get(step.uuid()));
 				playerHands.put(step.uuid(), back.hands());
-				mount(back.player(), step.marked());
+				mount(back.player(), step.marked(), !session.ofSquare());
 			}
 			keepSeats(reloading);
 			WorldDataWork.apply(worldData);
@@ -564,6 +611,18 @@ public final class WholeWorldRewind implements RewindTransaction {
 			session.rewinding = false;
 			runtime.endApply();
 			applyNanos = System.nanoTime() - start;
+		}
+	}
+
+	private void restoreParticipants(MinecraftServer server) {
+		for (HistoryParticipant participant : HistoryParticipants.all()) {
+			TagBytes marked = session.participantData.get(participant.id());
+			AtomicRollbackJournal.Entry step = participant.prepareRestore(server, session,
+					marked != null ? marked.decode() : null, request);
+			if (step != null) {
+				participantInverses.add(step.inverse());
+				step.apply().run();
+			}
 		}
 	}
 
@@ -681,12 +740,14 @@ public final class WholeWorldRewind implements RewindTransaction {
 		}
 	}
 
-	private void mount(ServerPlayer player, EntityImage image) {
+	/** @param anywhere whether he is taken to what he rode; if not, he only gets on if it is where he is */
+	private void mount(ServerPlayer player, EntityImage image, boolean anywhere) {
 		if (image.vehicle() == null || !player.level().dimension().equals(image.dimension())) {
 			return;
 		}
 		Entity vehicle = player.serverLevel().getEntity(image.vehicle());
-		if (vehicle != null && vehicle != player && !vehicle.isRemoved()) {
+		if (vehicle != null && vehicle != player && !vehicle.isRemoved()
+				&& (anywhere || EntityWork.isBeside(player, vehicle))) {
 			if (player.getVehicle() != vehicle && !player.startRiding(vehicle, true)) {
 				throw new IllegalStateException("Could not remount history player " + player.getUUID());
 			}
@@ -726,7 +787,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 			}
 			riders.clear();
 			for (PlayerStep step : playersReloaded) {
-				recovery.attempt(() -> mount(requirePlayer(step.uuid()), playersBefore.get(step.uuid())));
+				recovery.attempt(() -> mount(requirePlayer(step.uuid()), playersBefore.get(step.uuid()), true));
 			}
 			playersReloaded.clear();
 			for (int index = attachmentUndo.size() - 1; index >= 0; index--) {
@@ -803,7 +864,32 @@ public final class WholeWorldRewind implements RewindTransaction {
 			return;
 		}
 		rewinding(this::settle);
-		safely("writing what is held over the rewind", () -> runtime.worldRewound(session, request, rewinder));
+		if (!session.ofSquare()) {
+			safely("writing what is held over the rewind", () -> runtime.worldRewound(session, request, rewinder));
+		}
+	}
+
+	/** What there was of all that this rewind replaced or took away, as saved. Known until the inverse is let go of. */
+	private List<CompoundTag> dataBefore() {
+		List<CompoundTag> before = new ArrayList<>();
+		blockUndo.stream().map(BlockWork.Undo::previousBlockEntity).filter(Objects::nonNull).forEach(before::add);
+		blockEntityUndo.stream().map(BlockWork.BlockEntityUndo::previous).filter(Objects::nonNull).forEach(before::add);
+		Stream.of(entities.removals.stream().map(EntityWork.Removal::before),
+				entities.returns.stream().map(EntityWork.Return::before), playersBefore.values().stream())
+				.flatMap(Function.identity()).filter(Objects::nonNull).forEach(image -> before.add(image.data().decode()));
+		return before;
+	}
+
+	/** All that is as at the mark now in the chunks and beings this rewind looked at, or will be as it comes into memory. */
+	private List<TagBytes> dataAfter() {
+		List<TagBytes> after = new ArrayList<>();
+		Stream.concat(loaded.stream().map(ChunkWork::image), later.stream().map(PatchWork::image)).filter(Objects::nonNull)
+				.forEach(image -> after.addAll(image.blockEntities.values()));
+		Stream.of(entities.creations.stream().map(EntityWork.Creation::image),
+				entities.returns.stream().map(EntityWork.Return::image), playersReloaded.stream().map(PlayerStep::marked),
+				offline.stream().map(Map.Entry::getValue))
+				.flatMap(Function.identity()).forEach(image -> after.add(image.data()));
+		return after;
 	}
 
 	private void settle() {
@@ -814,7 +900,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 		pending.clear();
 		committed = true;
 		for (PatchWork work : later) {
-			if (!request.respectsTimeImmunities()) {
+			if (!leavesBlocks()) {
 				session.dropPage(work.level().dimension(), work.pos());
 			}
 			else if (work.page() != null) {
@@ -836,14 +922,24 @@ public final class WholeWorldRewind implements RewindTransaction {
 		shares.clear();
 		BlockJournal.changed();
 		session.settleLedger(entities.settled, entities.created);
+		if (session.ofSquare()) {
+			safely("keeping the record of the discs", () -> kept.moveTheRecord(this::dataBefore, this::dataAfter));
+		}
 		blockUndo.clear();
 		blockEntityUndo.clear();
 		attachmentUndo.clear();
 		participantInverses.clear();
 		playersBefore.clear();
 		fallen.clear();
-		runtime.rewoundTo(session);
-		runtime.closeMarksAfter(session);
+		if (session.ofSquare()) {
+			Set<UUID> wentBack = new HashSet<>(session.playersReached());
+			wentBack.removeAll(request.untouched());
+			runtime.closeMarksAfter(session, mark -> mark.owner() != null && wentBack.contains(mark.owner()));
+		}
+		else {
+			runtime.rewoundTo(session);
+			runtime.closeMarksAfter(session, mark -> true);
+		}
 
 		// the rewind stands from here on: what follows may fail without taking it back
 		for (Map.Entry<ServerLevel, List<BlockPos>> written : restored.entrySet()) {
@@ -881,13 +977,13 @@ public final class WholeWorldRewind implements RewindTransaction {
 		// player's data says now: a player the rewind left alone holds what he holds, online or not, and any other who
 		// is offline gets the mark's data with the world's next save.
 		safely("recording the players' Stands", () -> {
-			for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-				StandPower power = StandPower.get(player);
-				StandUtil.trackTakenStand(player, power != null ? power.getPowerType() : null);
-				StandUniqueness.sync(player);
-			}
+			server.getPlayerList().getPlayers().forEach(PlayerWork::recordStand);
 			for (Map.Entry<UUID, EntityImage> player : offline) {
-				StandUniqueness.syncOffline(server, player.getKey(), player.getValue().data().decode());
+				CompoundTag saved = player.getValue().data().decode();
+				StandUniqueness.syncOffline(server, player.getKey(), saved);
+				if (session.ofSquare()) {
+					kept.recordAway(player.getKey(), saved);
+				}
 			}
 			kept.recordThoseAway(request.untouched());
 		});
@@ -897,7 +993,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 		LivingEntity user = request.rewinder() != null ? living(request.rewinder()) : null;
 		for (ServerLevel level : server.getAllLevels()) {
 			LevelImage image = session.levels.get(level.dimension());
-			if (image != null) {
+			if (image != null && !session.ofSquare()) {
 				safely("ending the time abilities begun after the mark",
 						() -> RewindAppliedEvent.post(user, level, image.gameTime, WHOLE_LEVEL, session.source(),
 								request.untouched()));
@@ -914,8 +1010,16 @@ public final class WholeWorldRewind implements RewindTransaction {
 		}
 		safely("giving back what those who stay had parted with", () -> giveBack.pay(entities, kept));
 		RewindSummary summary = summary();
-		safely("telling the listeners", () -> NeoForge.EVENT_BUS.post(new WorldRewindEvent.Post(server, session, request,
-				summary)));
+		if (session.ofSquare()) {
+			FateRuntime fate = FateRuntime.of(server);
+			if (fate != null) {
+				safely("telling the fate ledgers", () -> fate.landed(session));
+			}
+		}
+		else {
+			safely("telling the listeners", () -> NeoForge.EVENT_BUS.post(new WorldRewindEvent.Post(server, session, request,
+					summary)));
+		}
 		LOGGER.debug("World history: session {} of {} rewound the world to game time {}: {}", session.id(),
 				session.source(), session.markGameTime(), summary);
 	}

@@ -499,7 +499,8 @@ public final class RotpAddonApi {
 	 * ChainSession): a whole-world mark every step, so that an ability can put the world back a fixed time with no mark
 	 * set beforehand; the checkpoint a rewind lands on is handed over as a whole-world session. Also the range that is
 	 * recorded as well as rewound: under WholeWorldRequest.Range.NEAR_PLAYERS a chunk first seen after the mark goes
-	 * back to its state at first sight.
+	 * back to its state at first sight. And the range of one square of chunks with the players who were in it
+	 * (WholeWorldRequest.Range.SQUARE, WholeWorldSession#playersReached), which leaves the rest of the world alone.
 	 */
 	public static final String FEATURE_HISTORY_CHAIN_V1 =
 			"history_chain_v1";
@@ -522,8 +523,9 @@ public final class RotpAddonApi {
 	 * as change nodes with their causes (LedgerRecording), and after a rewind to that landing each node comes due at its
 	 * offset (FateLedger#apply, LedgerSession) while everybody acts freely. Qualitative nodes force their result,
 	 * quantitative ones move an amount in the recorded direction only. An add-on adds node kinds of its own
-	 * (registerNodeKind, node), settles a set of nodes itself (Ledger#builder), and gives a cause its picture
-	 * (registerCauseVisual). A fated death is dealt by the damage type jojo_ripples:fate (FateLedger#isFate).
+	 * (registerNodeKind, node), settles a set of nodes itself (Ledger#builder), gives a cause its picture
+	 * (registerCauseVisual), and tells after a rewind of its own what has not happened (takeBack). A fated death is dealt
+	 * by the damage type jojo_ripples:fate (FateLedger#isFate).
 	 */
 	public static final String FEATURE_FATE_LEDGER_V1 =
 			"fate_ledger_v1";

@@ -297,6 +297,23 @@ public final class PendingWork {
 		}
 	}
 
+	/** What a player who is away would log in with, as saved; null if there is nothing, or nothing that can be read. */
+	@Nullable
+	public static CompoundTag dataOfAbsentPlayer(MinecraftServer server, UUID uuid) {
+		PendingStore store = PendingStore.existingGlobal(server);
+		EntityImage waiting = store != null ? store.player(uuid) : null;
+		if (waiting != null) {
+			return waiting.data().decode();
+		}
+		try {
+			return read(server.getWorldPath(LevelResource.PLAYER_DATA_DIR).resolve(uuid + ".dat"));
+		}
+		catch (IOException | RuntimeException exception) {
+			LOGGER.error("World history: the file of offline player {} could not be read", uuid, exception);
+			return null;
+		}
+	}
+
 	@Nullable
 	private static CompoundTag read(Path file) throws IOException {
 		return Files.isRegularFile(file) ? NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap()) : null;

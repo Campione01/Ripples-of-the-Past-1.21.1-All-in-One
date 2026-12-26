@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
@@ -115,6 +116,20 @@ public final class FateLedger {
 		Objects.requireNonNull(subject, "subject");
 		FateRuntime runtime = FateRuntime.of(server);
 		return runtime != null && runtime.recordTyped(new FateNode(kind, subject, 0, payload, cause, null));
+	}
+
+	/**
+	 * After a rewind that took back only some of what has happened since its mark (Gold Experience Requiem's Return to
+	 * Zero): what it undid is no fate any more and leaves every open recording. A landing's own rewind needs no such call.
+	 *
+	 * @param since  the game time of that rewind's mark, {@link rotp.core.api.history.HistorySession#markGameTime}
+	 * @param undone asked for each node that was recorded later than that
+	 * @return how many nodes the recordings let go of, all together
+	 */
+	public static int takeBack(MinecraftServer server, long since, Predicate<FateNode> undone) {
+		Objects.requireNonNull(undone, "undone");
+		FateRuntime runtime = FateRuntime.of(server);
+		return runtime != null ? runtime.takeBack(since, undone) : 0;
 	}
 
 	/** The handler that brings nodes of an add-on's kind about. Register once, at mod setup. */

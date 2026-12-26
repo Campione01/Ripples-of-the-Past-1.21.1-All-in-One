@@ -853,6 +853,15 @@ public class Ability {
 	}
 
 	/**
+	 * How much is left of something this ability started that stays on for a set time: 1 at its beginning, down to 0; 0 or
+	 * less when nothing runs, the default. Read on the client from the user's own state, every frame. While it is above 0 the
+	 * HUD lights the ability's slots, with the Stand out or away, and lays a gold rim round them that gets darker with it.
+	 */
+	public float cl_timeLeftShare(LivingEntity user, float partialTick) {
+		return 0;
+	}
+
+	/**
 	 * 1.16 ActionsOverlayGui.renderActionIcon heldReadyToFire: whether this ability's action, still held, has been held
 	 * for its hold-to-fire length (1.16 getHoldDurationToFire above 0), so that letting go of its key fires it. The HUD
 	 * then fills the slots showing the ability green behind its icon and draws the slot frame of a selected slot (the

@@ -28,6 +28,11 @@ public class GEHealingEffect extends StandEffectInstance {
 	}
 
 	@Override
+	public boolean helpsTarget() {
+		return true;
+	}
+
+	@Override
 	protected void start() {}
 
 	void giveRegeneration(LivingEntity target, MobEffectInstance effect) {

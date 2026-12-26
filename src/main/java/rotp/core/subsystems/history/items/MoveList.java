@@ -2,12 +2,15 @@ package rotp.core.subsystems.history.items;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
+
+import javax.annotation.Nullable;
 
 import rotp.core.api.history.ItemForm;
 import rotp.core.api.history.ItemWatch.Holder;
@@ -20,7 +23,9 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.BucketItem;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.material.Fluid;
 
 /**
  * Which items went from whom to whom while whole-world sessions are open: one list for all of them, in which each knows
@@ -54,10 +59,21 @@ public final class MoveList {
 		}
 	}
 
-	sealed interface Entry permits Move, Change, Box, TurnedBack {}
+	sealed interface Entry permits Move, Change, Box, TurnedBack, Born, Poured, Crafted {}
+
+	enum How { TRANSFER, SET, DROP, BARTER }
 
 	/** @param time the game time */
-	record Move(Side from, Side to, ItemForm form, long count, long time) implements Entry {}
+	record Move(Side from, Side to, ItemForm form, long count, long time, How how) implements Entry {
+		Move(Side from, Side to, ItemForm form, long count, long time) {
+			this(from, to, form, count, time, How.TRANSFER);
+		}
+	}
+
+	/** Extra origins are read only by a square that asks for them. */
+	record Born(Move move) implements Entry {}
+	record Poured(Side who, Fluid emptied, Fluid filled) implements Entry {}
+	record Crafted(Side who, ItemForm result, long count, Map<ItemForm, Long> used) implements Entry {}
 
 	/** Things in somebody's hands became another form: worn, enchanted, renamed. */
 	record Change(Side who, ItemForm from, ItemForm to, long count) implements Entry {}
@@ -80,7 +96,11 @@ public final class MoveList {
 	 * @param at    where it went
 	 * @param stack of any size
 	 */
-	public record Parted(Side owner, GlobalPos at, ItemStack stack) {}
+	public record Parted(Side owner, GlobalPos at, ItemStack stack, int entry) {
+		public Parted(Side owner, GlobalPos at, ItemStack stack) {
+			this(owner, at, stack, -1);
+		}
+	}
 
 	private final List<Entry> entries = new ArrayList<>();
 	/** The number of the first entry that is still kept. They are numbered through while the server runs. */
@@ -88,6 +108,8 @@ public final class MoveList {
 	private long bytes;
 	private boolean kept;
 	private boolean deaf;
+	private boolean notesOrigins;
+	private final Map<GlobalPos, GlobalPos> halves = new HashMap<>();
 	/**
 	 * Which entry a thing of somebody last changed in, by what it became: if it changes again, that is still one
 	 * change.
@@ -99,6 +121,10 @@ public final class MoveList {
 	/** What is older than the oldest mark is let go of. */
 	void keepFor(Collection<WholeWorldSessionImpl> sessions) {
 		kept = !sessions.isEmpty();
+		notesOrigins = sessions.stream().anyMatch(WholeWorldSessionImpl::ofSquare);
+		if (!notesOrigins) {
+			halves.clear();
+		}
 		long oldest = end();
 		for (WholeWorldSessionImpl session : sessions) {
 			oldest = Math.min(oldest, session.movesAtMark());
@@ -131,6 +157,7 @@ public final class MoveList {
 	}
 
 	private static long bytesOf(Entry entry) {
+		if (entry instanceof Crafted craft) return BYTES_PER_ENTRY * (1 + craft.used().size());
 		return entry instanceof Box ? BYTES_PER_BOX : BYTES_PER_ENTRY;
 	}
 
@@ -149,8 +176,13 @@ public final class MoveList {
 
 	/** The places where something went or came from since a mark. */
 	public Set<GlobalPos> placesSince(long mark) {
+		return placesSince(mark, false);
+	}
+
+	public Set<GlobalPos> placesSince(long mark, boolean origins) {
 		Set<GlobalPos> places = new HashSet<>();
 		for (Entry entry : since(mark)) {
+			if (origins && entry instanceof Born born) entry = born.move();
 			if (entry instanceof Move move) {
 				for (Side side : List.of(move.from(), move.to())) {
 					if (side.kind() == Kind.PLACE) {
@@ -162,7 +194,27 @@ public final class MoveList {
 		return places;
 	}
 
-	private List<Entry> since(long mark) {
+	/** Who was the first to part with such a thing since a mark; null if nobody did. For what there is only one of. */
+	@Nullable
+	public Side firstGiver(long mark, Predicate<ItemForm> which) {
+		for (Entry entry : since(mark)) {
+			if (entry instanceof Move move && which.test(move.form())) {
+				return move.from();
+			}
+		}
+		return null;
+	}
+
+	boolean notesOrigins() {
+		return notesOrigins && !deaf;
+	}
+
+	@Nullable
+	GlobalPos otherHalf(GlobalPos place) {
+		return halves.get(place);
+	}
+
+	List<Entry> since(long mark) {
 		return entries.subList((int) (mark - first), entries.size());
 	}
 
@@ -174,8 +226,14 @@ public final class MoveList {
 	 * @param markTime the game time of the mark
 	 */
 	public List<Parted> takeBack(long mark, long markTime, Predicate<Side> stays, HolderLookup.Provider registries) {
+		return takeBack(mark, markTime, stays, registries, null);
+	}
+
+	public List<Parted> takeBack(long mark, long markTime, Predicate<Side> stays, HolderLookup.Provider registries,
+			@Nullable Origins origins) {
 		List<Entry> undone = since(mark);
-		Settlement settlement = new Settlement(undone, markTime, stays, registries);
+		Settlement settlement = origins != null ? origins.settlement() : new Settlement(undone, markTime, stays, registries, false);
+		settlement.settle();
 		undone.forEach(entry -> bytes -= bytesOf(entry));
 		undone.clear();
 		lastChanges.clear();
@@ -183,20 +241,68 @@ public final class MoveList {
 		return settlement.parted();
 	}
 
+	/**
+	 * Puts the entries since a mark into the order of time: after {@link #takeBack} what those who stay have from there
+	 * stands last, whenever they got it. A change or a box stays behind what came before it.
+	 */
+	public void sortSince(long mark) {
+		record Timed(Entry entry, long time) {}
+		List<Entry> since = since(mark);
+		List<Timed> timed = new ArrayList<>(since.size());
+		long time = Long.MIN_VALUE;
+		for (Entry entry : since) {
+			time = timeOf(entry, time);
+			timed.add(new Timed(entry, time));
+		}
+		timed.sort(Comparator.comparingLong(Timed::time));
+		for (int index = 0; index < timed.size(); index++) {
+			since.set(index, timed.get(index).entry());
+		}
+	}
+
+	/** The number of the first entry that came later than a game time, among those since a mark that lie in the order of time. */
+	public long firstAfter(long mark, long time) {
+		List<Entry> since = since(mark);
+		int index = since.size();
+		while (index > 0 && timeOf(since.get(index - 1), Long.MAX_VALUE) > time) {
+			index--;
+		}
+		return mark + index;
+	}
+
+	private static long timeOf(Entry entry, long ifNone) {
+		return switch (entry) {
+			case Move move -> move.time();
+			case TurnedBack turned -> turned.time();
+			case Change change -> ifNone;
+			case Box box -> ifNone;
+			case Born born -> ifNone;
+			case Poured poured -> ifNone;
+			case Crafted craft -> ifNone;
+		};
+	}
+
 	/** What was given back lies on the ground. It is still theirs, for another rewind may take it away. */
 	void laid(Side owner, Holder item, ItemStack stack, HolderLookup.Provider registries) {
-		Side there = sideOf(item);
+		putBack(owner, sideOf(item), stack, registries, item.level().getGameTime());
+	}
+
+	public void putBack(Side owner, Side there, ItemStack stack, HolderLookup.Provider registries, long time) {
 		Map<ItemForm, Long> forms = HeldItems.counted(stack, registries);
 		if (forms.size() > 1) {
 			add(new Box(owner, stack.copy()));
 		}
-		forms.forEach((form, count) -> add(new Move(owner, there, form, count, item.level().getGameTime())));
+		forms.forEach((form, count) -> add(new Move(owner, there, form, count, time)));
 	}
 
 	// ---- for the watcher
 
 	/** @return whether it is noted */
 	boolean moved(Holder from, Holder to, ItemForm form, long count) {
+		return moved(from, to, form, count, How.TRANSFER);
+	}
+
+	boolean moved(Holder from, Holder to, ItemForm form, long count, How how) {
 		if (!kept || deaf) {
 			return false;
 		}
@@ -205,7 +311,7 @@ public final class MoveList {
 		if (giver.equals(taker)) {
 			return false;
 		}
-		add(new Move(giver, taker, form, count, from.level().getGameTime()));
+		add(new Move(giver, taker, form, count, from.level().getGameTime(), how));
 		lastChanges.remove(giver.who());
 		lastChanges.remove(taker.who());
 		return true;
@@ -221,6 +327,18 @@ public final class MoveList {
 		if (less.getKey().item() == more.getKey().item() && less.getValue().equals(more.getValue())) {
 			changed(sideOf(player), less.getKey(), more.getKey(), less.getValue());
 		}
+		else if (notesOrigins && less.getKey().item() instanceof BucketItem emptied
+				&& more.getKey().item() instanceof BucketItem filled && emptied.content != filled.content) {
+			add(new Poured(sideOf(player), emptied.content, filled.content));
+		}
+	}
+
+	void crafted(Holder player, ItemForm result, long count, Map<ItemForm, Long> used) {
+		add(new Crafted(sideOf(player), result, count, used));
+	}
+
+	void born(Holder from, Holder to, ItemForm form, long count, How how) {
+		add(new Born(new Move(sideOf(from), sideOf(to), form, count, from.level().getGameTime(), how)));
 	}
 
 	private void changed(Side who, ItemForm from, ItemForm to, long count) {
@@ -259,7 +377,7 @@ public final class MoveList {
 		bytes += bytesOf(entry);
 	}
 
-	private static Side sideOf(Holder holder) {
+	private Side sideOf(Holder holder) {
 		Kind kind = holder.kind();
 		BlockPos pos = kind == Kind.PLACE ? oneOfTwo(holder.level(), holder.pos()) : holder.pos();
 		GlobalPos at = GlobalPos.of(holder.level().dimension(), pos);
@@ -271,8 +389,12 @@ public final class MoveList {
 	}
 
 	/** A double chest is opened now by the one half, now by the other. */
-	private static BlockPos oneOfTwo(ServerLevel level, BlockPos pos) {
+	private BlockPos oneOfTwo(ServerLevel level, BlockPos pos) {
 		BlockPos other = level.isLoaded(pos) ? Halves.other(pos, level.getBlockState(pos)) : null;
+		if (notesOrigins && other != null) {
+			halves.put(GlobalPos.of(level.dimension(), pos), GlobalPos.of(level.dimension(), other));
+			halves.put(GlobalPos.of(level.dimension(), other), GlobalPos.of(level.dimension(), pos));
+		}
 		return other != null && other.compareTo(pos) < 0 ? other : pos;
 	}
 }

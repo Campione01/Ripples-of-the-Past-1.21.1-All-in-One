@@ -12,7 +12,10 @@ public enum HistoryCloseReason {
 	BUDGET,
 	/** A world-scale change it cannot be rewound across ({@link WorldHistory#barrier}). */
 	BARRIER,
-	/** A session with an earlier mark rewound the whole world: this session's mark lies in a future that is gone. */
+	/**
+	 * A session with an earlier mark rewound the whole world, or its square of chunks with this session's owner: this
+	 * session's mark lies in a future that is gone.
+	 */
 	MARK_UNDONE,
 	/** A level it had sampled was unloaded while the server kept running. */
 	LEVEL_UNLOADED,

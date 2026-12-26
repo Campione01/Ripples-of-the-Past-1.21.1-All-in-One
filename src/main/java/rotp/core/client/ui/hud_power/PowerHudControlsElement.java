@@ -426,6 +426,10 @@ public class PowerHudControlsElement extends HudElement {
 		/** The R775 look: its key is down or was just clicked, and the rim that says what the slot does (null at rest). */
 		boolean pressed;
 		@Nullable SkillSprite rim;
+		/** What is left of its skill's time while one runs (Ability#cl_timeLeftShare), 0 when none does. */
+		float timeLeft;
+		/** The classic look: the official selection lies on this key's slot now. */
+		boolean framed;
 	}
 	
 	public static class BindUI {
@@ -1035,6 +1039,7 @@ public class PowerHudControlsElement extends HudElement {
 		int alpha = controlsEnabled ? BlitFloat.NO_TINT : 0x40FFFFFF;
 		textColor &= alpha;
 		boolean steel = !UiLook.classic();
+		RunningRims.prepare(this.binds, this.hotbars, mc, partialTick);
 
 		for (BindUI bind : this.binds) {
 			GuiIcon hotbarSprite = getHotbarSprite(bind.slotCount());
@@ -1076,7 +1081,7 @@ public class PowerHudControlsElement extends HudElement {
 				for (Map.Entry<InputMethod, AbilityBindUI> abilitySprite : bind.abilities.entrySet()) {
 					AbilityBindUI ability = abilitySprite.getValue();
 					boolean heldReadyToFire = slotHeldReadyToFire(ability, mc);
-					if (!heldReadyToFire && runsWithStandRecalled(ability, mc)) {
+					if (!heldReadyToFire && goesOn(ability, mc)) {
 						fillRunningWithStandRecalled(guiGraphics, x, y);
 					}
 					ItemStack claimingItem = HeldItemButtonClaims.claimingItem(mc.player, claimedButton(ability.key));
@@ -1104,7 +1109,8 @@ public class PowerHudControlsElement extends HudElement {
 													.DIRECT_BIND_ACTIVE,
 											alpha);
 					int frameTint = selectionTint.isPresent() ? selectionTint.getAsInt() : alpha;
-					if (selectionTint.isPresent() || isClicked) {
+					ability.framed = selectionTint.isPresent() || isClicked;
+					if (ability.framed) {
 						boolean green = classicGreen(heldReadyToFire, frameTint, alpha);
 						ClassicHotbar.drawSelection(guiGraphics.pose(), green, x, y, green ? alpha : frameTint);
 					}
@@ -1122,6 +1128,7 @@ public class PowerHudControlsElement extends HudElement {
 				y = y0;
 			}
 		}
+		RunningRims.drawOnKeys(guiGraphics, this.binds, x, y, alpha);
 
 		for (HotbarUILine hotbar : this.hotbars) {
 			int x0 = x;
@@ -1152,7 +1159,7 @@ public class PowerHudControlsElement extends HudElement {
 					for (HotbarSlotUI slot : hotbar.slots) {
 						boolean heldReadyToFire = slot.sprite != null
 								&& slotHeldReadyToFire(slot.sprite, mc);
-						if (slot.sprite != null && !heldReadyToFire && runsWithStandRecalled(slot.sprite, mc)) {
+						if (slot.sprite != null && !heldReadyToFire && goesOn(slot.sprite, mc)) {
 							fillRunningWithStandRecalled(guiGraphics, x, y);
 						}
 						if (slot.sprite != null) {
@@ -1185,6 +1192,9 @@ public class PowerHudControlsElement extends HudElement {
 								guiGraphics.fill(x - 1, y - 1, x + 23, y + 23, ARGB.white(highlightAlpha));
 								RenderSystem.enableBlend();
 //							ClientUtil.fillSingleRect(x + hotbarFold.getSlotWithIndex(selected).pos - 4, y - 4, 24, 23, 255, 255, 255, highlightAlpha);
+							}
+							if (slot.sprite != null) {
+								RunningRims.draw(guiGraphics, x, y, slot.sprite, true, alpha);
 							}
 						}
 						if (slot.sprite != null) {
@@ -1353,12 +1363,19 @@ public class PowerHudControlsElement extends HudElement {
 
 	/*
 	 * The owner's 收回仍持續: a skill that goes on with its Stand recalled (Ability#cl_runsWithStandRecalled) has its slot
-	 * lit while the Stand is away: behind the icon in gold in the classic look, by its jade rim in the R775 one.
+	 * lit while the Stand is away: behind the icon in gold in the classic look, by its jade rim in the R775 one. So has one
+	 * whose time runs (RunningRim), which is lit with the Stand out too.
 	 */
 	private static boolean runsWithStandRecalled(AbilityBindUI abilityUi, Minecraft mc) {
 		Ability ability = abilityUi.ability.ability;
 		return mc.player != null && showsRunningWithStandRecalled(StandUtil.getSummonedStand(mc.player) != null,
-				ability.abilityId.powerClass() == PowerClass.STAND, () -> ability.cl_runsWithStandRecalled(mc.player));
+				ability.abilityId.powerClass() == PowerClass.STAND,
+				() -> abilityUi.timeLeft > 0 || ability.cl_runsWithStandRecalled(mc.player));
+	}
+
+	/** The classic look has one sign for both, the gold behind the icon. */
+	private static boolean goesOn(AbilityBindUI ability, Minecraft mc) {
+		return ability.timeLeft > 0 || runsWithStandRecalled(ability, mc);
 	}
 
 	private static void fillRunningWithStandRecalled(GuiGraphics guiGraphics, int x, int y) {
@@ -1448,10 +1465,19 @@ public class PowerHudControlsElement extends HudElement {
 			}
 			slotX += SLOT_WIDTH;
 		}
+		RunningRims.drawOnOthers(guiGraphics, hotbar, x, y, alpha);
 		int chosen = hotbar.selected != null ? hotbar.slots.indexOf(hotbar.selected) : -1;
 		if (chosen >= 0) {
-			renderChosen(guiGraphics, x + chosen * SLOT_WIDTH, y, hotbar.selected.sprite != null ? hotbar.selected.sprite.rim : null,
-					controlsEnabled && hotbar.highlight, yieldedSelectionTint(hotbar, alpha), alpha);
+			AbilityBindUI ability = hotbar.selected.sprite;
+			int chosenX = x + chosen * SLOT_WIDTH;
+			if (RunningRims.replacesChosen(ability)) {
+				RunningRims.draw(guiGraphics, chosenX, y, ability, true, alpha);
+				renderOverChosen(guiGraphics, chosenX, y, ability.rim, alpha);
+			}
+			else {
+				renderChosen(guiGraphics, chosenX, y, ability != null ? ability.rim : null, controlsEnabled && hotbar.highlight,
+						yieldedSelectionTint(hotbar, alpha), alpha);
+			}
 		}
 		for (HotbarSlotUI slot : hotbar.slots) {
 			if (slot.sprite != null) {
@@ -1498,8 +1524,8 @@ public class PowerHudControlsElement extends HudElement {
 	@Nullable
 	private static SkillSprite steelRim(AbilityBindUI ability, boolean locked, boolean active, Minecraft mc) {
 		boolean heldReadyToFire = slotHeldReadyToFire(ability, mc);
-		return SkillBarFrames.rim(locked, heldReadyToFire, ability.pressed, !heldReadyToFire && runsWithStandRecalled(ability, mc), active,
-				slotUsable(ability), SkillBarFrames.heldLit(Util.getMillis()));
+		return SkillBarFrames.rim(locked, heldReadyToFire, ability.pressed, !heldReadyToFire && runsWithStandRecalled(ability, mc),
+				active || ability.timeLeft > 0, slotUsable(ability), SkillBarFrames.heldLit(Util.getMillis()));
 	}
 
 	private static void renderSteelRim(GuiGraphics guiGraphics, int x, int y, AbilityBindUI ability, boolean over, int alpha) {
@@ -1552,6 +1578,10 @@ public class PowerHudControlsElement extends HudElement {
 			int alpha) {
 		int light = selecting ? SkillBarFrames.chosenPulse(InputHandler.getInstance().getHotbarsSelectionTime()) : BlitFloat.NO_TINT;
 		SkillBarArt.chosen(guiGraphics.pose(), x, y, rim == SkillSprite.PRESSED, ARGB32.multiply(tint, light));
+		renderOverChosen(guiGraphics, x, y, rim, alpha);
+	}
+
+	private static void renderOverChosen(GuiGraphics guiGraphics, int x, int y, @Nullable SkillSprite rim, int alpha) {
 		SkillSprite over = SkillBarFrames.overChosen(rim);
 		if (over != null) {
 			SkillBarArt.overChosen(guiGraphics.pose(), x, y, over, alpha);
@@ -1585,6 +1615,7 @@ public class PowerHudControlsElement extends HudElement {
 					hotbar.slots.get(slot) == hotbar.selected ? hotbarSelectionTint(sprite, alpha).orElse(alpha) : alpha, alpha);
 		}
 		ClassicHotbar.drawRow(guiGraphics.pose(), x, y, green.length, green, alpha);
+		RunningRims.drawOnOthers(guiGraphics, hotbar, x, y, alpha);
 	}
 
 	/** The tint a policy gives a key's slot while its bind is active, else the bar's alpha. */
@@ -1603,9 +1634,12 @@ public class PowerHudControlsElement extends HudElement {
 				drawnCondition(abilityUi.ability), surface, alpha);
 	}
 
-	/** Whether a slot of the R775 look is drawn usable ({@link #drawnUsable}) and its press is not given to a held item. */
+	/**
+	 * Whether a slot of the R775 look is drawn usable: its skill's time runs, or it can be used ({@link #drawnUsable}) and its
+	 * press is not given to a held item.
+	 */
 	static boolean slotUsable(AbilityBindUI abilityUi) {
-		return !abilityUi.givenToItem && drawnUsable(abilityUi.ability);
+		return abilityUi.timeLeft > 0 || !abilityUi.givenToItem && drawnUsable(abilityUi.ability);
 	}
 
 	/**
@@ -1780,12 +1814,16 @@ public class PowerHudControlsElement extends HudElement {
 		return classic ? CLASSIC_UNUSABLE_ICON_TINT : UNUSABLE_ICON_TINT;
 	}
 
-	/** A slot's icon tint: as an unusable slot's when its press goes to a held item, else by its ability's condition. */
+	/**
+	 * A slot's icon tint: plain for as long as its skill's time runs, whatever else its user does; as an unusable slot's when its
+	 * press goes to a held item; else by its ability's condition.
+	 */
 	static int slotColor(int alpha, AbilityBindUI abilityUi) {
 		return slotColor(alpha, abilityUi, UiLook.classic());
 	}
 
 	static int slotColor(int alpha, AbilityBindUI abilityUi, boolean classic) {
+		if (abilityUi.timeLeft > 0) return alpha;
 		return abilityUi.givenToItem ? ARGB32.multiply(alpha, unusableIconTint(classic)) : abilityColor(alpha, abilityUi.ability, classic);
 	}
 

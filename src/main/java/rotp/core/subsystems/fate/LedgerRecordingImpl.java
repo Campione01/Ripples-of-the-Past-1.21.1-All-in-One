@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
@@ -261,6 +262,22 @@ final class LedgerRecordingImpl implements LedgerRecording {
 		}
 		later.put("Set", set);
 		later.put("Removed", removed);
+	}
+
+	/** See {@link FateLedger#takeBack}. */
+	int takeBack(long since, Predicate<FateNode> undone) {
+		int before = nodes.size();
+		nodes.removeIf(node -> {
+			boolean goes = landing + node.offset() > since && undone.test(node);
+			if (goes) {
+				bytes -= node.bytes();
+				if (node.clip() != null) {
+					node.clip().close();
+				}
+			}
+			return goes;
+		});
+		return before - nodes.size();
 	}
 
 	/** The last node of that kind and subject recorded in this tick, to add to (a death's drops). */

@@ -1263,7 +1263,7 @@ public final class AngeloRockPossessionGameTests {
 	}
 
 	/** FakePlayer ignores damage; this records each hit and treats a lethal one as death. */
-	private static final class RecordingPlayer extends FakePlayer {
+	static final class RecordingPlayer extends FakePlayer {
 		final List<DamageSource> hurtSources = new ArrayList<>();
 		final List<Float> hurtAmounts = new ArrayList<>();
 		final List<Integer> invulnerableAtHurt = new ArrayList<>();

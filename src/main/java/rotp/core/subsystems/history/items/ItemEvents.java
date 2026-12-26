@@ -90,6 +90,14 @@ public final class ItemEvents {
 
 	// ---- what players reach into
 
+	@SubscribeEvent(priority = EventPriority.LOWEST)
+	public static void onCrafted(PlayerEvent.ItemCraftedEvent event) {
+		ItemWatcher items = watcherIn(event.getEntity().level());
+		if (items != null && items.moves.notesOrigins() && event.getEntity() instanceof ServerPlayer player) {
+			items.crafted(player, event.getInventory(), event.getCrafting());
+		}
+	}
+
 	// first, before anybody changes what is there
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
 	public static void onUseBlock(PlayerInteractEvent.RightClickBlock event) {

@@ -1,23 +1,31 @@
 package rotp.core.subsystems.history.items;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.ListIterator;
 import java.util.Map;
 import java.util.function.Predicate;
 
+import javax.annotation.Nullable;
+
 import rotp.core.api.history.ItemForm;
+import rotp.core.api.history.ItemWatch.Kind;
+import rotp.core.subsystems.history.items.MoveList.Born;
 import rotp.core.subsystems.history.items.MoveList.Box;
 import rotp.core.subsystems.history.items.MoveList.Change;
+import rotp.core.subsystems.history.items.MoveList.Crafted;
 import rotp.core.subsystems.history.items.MoveList.Entry;
 import rotp.core.subsystems.history.items.MoveList.Move;
 import rotp.core.subsystems.history.items.MoveList.Parted;
+import rotp.core.subsystems.history.items.MoveList.Poured;
 import rotp.core.subsystems.history.items.MoveList.Side;
 import rotp.core.subsystems.history.items.MoveList.TurnedBack;
 
 import net.minecraft.core.GlobalPos;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.world.item.Item;
 
 /**
  * Reads the end of a {@link MoveList} through once it is known who stays, and finds what is theirs among what goes
@@ -35,14 +43,24 @@ final class Settlement {
 	 * @param form  as they were given; by now they may be worn or named
 	 * @param at    where they went
 	 * @param since the game time at which they went there
+	 * @param swept the loose item immediately before the move to its cell, if any
 	 */
-	private record Piece(Side from, ItemForm form, GlobalPos at, long count, long since) {
+	record Piece(Side from, ItemForm form, GlobalPos at, long count, long since, int entry, @Nullable Side swept) {
+		private Piece(Side from, ItemForm form, GlobalPos at, long count, long since, int entry) {
+			this(from, form, at, count, since, entry, null);
+		}
+
 		private Piece of(long part) {
-			return new Piece(from, form, at, part, since);
+			return new Piece(from, form, at, part, since, entry, swept);
 		}
 
 		private Piece movedAt(long time) {
-			return new Piece(from, form, at, count, time);
+			return new Piece(from, form, at, count, time, entry);
+		}
+
+		private Piece movedAlong(Move move) {
+			Side item = move.from().kind() == Kind.ITEM && move.to().kind() == Kind.PLACE ? move.from() : null;
+			return item == swept ? this : new Piece(from, form, at, count, since, entry, item);
 		}
 	}
 
@@ -74,11 +92,17 @@ final class Settlement {
 
 		/** What somebody gave after a moment, wherever it is and whatever it looks like now. */
 		private List<Piece> takeGivenBy(Side giver, ItemForm form, long most, long after) {
+			return takeAnywhere(who -> true, most, piece -> piece.from().equals(giver) && piece.form().equals(form)
+					&& piece.since() > after);
+		}
+
+		private List<Piece> takeAnywhere(Predicate<Side> holder, long most, Predicate<Piece> which) {
 			List<Piece> taken = new ArrayList<>();
-			Predicate<Piece> which = piece -> piece.from().equals(giver) && piece.form().equals(form)
-					&& piece.since() > after;
-			has.values().forEach(forms -> forms.values()
-					.forEach(pieces -> taken.addAll(taken(pieces, most - total(taken), which))));
+			has.forEach((who, forms) -> {
+				if (holder.test(who)) {
+					forms.values().forEach(pieces -> taken.addAll(taken(pieces, most - total(taken), which)));
+				}
+			});
 			return taken;
 		}
 
@@ -110,6 +134,8 @@ final class Settlement {
 	}
 
 	private final long markTime;
+	private final boolean theirsForGood;
+	private int index;
 	private final Predicate<Side> stays;
 	private final HolderLookup.Provider registries;
 	/** What those who go have of those who stay. */
@@ -123,7 +149,8 @@ final class Settlement {
 	private final List<Entry> remains = new ArrayList<>();
 
 	/** @param markTime the game time of the mark, after which the entries begin */
-	Settlement(List<Entry> entries, long markTime, Predicate<Side> stays, HolderLookup.Provider registries) {
+	Settlement(List<Entry> entries, long markTime, Predicate<Side> stays, HolderLookup.Provider registries, boolean theirsForGood) {
+		this.theirsForGood = theirsForGood;
 		this.markTime = markTime;
 		this.stays = stays;
 		this.registries = registries;
@@ -133,9 +160,48 @@ final class Settlement {
 				case Change change -> read(change);
 				case Box box -> read(box);
 				case TurnedBack turned -> read(turned);
+				case Born born -> {}
+				case Poured poured -> {}
+				case Crafted craft -> {}
 			}
+			index++;
 		}
-		settle();
+	}
+
+	List<Piece> got() {
+		List<Piece> pieces = new ArrayList<>();
+		got.forEach((who, form, piece) -> pieces.add(piece));
+		pieces.sort(Comparator.comparingInt(Piece::entry));
+		return pieces;
+	}
+
+	void refilled(Side place, ItemForm form, long count) {
+		if (count > 0L) lent.takeGivenBy(place, form, count, Long.MIN_VALUE);
+	}
+
+	/** Spend what was lent before tracing a maker's or builder's own materials. */
+	long afterLoans(Side holder, ItemForm form, long count, int before) {
+		return count - total(lent.take(holder, form, count, piece -> piece.entry() < before));
+	}
+
+	long takeLent(Predicate<Side> holder, Predicate<ItemForm> form, long most) {
+		return total(lent.takeAnywhere(holder, most, piece -> form.test(piece.form())));
+	}
+
+	/** A hopper empties the item. The watch can then name just the cell where it disappeared. */
+	long takeSwept(Predicate<Object> gone, ItemForm form, long most) {
+		long taken = takeLent(side -> side.kind() == Kind.ITEM && gone.test(side.who()), form::equals, most);
+		return taken + total(lent.takeAnywhere(side -> side.kind() == Kind.PLACE, most - taken,
+				piece -> piece.form().equals(form) && piece.swept() != null && gone.test(piece.swept().who())));
+	}
+
+	void takePlaced(List<Entry> entries, Item item, long count) {
+		lent.takeAnywhere(side -> side.kind() == Kind.PLACE, count, piece -> piece.form().item() == item
+				&& entries.get(piece.entry()) instanceof Move move && move.how() == MoveList.How.SET);
+	}
+
+	void takePlaced(Move move, int entry) {
+		lent.take(move.to(), move.form(), 1L, piece -> piece.entry() == entry);
 	}
 
 	List<Parted> parted() {
@@ -165,9 +231,10 @@ final class Settlement {
 			remains.add(move);
 		}
 		else if (giverStays) {
-			long own = move.count() - total(got.take(from, form, move.count()));
+			long own = move.count() - total(got.take(from, form, move.count(),
+					piece -> !theirsForGood || piece.from().equals(to)));
 			if (own > 0L) {
-				lent.add(to, form, new Piece(from, form, to.at(), own, move.time()));
+				lent.add(to, form, new Piece(from, form, to.at(), own, move.time(), index));
 			}
 		}
 		else if (takerStays) {
@@ -184,11 +251,11 @@ final class Settlement {
 				}
 			}
 			if (left > 0L) {
-				got.add(to, form, new Piece(from, form, to.at(), left, move.time()));
+				got.add(to, form, new Piece(from, form, to.at(), left, move.time(), index));
 			}
 		}
 		else {
-			lent.take(from, form, move.count()).forEach(piece -> lent.add(to, form, piece));
+			lent.take(from, form, move.count()).forEach(piece -> lent.add(to, form, theirsForGood ? piece.movedAlong(move) : piece));
 		}
 	}
 
@@ -239,15 +306,15 @@ final class Settlement {
 		left -= total(away);
 		// the rest came out of nothing after that point and went there again, but at a later mark they had it
 		if (left > 0L && turned.point() < markTime) {
-			lent.add(who, form, new Piece(who, form, who.at(), left, turned.time()));
+			lent.add(who, form, new Piece(who, form, who.at(), left, turned.time(), index));
 		}
 	}
 
-	private void settle() {
+	void settle() {
 		Pieces owed = new Pieces();
 		lent.forEach((who, form, piece) -> {
 			// whoever has as many from there is even
-			long even = total(got.take(piece.from(), piece.form(), piece.count()));
+			long even = theirsForGood ? 0L : total(got.take(piece.from(), piece.form(), piece.count()));
 			if (piece.count() > even) {
 				owed.add(piece.from(), piece.form(), piece.of(piece.count() - even));
 			}
@@ -261,12 +328,12 @@ final class Settlement {
 					.allMatch(form -> total(owed.of(box.who(), form.getKey())) >= form.getValue())) {
 				List<Piece> pieces = new ArrayList<>();
 				forms.forEach((form, count) -> pieces.addAll(owed.take(box.who(), form, count)));
-				parted.add(new Parted(box.who(), pieces.getFirst().at(), box.stack()));
+				parted.add(new Parted(box.who(), pieces.getFirst().at(), box.stack(), pieces.getFirst().entry()));
 			}
 		}
 		owed.forEach((who, form, piece) -> {
 			for (long left = piece.count(); left > 0L; left -= Integer.MAX_VALUE) {
-				parted.add(new Parted(who, piece.at(), form.stack((int) Math.min(left, Integer.MAX_VALUE))));
+				parted.add(new Parted(who, piece.at(), form.stack((int) Math.min(left, Integer.MAX_VALUE)), piece.entry()));
 			}
 		});
 	}

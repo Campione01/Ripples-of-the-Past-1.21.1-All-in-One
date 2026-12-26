@@ -16,6 +16,7 @@ import rotp.core.api.history.HistorySession;
 import rotp.core.api.history.RewindRequest;
 import rotp.core.api.history.StandHands;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.subsystems.history.HistoryRuntime;
 import rotp.core.subsystems.history.copy.EntityCopies;
 import rotp.core.subsystems.history.copy.Leftovers;
@@ -24,6 +25,7 @@ import rotp.core.subsystems.history.image.EntityImage;
 import rotp.core.subsystems.history.image.EntityImages;
 import rotp.core.subsystems.history.image.LooseStacks;
 import rotp.core.subsystems.timestop.TimeStopState;
+import rotp.core.subsystems.uniqueness.StandUniqueness;
 
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -114,6 +116,8 @@ public final class PlayerWork {
 			TimeStopState.repinOrReleaseOnServer(fresh);
 			StandLinks.returnHands(fresh, back.hands(), StandHands.EMPTY);
 			Leftovers.lay(fresh.serverLevel(), fresh.position(), over);
+			// the login has recorded what the file held
+			recordStand(fresh);
 			return fresh;
 		}
 		catch (RuntimeException failure) {
@@ -131,6 +135,13 @@ public final class PlayerWork {
 					+ "player's file held", player.getGameProfile().getName(), failure);
 			return now;
 		}
+	}
+
+	/** The taken count and the uniqueness rules' registry say from here on what the player's data says now. */
+	static void recordStand(ServerPlayer player) {
+		StandPower power = StandPower.get(player);
+		StandUtil.trackTakenStand(player, power != null ? power.getPowerType() : null);
+		StandUniqueness.sync(player);
 	}
 
 	private static ServerPlayer online(HistoryRuntime runtime, ServerPlayer player) {

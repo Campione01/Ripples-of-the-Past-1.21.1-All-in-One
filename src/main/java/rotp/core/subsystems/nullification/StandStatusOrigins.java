@@ -14,6 +14,7 @@ import javax.annotation.Nullable;
 import com.google.common.collect.MapMaker;
 
 import rotp.core.api.stand.StandEffectResistanceEvent;
+import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.mixin.statuseffect.LivingEntityMobEffectStuffAccessor;
 import rotp.core.powersystem.standpower.StandDamageContext;
@@ -111,11 +112,15 @@ public final class StandStatusOrigins {
 	}
 
 	public static void clear(LivingEntity target, Predicate<UUID> protectedOwner) {
-		clearMatching(target, origin -> origin.owner() != null && !protectedOwner.test(origin.owner()));
+		clear(target, protectedOwner, false);
+	}
+
+	static void clear(LivingEntity target, Predicate<UUID> protectedOwner, boolean sparesHelp) {
+		clearMatching(target, origin -> origin.owner() != null && !protectedOwner.test(origin.owner()), sparesHelp);
 	}
 
 	public static void clearGrant(LivingEntity target, UUID grant) {
-		clearMatching(target, origin -> grant.equals(origin.grant()));
+		clearMatching(target, origin -> grant.equals(origin.grant()), false);
 	}
 
 	/** The user and its manifestation each have their own effect instance and may have independent effects. */
@@ -165,11 +170,15 @@ public final class StandStatusOrigins {
 		return updated;
 	}
 
-	private static void clearMatching(LivingEntity target, Predicate<Origin> which) {
+	private static void clearMatching(LivingEntity target, Predicate<Origin> which, boolean sparesHelp) {
 		if (target.level().isClientSide() || TRACKED.isEmpty()) {
 			return;
 		}
 		for (MobEffectInstance active : List.copyOf(target.getActiveEffects())) {
+			if (sparesHelp && active.getEffect().value().getCategory() != MobEffectCategory.HARMFUL
+					&& !active.getEffect().is(StandNullificationEvent.CONTACT_STAND_CONTROL)) {
+				continue;
+			}
 			if (target.getEffect(active.getEffect()) == active) {
 				Layers remaining = without(active, which);
 				if (remaining != null) {

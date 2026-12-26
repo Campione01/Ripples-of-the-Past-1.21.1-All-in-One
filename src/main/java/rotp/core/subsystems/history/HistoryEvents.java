@@ -35,6 +35,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.common.util.BlockSnapshot;
 import net.neoforged.neoforge.event.TagsUpdatedEvent;
+import net.neoforged.neoforge.event.entity.EntityEvent;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import net.neoforged.neoforge.event.entity.item.ItemTossEvent;
@@ -249,6 +250,16 @@ public final class HistoryEvents {
 			}
 			if (AreaRuntime.remembering()) {
 				runtime.areas.entityLeft(event.getEntity());
+			}
+		}
+	}
+
+	@SubscribeEvent
+	public static void onSectionEntered(EntityEvent.EnteringSection event) {
+		if (HistoryRuntime.anySquare && event.didChunkChange() && event.getEntity().level() instanceof ServerLevel level) {
+			HistoryRuntime runtime = runtimeOf(level);
+			if (runtime != null) {
+				runtime.chunkEntered(event.getEntity());
 			}
 		}
 	}

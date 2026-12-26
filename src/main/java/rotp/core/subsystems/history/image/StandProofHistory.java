@@ -48,7 +48,7 @@ public final class StandProofHistory {
 	 * Entity types of other mods that are nothing but an item out of everybody's hands, as an item entity is, with its stack
 	 * saved under "Item". Projectiles need no entry.
 	 */
-	private static final TagKey<EntityType<?>> LOOSE_ITEMS = TagKey.create(Registries.ENTITY_TYPE,
+	public static final TagKey<EntityType<?>> LOOSE_ITEMS = TagKey.create(Registries.ENTITY_TYPE,
 			JojoMod.resLoc("history_loose_items"));
 
 	private StandProofHistory() {}

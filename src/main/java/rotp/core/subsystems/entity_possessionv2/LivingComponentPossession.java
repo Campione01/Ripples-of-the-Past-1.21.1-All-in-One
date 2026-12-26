@@ -624,6 +624,17 @@ public class LivingComponentPossession implements TickingEntityData, Synchroniza
 	public static final class DeathEvents {
 		private DeathEvents() {}
 
+		// In an Angelo Rock the sealed player is the possessor. Undoing the seal must not count as breaking it.
+		@SubscribeEvent
+		static void onStandHarm(StandNullificationEvent.Others event) {
+			if (event.sparesHelp() && event.getTarget() instanceof ServerPlayer player) {
+				var held = player.getExistingDataOrNull(ModDataAttachmentTypes.ENTITY_POSSESSION.get());
+				if (held != null && ANGELO_ROCK.equals(held.possessionType)) {
+					held.releaseSpared();
+				}
+			}
+		}
+
 		@SubscribeEvent(priority = EventPriority.LOWEST)
 		public static void onPossessorDeath(LivingDeathEvent event) {
 			LivingEntity dead = event.getEntity();

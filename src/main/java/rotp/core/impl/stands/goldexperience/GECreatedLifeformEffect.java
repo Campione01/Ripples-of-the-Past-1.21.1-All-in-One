@@ -47,6 +47,7 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
@@ -301,6 +302,11 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
     @Override
     public boolean endsOnNullification() {
         return countsTowardLimit(level.getGameTime());
+    }
+
+    @Override
+    public boolean helpsTarget() {
+        return getTargetLiving() != null && !(getTargetLiving() instanceof Enemy);
     }
 
     @Nullable

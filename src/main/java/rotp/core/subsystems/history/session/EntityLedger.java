@@ -102,6 +102,8 @@ public final class EntityLedger {
 	public final Map<UUID, TagBytes> keptAttachments = new HashMap<>();
 	/** Only for the entities in {@link #marked} whose saved data is not enough. In memory alone. */
 	public final Map<UUID, Living> living = new HashMap<>();
+	/** In no other set here, and has left a level for another one that it joins next. Kept only by a session of a square. */
+	final Set<UUID> betweenLevels = new HashSet<>();
 
 	public void clear() {
 		marked.clear();
@@ -111,5 +113,6 @@ public final class EntityLedger {
 		lastPlace.clear();
 		keptAttachments.clear();
 		living.clear();
+		betweenLevels.clear();
 	}
 }
