@@ -301,7 +301,12 @@ public final class StandConfigCatalog {
 		}
 		var packs = server.getPackRepository();
 		String pack = JojoConfigCommand.packId(server);
-		return packs.getAvailableIds().contains(pack) && !packs.getSelectedIds().contains(pack) ? Status.UNAVAILABLE : null;
+		if (packs.getSelectedIds().contains(pack)) {
+			return null;
+		}
+		// the world remembers a pack as switched off after its folder is gone, and one made anew there stays off
+		return packs.getAvailableIds().contains(pack)
+				|| server.getWorldData().getDataConfiguration().dataPacks().getDisabled().contains(pack) ? Status.UNAVAILABLE : null;
 	}
 
 	/**

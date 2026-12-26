@@ -238,6 +238,9 @@ public final class StandConfigEditorGameTests {
 					helper.assertTrue(speedMax.value().getAsDouble() == handEdit && sp.getStandStats().getValue(StatWithValue.SPEED_MAX) == handEdit,
 							"a hand edit a reload took is the page's value: " + speedMax.value());
 					stage[0] = 2;
+					Status refused = writeWhileThePackIsSwitchedOffAndGone(kit);
+					helper.assertTrue(refused == Status.UNAVAILABLE,
+							"a pack switched off and then deleted takes no write, for a reload would leave it out: " + refused);
 					kit.close();
 					helper.succeed();
 				}
@@ -247,6 +250,32 @@ public final class StandConfigEditorGameTests {
 				throw new GameTestAssertException(failure.toString());
 			}
 		});
+	}
+
+	/** An operator's way there and back; the pack's folder only lies elsewhere meanwhile. */
+	private static Status writeWhileThePackIsSwitchedOffAndGone(StandConfigTestKit kit) throws IOException {
+		Path pack = kit.packRoot();
+		Path aside = pack.getParent().resolveSibling("jojoconfig-aside");
+		String name = "\"" + JojoConfigCommand.packId(kit.server()) + "\"";
+		command(kit, "datapack disable " + name);
+		Files.move(pack, aside);
+		try {
+			command(kit, "datapack list");
+			Status answer = CommonConfigEditor.set(StandConfigTestKit.key(StandConfigTestKit.SP, "cooldowns"), new JsonPrimitive(50)).status();
+			return Files.exists(pack) ? Status.OK : answer;
+		}
+		finally {
+			if (!Files.exists(pack)) {
+				Files.move(aside, pack);
+			}
+			command(kit, "datapack list");
+			command(kit, "datapack enable " + name);
+		}
+	}
+
+	private static void command(StandConfigTestKit kit, String command) {
+		var server = kit.server();
+		server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(), command);
 	}
 
 	// what /reload does: the new pack is found and taken, then every data pack is read again
