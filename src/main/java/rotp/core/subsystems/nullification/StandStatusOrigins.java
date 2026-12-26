@@ -14,6 +14,7 @@ import javax.annotation.Nullable;
 import com.google.common.collect.MapMaker;
 
 import rotp.core.api.stand.StandEffectResistanceEvent;
+import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.mixin.statuseffect.LivingEntityMobEffectStuffAccessor;
 import rotp.core.powersystem.standpower.StandDamageContext;
@@ -156,7 +157,8 @@ public final class StandStatusOrigins {
 			return;
 		}
 		for (MobEffectInstance active : List.copyOf(target.getActiveEffects())) {
-			if (sparesHelp && active.getEffect().value().getCategory() == MobEffectCategory.BENEFICIAL) {
+			if (sparesHelp && active.getEffect().value().getCategory() != MobEffectCategory.HARMFUL
+					&& !active.getEffect().is(StandNullificationEvent.CONTACT_STAND_CONTROL)) {
 				continue;
 			}
 			if (target.getEffect(active.getEffect()) == active) {

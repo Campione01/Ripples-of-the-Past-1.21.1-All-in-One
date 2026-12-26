@@ -4,11 +4,15 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
+import rotp.core.api.creature.CoreOrders;
+import rotp.core.api.creature.CreatureOrders;
+import rotp.core.api.creature.OrderParam;
 import rotp.core.api.power.PowerAbilityScope;
 import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.stands.goldexperience.GECreatedLifeformEffect;
 import rotp.core.impl.stands.goldexperience.GEHealingEffect;
+import rotp.core.impl.stands.goldexperience.GoldExperienceOrders;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.power.ModStandAbilities;
 import rotp.core.powersystem.PowerClass;
@@ -29,6 +33,7 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.neoforged.bus.api.EventPriority;
@@ -50,6 +55,7 @@ public final class StandHarmGameTests {
 		var target = scene.player(2, 2, 1);
 		var owner = scene.player(3, 2, 1);
 		target.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 200));
+		StandStatusOrigins.apply(target, new MobEffectInstance(MobEffects.GLOWING, 80), owner);
 		layers(helper, owner, target);
 		List<StandNullificationEvent.Others> seen = new ArrayList<>();
 		Consumer<StandNullificationEvent.Others> listener = seen::add;
@@ -63,6 +69,7 @@ public final class StandHarmGameTests {
 		helper.assertTrue(seen.size() == 1 && seen.getFirst().sparesHelp() && seen.getFirst().getTarget() == target
 				&& seen.getFirst().getCaster() == caster, "the listener did not receive the harm-only target");
 		MobEffectInstance remaining = target.getEffect(MobEffects.MOVEMENT_SLOWDOWN);
+		helper.assertTrue(StandStatusOrigins.hasTrackedEffect(target, MobEffects.GLOWING), "the neutral Stand layer ended");
 		helper.assertTrue(remaining != null && remaining.getDuration() == 200 && remaining.getAmplifier() == 0
 				&& StandStatusOrigins.hasTrackedEffect(target, MobEffects.MOVEMENT_SPEED), "wrong status layers survived");
 		helper.succeed();
@@ -72,12 +79,15 @@ public final class StandHarmGameTests {
 	public static void goldExperienceKeepsHealingItsLifeform(GameTestHelper helper) {
 		EmptyStaminaBarScene scene = new EmptyStaminaBarScene(helper);
 		try {
-			LivingEntity target = heal(scene);
+			Mob target = heal(scene);
 			GECreatedLifeformEffect life = ModStandAbilities.EFFECT_GE_CREATED_LIFEFORM.get().create(scene.level);
 			life.withTarget(target);
 			scene.power.userStandEffects.addEffect(life);
 			try {
+				var stay = CreatureOrders.impose(target, CoreOrders.STAY.get(), OrderParam.NONE, scene.user.getUUID(),
+						GoldExperienceOrders.PROFILE, 100, false, false);
 				StandNullificationEvent.postStandHarm(target, target, SOURCE);
+				helper.assertTrue(stay != null && CreatureOrders.has(target, CoreOrders.STAY.getId()), "the lifeform lost its order");
 				helper.assertTrue(target.isAlive() && !life.isStopped() && target.hasEffect(MobEffects.REGENERATION)
 						&& healing(target), "the lifeform or its healing ended");
 			}
@@ -124,7 +134,7 @@ public final class StandHarmGameTests {
 				&& target.getEffect(MobEffects.MOVEMENT_SLOWDOWN).getAmplifier() == 2, "missing external Stand layers");
 	}
 
-	private static LivingEntity heal(EmptyStaminaBarScene scene) {
+	private static Mob heal(EmptyStaminaBarScene scene) {
 		scene.start("gold_experience", 0, 3, "heal", "heal_other");
 		scene.trackSpawns(entity -> entity.getType() == EntityType.PIG);
 		scene.user.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.COBBLESTONE));
