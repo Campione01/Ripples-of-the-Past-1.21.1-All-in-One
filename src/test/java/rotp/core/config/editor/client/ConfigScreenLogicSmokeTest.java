@@ -1798,7 +1798,8 @@ public final class ConfigScreenLogicSmokeTest {
 	private static List<ConfigEntry> serverWorld() {
 		List<ConfigEntry> entries = new ArrayList<>(catalog());
 		for (String key : List.of("saveDestroyedBlocks", "spawnCocoJumboTurtle", "cocoJumboTurtleChance", "goldExperienceLifeformExceptions",
-				"goldExperience.lifeformAllowUndead", "lifeformReturn.fluids", "lifeClassifierExceptions", "Whole-world rewind.wholeWorldEnabled",
+				"goldExperience.lifeformAllowUndead", "lifeformReturn.fluids", "lifeClassifierExceptions", "plantSpread",
+				"Whole-world rewind.wholeWorldEnabled",
 				"rotp_spin/steel_ball.rope.length", "rotp_spin/compat.curios.enabled", "rotp_spin/compat.tusk.enabled",
 				"rotp_spin/compat.tusk.herbDurationTicks", "rotp_spin/compat.d4c.enabled", "rotp_spin/ball_breaker.enabled",
 				"rotp_spin/ball_breaker.aging.speed", "rotp_d4c/parallelDimensions", "rotp_d4c/loveTrain.mangaMode",
@@ -1955,7 +1956,8 @@ public final class ConfigScreenLogicSmokeTest {
 				Map.entry("rotp_mih/aging.rate", "rotp_mih:made_in_heaven/rotp_mih/aging"),
 				Map.entry("rotp_mih/Client config.skipUniverseCinematic", "rotp_mih:made_in_heaven/client_display"),
 				Map.entry("rotp_echoes/client.voice", "CLIENT/addon:rotp_echoes"),
-				Map.entry("lifeClassifierExceptions", "SERVER/world"), Map.entry("hitStop", "CLIENT/effects"));
+				Map.entry("lifeClassifierExceptions", "SERVER/world"), Map.entry("plantSpread", "SERVER/world"),
+				Map.entry("hitStop", "CLIENT/effects"));
 		expected.forEach((key, place) -> check(places.get(key).equals(List.of(place)), key + " shows at " + places.get(key) + ", not " + place));
 		Map<String, List<String>> alone = places(StandConfigBindings.Stands.NONE);
 		for (String key : List.of("saveDestroyedBlocks", "spawnCocoJumboTurtle", "cocoJumboTurtleChance", "goldExperienceLifeformExceptions",
