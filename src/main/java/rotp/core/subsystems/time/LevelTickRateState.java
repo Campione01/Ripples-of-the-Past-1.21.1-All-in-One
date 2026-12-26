@@ -32,7 +32,13 @@ import net.neoforged.neoforge.event.EventHooks;
  */
 @ApiStatus.Internal
 public final class LevelTickRateState {
-	private static final int MAX_EXTRA_REGIONAL_RANDOM_TICKS = 1024;
+	/** The most positions the extra random ticks of all chunks of a level together look at in one server tick. */
+	public static final int MAX_EXTRA_REGIONAL_RANDOM_TICKS = 8192;
+	/**
+	 * A chunk is owed no more random ticks than the game itself gives it in this time, one minute. The rest is written off:
+	 * nobody misses a random tick, but everybody sees a field that grows for half an hour after the time field has gone.
+	 */
+	public static final int RANDOM_DEBT_TICKS = 1200;
 	private static final int MAX_EXTRA_STEPS = (int) EntityTimeRates.MAX_RATE - 1;
 
 	/** Implemented by ServerLevel. */
@@ -250,6 +256,8 @@ public final class LevelTickRateState {
 		for (var section : chunk.getSections()) {
 			if (section.isRandomlyTicking()) passes++;
 		}
+		// before this tick's work is added, so a debt that was saved with the chunk is written off as well
+		state.random.keepAtMost(chunk, (long) RANDOM_DEBT_TICKS * randomTickSpeed);
 		int granted = state.random.offer(chunk, extra, passes, false);
 		return Math.min(scoped, baseline) + state.random.take(chunk, granted, false);
 	}
