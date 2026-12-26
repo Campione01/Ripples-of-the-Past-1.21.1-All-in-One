@@ -133,7 +133,7 @@ assets directly:
 | `data/jojo_ripples/ripples_clothes/character/*.json` (60 added files) | official character files; Stand ids mapped to this port's core and add-ons |
 | `data/jojo_ripples/ripples_clothes/clothes/jotaro_p3_{anime,manga}.json` | official files with `"authors": "Motvik"` |
 | `assets/jojo_rotp_clothes/lang/{en_us,ru_ru}.json` character names | official; `josefumi.short` corrected to "Josefumi" |
-| `assets/jojo_rotp_clothes/lang/{zh_cn,zh_tw}.json` | written for this port |
+| `assets/jojo_rotp_clothes/lang/{de_de,es_es,fr_fr,ja_jp,ko_kr,uk_ua,zh_cn,zh_tw}.json` | written for this port |
 
 <!-- OFFVOICE -->
 ## Voice packs (official sources of 2026-11-12)
