@@ -127,6 +127,7 @@ public final class NaturalFlora {
 	private static final int TREES_APART_BLOCKS = 4;
 	private static final int BUILT_SIDEWAYS_BLOCKS = 6;
 	private static final int BUILT_UP_BLOCKS = 10;
+	private static final int BUILT_UNDER_SOIL_BLOCKS = 4;
 
 	// Game time. A rule that keeps a block from being turned back answers for blocks younger than the point.
 	private static final long BEFORE_EVERY_BLOCK = -1L;
@@ -300,7 +301,7 @@ public final class NaturalFlora {
 			return;
 		}
 		BlockState crown = top > ground ? read(level, x, top, z) : AIR;
-		boolean shaded = crown.getBlock() instanceof LeavesBlock;
+		boolean shaded = crown.getBlock() instanceof LeavesBlock && kind(crown) == Kind.PLANT;
 		if (shaded && oneIn(LEAF_SEEDS)) {
 			seedWood(level, x, top, z, crown);
 		}
@@ -360,7 +361,7 @@ public final class NaturalFlora {
 			Block mushroom = random.nextBoolean() ? Blocks.BROWN_MUSHROOM : Blocks.RED_MUSHROOM;
 			int y = ground + 1;
 			if (read(level, x, y, z).isAir()
-					&& count(level, x, y, z, MUSHROOM_APART_BLOCKS, 1, NaturalFlora::isMushroom) == 0 && mayGrow(level, x, y, z)) {
+					&& count(level, x, y, z, MUSHROOM_APART_BLOCKS, 1, NaturalFlora::isMushroom) == 0 && isNaturalAround(level, x, y, z)) {
 				place(level, x, y, z, mushroom.defaultBlockState());
 			}
 		}
@@ -370,19 +371,16 @@ public final class NaturalFlora {
 		int tx = x + random.nextInt(5) - 2;
 		int tz = z + random.nextInt(5) - 2;
 		int ty = height(level, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, tx, tz) + 1;
-		if (Math.abs(ty - y) > 1 || !isOpen(read(level, tx, ty, tz))) {
-			return;
-		}
-		BlockState soil = read(level, tx, ty - 1, tz);
-		if ((soil.is(Blocks.GRASS_BLOCK) || grass == Blocks.FERN && soil.is(Blocks.PODZOL))
-				&& count(level, tx, ty, tz, 1, 1, NaturalFlora::isLowPlant) <= MAX_PLANTS_IN_3X3 && mayGrow(level, tx, ty, tz)) {
+		if (Math.abs(ty - y) <= 1 && isBareGrass(level, tx, ty, tz)
+				&& count(level, tx, ty, tz, 1, 1, NaturalFlora::isLowPlant) <= MAX_PLANTS_IN_3X3
+				&& isNaturalAround(level, tx, ty, tz)) {
 			place(level, tx, ty, tz, grass.defaultBlockState());
 		}
 	}
 
 	private void growTall(ServerLevel level, int x, int y, int z, Block tall) {
-		if (read(level, x, y + 1, z).isAir() && count(level, x, y, z, 2, 1, NaturalFlora::isTallPlant) <= MAX_TALL_IN_5X5
-				&& mayGrow(level, x, y, z)) {
+		if (read(level, x, y + 1, z).isAir() && read(level, x, y - 1, z).is(Blocks.GRASS_BLOCK)
+				&& count(level, x, y, z, 2, 1, NaturalFlora::isTallPlant) <= MAX_TALL_IN_5X5 && isNaturalAround(level, x, y, z)) {
 			placeTall(level, x, y, z, tall);
 		}
 	}
@@ -391,9 +389,10 @@ public final class NaturalFlora {
 		int tx = x + random.nextInt(5) - 2;
 		int tz = z + random.nextInt(5) - 2;
 		int ty = height(level, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, tx, tz) + 1;
-		if (Math.abs(ty - y) <= 1 && isOpen(read(level, tx, ty, tz)) && read(level, tx, ty - 1, tz).is(BlockTags.DIRT)
+		if (Math.abs(ty - y) <= 1 && isBareGrass(level, tx, ty, tz)
 				&& count(level, tx, ty, tz, 2, 1, state -> state.is(BlockTags.SMALL_FLOWERS)) <= MAX_FLOWERS_IN_5X5
-				&& count(level, tx, ty, tz, 1, 1, NaturalFlora::isLowPlant) <= MAX_PLANTS_IN_3X3 && mayGrow(level, tx, ty, tz)) {
+				&& count(level, tx, ty, tz, 1, 1, NaturalFlora::isLowPlant) <= MAX_PLANTS_IN_3X3
+				&& isNaturalAround(level, tx, ty, tz)) {
 			place(level, tx, ty, tz, flower.defaultBlockState());
 		}
 	}
@@ -402,11 +401,15 @@ public final class NaturalFlora {
 		int tx = x + random.nextInt(5) - 2;
 		int tz = z + random.nextInt(5) - 2;
 		int ty = height(level, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, tx, tz) + 1;
-		if (Math.abs(ty - y) <= 1 && isOpen(read(level, tx, ty, tz)) && read(level, tx, ty + 1, tz).isAir()
-				&& read(level, tx, ty - 1, tz).is(BlockTags.DIRT)
-				&& count(level, tx, ty, tz, 2, 1, NaturalFlora::isTallPlant) <= MAX_TALL_IN_5X5 && mayGrow(level, tx, ty, tz)) {
+		if (Math.abs(ty - y) <= 1 && isBareGrass(level, tx, ty, tz) && read(level, tx, ty + 1, tz).isAir()
+				&& count(level, tx, ty, tz, 2, 1, NaturalFlora::isTallPlant) <= MAX_TALL_IN_5X5
+				&& isNaturalAround(level, tx, ty, tz)) {
 			placeTall(level, tx, ty, tz, flower);
 		}
+	}
+
+	private boolean isBareGrass(ServerLevel level, int x, int y, int z) {
+		return isOpen(read(level, x, y, z)) && read(level, x, y - 1, z).is(Blocks.GRASS_BLOCK);
 	}
 
 	private void spreadStalk(ServerLevel level, int x, int y, int z, Block stalk, Block young) {
@@ -416,7 +419,7 @@ public final class NaturalFlora {
 		int ty = height(level, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, tx, tz) + 1;
 		if (Math.abs(ty - y) <= 1 && isOpen(read(level, tx, ty, tz)) && kind(read(level, tx, ty - 1, tz)) == Kind.GROUND
 				&& count(level, tx, ty, tz, 2, 0, state -> state.is(stalk) || state.is(young)) <= MAX_STALKS_IN_5X5
-				&& mayGrow(level, tx, ty, tz)) {
+				&& isNaturalAround(level, tx, ty, tz)) {
 			place(level, tx, ty, tz, young.defaultBlockState());
 		}
 	}
@@ -428,7 +431,7 @@ public final class NaturalFlora {
 		int ty = height(level, Heightmap.Types.OCEAN_FLOOR, tx, tz) + 1;
 		if (Math.abs(ty - y) <= 1 && isSource(read(level, tx, ty, tz)) && isSource(read(level, tx, ty + 1, tz))
 				&& count(level, tx, ty, tz, 2, 0, state -> state.is(Blocks.KELP) || state.is(Blocks.KELP_PLANT)) <= MAX_STALKS_IN_5X5
-				&& mayGrow(level, tx, ty, tz)) {
+				&& isNaturalAround(level, tx, ty, tz)) {
 			place(level, tx, ty, tz, ((GrowingPlantHeadBlock) Blocks.KELP).getStateForPlacement(level));
 		}
 	}
@@ -445,8 +448,7 @@ public final class NaturalFlora {
 		BlockState stone = read(level, tx, ty, tz);
 		if (stone.is(BlockTags.BASE_STONE_OVERWORLD) && stone.is(BlockTags.MOSS_REPLACEABLE) && read(level, tx, ty + 1, tz).isAir()
 				&& count(level, tx, ty, tz, 2, 1, state -> state.is(Blocks.MOSS_BLOCK)) <= MAX_MOSS_IN_5X5
-				&& mayGrow(level, tx, ty + 1, tz) && mayChange(level, new BlockPos(tx, ty, tz))
-				&& isWild(level, tx, ty + 1, tz, 1, false)) {
+				&& isNaturalAround(level, tx, ty + 1, tz) && isWild(level, tx, ty + 1, tz, 1, false)) {
 			place(level, tx, ty, tz, Blocks.MOSS_BLOCK.defaultBlockState());
 		}
 	}
@@ -531,8 +533,18 @@ public final class NaturalFlora {
 			return null;
 		}
 		BlockState soil = read(level, x, y - 1, z);
+		if (!soil.is(BlockTags.DIRT) && !(mangrove && soil.is(Blocks.CLAY)) || kind.defaultBlockState().hasBlockEntity()) {
+			return null;
+		}
+		// a roof under turf, a cellar
+		for (int by = y - 2; by >= y - 1 - BUILT_UNDER_SOIL_BLOCKS; by--) {
+			Kind under = kind(read(level, x, by, z));
+			if (under == Kind.BUILT || under == Kind.LOG) {
+				return null;
+			}
+		}
 		BlockPos pos = new BlockPos(x, y, z);
-		if (!soil.is(BlockTags.DIRT) && !(mangrove && soil.is(Blocks.CLAY)) || !mayChange(level, pos)
+		if (!mayChange(level, pos)
 				|| Math.max(level.getBrightness(LightLayer.SKY, pos), level.getBrightness(LightLayer.BLOCK, pos)) < SAPLING_LIGHT) {
 			return null;
 		}
@@ -555,24 +567,27 @@ public final class NaturalFlora {
 				boolean near = forTree && bx >= x - TREES_APART_BLOCKS && bx < x + side + TREES_APART_BLOCKS
 						&& bz >= z - TREES_APART_BLOCKS && bz < z + side + TREES_APART_BLOCKS;
 				int from = Math.min(height(level, Heightmap.Types.WORLD_SURFACE, bx, bz), y + BUILT_UP_BLOCKS);
-				int to = Math.min(y - 1, from - 1);
-				for (int by = from; by >= to; by--) {
-					BlockState state = read(level, bx, by, bz);
-					Kind kind = kind(state);
-					if (kind == Kind.BUILT || near && (kind == Kind.LOG || isSapling(state.getBlock()))) {
+				for (int by = from; by >= y - 1; by--) {
+					if (!isFree(read(level, bx, by, bz), near)) {
 						return false;
 					}
+				}
+				int ground = height(level, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
+				if (ground < y - 1 && (!isFree(read(level, bx, ground, bz), near) || !isFree(read(level, bx, ground + 1, bz), near))) {
+					return false;
 				}
 			}
 		}
 		return true;
 	}
 
-	/**
-	 * Whether a low plant may stand here: each of the eight fields round it is natural ground or water, a step up or down
-	 * counted, and nobody keeps the block as it is.
-	 */
-	private boolean mayGrow(ServerLevel level, int x, int y, int z) {
+	private static boolean isFree(BlockState state, boolean near) {
+		Kind kind = kind(state);
+		return kind != Kind.BUILT && !(near && (kind == Kind.LOG || isSapling(state.getBlock())));
+	}
+
+	/** Whether each of the eight fields round a low plant is natural ground or water, a step up or down counted. */
+	private boolean isNaturalAround(ServerLevel level, int x, int y, int z) {
 		for (int dx = -1; dx <= 1; dx++) {
 			for (int dz = -1; dz <= 1; dz++) {
 				if ((dx != 0 || dz != 0) && !isNaturalField(level, x + dx, y, z + dz)) {
@@ -580,7 +595,7 @@ public final class NaturalFlora {
 				}
 			}
 		}
-		return mayChange(level, new BlockPos(x, y, z));
+		return true;
 	}
 
 	private boolean isNaturalField(ServerLevel level, int x, int y, int z) {
@@ -610,8 +625,13 @@ public final class NaturalFlora {
 	}
 
 	private static Kind kind(BlockState state) {
-		if (state.isAir()) {
+		// a layer of snow hides what it lies on
+		if (state.isAir() || state.getBlock() instanceof SnowLayerBlock) {
 			return Kind.OPEN;
+		}
+		// leaves that somebody has set last: a hedge
+		if (state.getBlock() instanceof LeavesBlock) {
+			return state.hasProperty(LeavesBlock.PERSISTENT) && state.getValue(LeavesBlock.PERSISTENT) ? Kind.BUILT : Kind.PLANT;
 		}
 		if (state.is(NATURAL_GROUND)) {
 			return Kind.GROUND;
@@ -627,7 +647,7 @@ public final class NaturalFlora {
 
 	private static boolean isPlant(BlockState state) {
 		Block block = state.getBlock();
-		return state.is(WILD_PLANTS) || block instanceof LeavesBlock || block instanceof BushBlock && !(block instanceof CropBlock
+		return state.is(WILD_PLANTS) || block instanceof BushBlock && !(block instanceof CropBlock
 				|| block instanceof StemBlock || block instanceof AttachedStemBlock || block instanceof NetherWartBlock
 				|| state.is(BlockTags.CROPS));
 	}
@@ -730,7 +750,10 @@ public final class NaturalFlora {
 		return chunk == null ? level.getMinBuildHeight() - 1 : chunk.getHeight(type, x, z);
 	}
 
-	/** Whether the block may be written: nobody keeps it as it is, and its neighbours' updates reach no missing chunk. */
+	/**
+	 * Asked before every write. Whether time runs faster at the very place, nobody keeps the block as it is, and its
+	 * neighbours' updates reach no missing chunk.
+	 */
 	private static boolean mayChange(ServerLevel level, BlockPos pos) {
 		for (int cx = (pos.getX() - 2) >> 4; cx <= (pos.getX() + 2) >> 4; cx++) {
 			for (int cz = (pos.getZ() - 2) >> 4; cz <= (pos.getZ() + 2) >> 4; cz++) {
@@ -739,13 +762,15 @@ public final class NaturalFlora {
 				}
 			}
 		}
-		return !level.isOutsideBuildHeight(pos) && !level.getBlockState(pos).is(Sampler.EXEMPT_BLOCKS)
+		LevelChunk chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+		return chunk != null && rate(level, chunk) > 1.0F && !level.isOutsideBuildHeight(pos)
+				&& !chunk.getBlockState(pos).is(Sampler.EXEMPT_BLOCKS)
 				&& !TimeImmunities.exemptFromRewind(level, pos, BEFORE_EVERY_BLOCK);
 	}
 
 	private void place(ServerLevel level, int x, int y, int z, BlockState plant) {
 		BlockPos pos = new BlockPos(x, y, z);
-		if (plant.canSurvive(level, pos)) {
+		if (!plant.hasBlockEntity() && mayChange(level, pos) && plant.canSurvive(level, pos)) {
 			write(level, pos, plant);
 		}
 	}
@@ -753,7 +778,8 @@ public final class NaturalFlora {
 	private void placeTall(ServerLevel level, int x, int y, int z, Block plant) {
 		BlockPos pos = new BlockPos(x, y, z);
 		BlockState lower = plant.defaultBlockState();
-		if (writes + 2 <= MAX_WRITES_PER_TICK && mayChange(level, pos.above()) && lower.canSurvive(level, pos)) {
+		if (writes + 2 <= MAX_WRITES_PER_TICK && !lower.hasBlockEntity() && mayChange(level, pos) && mayChange(level, pos.above())
+				&& lower.canSurvive(level, pos)) {
 			writes += 2;
 			DoublePlantBlock.placeAt(level, lower, pos, Block.UPDATE_CLIENTS);
 		}

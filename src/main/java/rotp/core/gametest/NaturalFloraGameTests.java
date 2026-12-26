@@ -27,6 +27,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.SaplingBlock;
+import net.minecraft.world.level.block.VineBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
@@ -40,7 +41,9 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public final class NaturalFloraGameTests {
 	private static final String BATCH = "jojo_ripples_natural_flora_";
-	private static final Block[] BUILT = {Blocks.OAK_PLANKS, Blocks.GLASS, Blocks.FARMLAND, Blocks.DIRT_PATH};
+	private static final BlockState[] BUILT = {Blocks.OAK_PLANKS.defaultBlockState(), Blocks.GLASS.defaultBlockState(),
+			Blocks.FARMLAND.defaultBlockState(), Blocks.DIRT_PATH.defaultBlockState(),
+			Blocks.OAK_LEAVES.defaultBlockState().setValue(LeavesBlock.PERSISTENT, true)};
 
 	private static Predicate<BlockPos> kept = pos -> false;
 	private static boolean ruleRegistered;
@@ -174,8 +177,12 @@ public final class NaturalFloraGameTests {
 		Meadow meadow = new Meadow(helper, 60);
 		meadow.grass();
 		for (int i = 0; i < BUILT.length; i++) {
-			meadow.put(meadow.at(8 * i - 10, 2).below(BUILT[i] == Blocks.OAK_PLANKS || BUILT[i] == Blocks.GLASS ? 0 : 1),
-					BUILT[i].defaultBlockState());
+			BlockPos place = meadow.at(8 * i - 18, 2);
+			meadow.put(isGround(BUILT[i]) ? place.below() : place, BUILT[i]);
+			if (isGround(BUILT[i])) {
+				// a path is still a path under snow
+				meadow.put(place, Blocks.SNOW.defaultBlockState());
+			}
 		}
 		int before = meadow.grown().size();
 		meadow.rate(64);
@@ -189,7 +196,7 @@ public final class NaturalFloraGameTests {
 					|| meadow.level.getBlockState(pos.below()).is(Blocks.TALL_GRASS), "A plant without grass under it at " + pos);
 		}
 		for (int i = 0; i < BUILT.length; i++) {
-			BlockPos built = meadow.at(8 * i - 10, 2);
+			BlockPos built = meadow.at(8 * i - 18, 2);
 			for (BlockPos near : BlockPos.betweenClosed(built.offset(-1, 0, -1), built.offset(1, 0, 1))) {
 				helper.assertTrue(!after.contains(near), "Grass came up beside " + BUILT[i] + " at " + near);
 			}
@@ -235,19 +242,80 @@ public final class NaturalFloraGameTests {
 		Meadow meadow = new Meadow(helper, 64);
 		meadow.rate(64);
 		meadow.tree(Blocks.BIRCH_LOG, Blocks.BIRCH_LEAVES);
-		for (Block block : BUILT) {
-			boolean ground = block == Blocks.FARMLAND || block == Blocks.DIRT_PATH;
+		for (BlockState block : BUILT) {
+			boolean ground = isGround(block);
 			// whatever place the crown can reach has one of these within six blocks
 			List<BlockPos> built = List.of(meadow.at(-4, -4).below(ground ? 1 : 0), meadow.at(4, -4).below(ground ? 1 : 0),
 					meadow.at(-4, 4).below(ground ? 1 : 0), meadow.at(4, 4).below(ground ? 1 : 0));
-			built.forEach(pos -> meadow.put(pos, block.defaultBlockState()));
+			built.forEach(pos -> meadow.put(pos, block));
 			meadow.ticks(3000);
 			helper.assertTrue(meadow.saplings().isEmpty(), "A birch came up by " + block + " at " + meadow.saplings());
 			built.forEach(pos -> meadow.put(pos, (ground ? Blocks.GRASS_BLOCK : Blocks.AIR).defaultBlockState()));
 		}
+		Runnable earth = () -> cellar(meadow, Blocks.DIRT);
+		meadow.scene.afterTest(earth);
+		cellar(meadow, Blocks.OAK_PLANKS);
+		meadow.ticks(3000);
+		helper.assertTrue(meadow.saplings().isEmpty(), "A birch came up on a roof under turf at " + meadow.saplings());
+		earth.run();
 		meadow.ticks(3000);
 		helper.assertTrue(!meadow.saplings().isEmpty(), "Setup: with nothing built the birch must seed");
 		helper.succeed();
+	}
+
+	private static boolean isGround(BlockState built) {
+		return built.is(Blocks.FARMLAND) || built.is(Blocks.DIRT_PATH);
+	}
+
+	/** Two blocks of earth over it, under every place that the crown in the middle can seed. */
+	private static void cellar(Meadow meadow, Block block) {
+		for (BlockPos pos : BlockPos.betweenClosed(meadow.at(-9, -9).below(3), meadow.at(9, 9).below(3))) {
+			meadow.put(pos, block.defaultBlockState());
+		}
+	}
+
+	@GameTest(template = "empty", batch = BATCH + "vines")
+	public static void vinesCreepAlongButNotIntoWhatStays(GameTestHelper helper) {
+		Meadow meadow = new Meadow(helper, 76);
+		keepWestOf(meadow);
+		for (int x = -20; x <= 20; x++) {
+			for (int y = 0; y < 4; y++) {
+				meadow.put(meadow.at(x, 0).above(y), Blocks.OAK_LOG.defaultBlockState());
+				if (y > 0 && y < 3 && Math.floorMod(x, 3) == 0) {
+					meadow.put(meadow.at(x, 1).above(y), Blocks.VINE.defaultBlockState().setValue(VineBlock.NORTH, true));
+					meadow.put(meadow.at(x, -1).above(y), Blocks.VINE.defaultBlockState().setValue(VineBlock.SOUTH, true));
+				}
+			}
+		}
+		Set<BlockPos> before = vines(meadow);
+		meadow.rate(64);
+		meadow.ticks(20_000);
+		Set<BlockPos> crept = vines(meadow);
+		crept.removeAll(before);
+		helper.assertTrue(crept.stream().noneMatch(kept), "A vine crept into a block that stays as it is: " + crept);
+		helper.assertTrue(!crept.isEmpty(), "Setup: beside them the vines must creep along");
+		helper.succeed();
+	}
+
+	private static Set<BlockPos> vines(Meadow meadow) {
+		Set<BlockPos> found = new HashSet<>();
+		for (BlockPos pos : BlockPos.betweenClosed(meadow.at(-24, -2), meadow.at(24, 2).above(5))) {
+			if (meadow.level.getBlockState(pos).is(Blocks.VINE)) {
+				found.add(pos.immutable());
+			}
+		}
+		return found;
+	}
+
+	/** A rule by which no power may turn back the blocks on the western half, until the test has ended. */
+	private static void keepWestOf(Meadow meadow) {
+		if (!ruleRegistered) {
+			TimeImmunities.registerRewindBlocks(JojoMod.resLoc("gametest_natural_flora"), (level, pos, point) -> kept.test(pos));
+			ruleRegistered = true;
+		}
+		meadow.scene.afterTest(() -> kept = pos -> false);
+		int line = meadow.center.getX();
+		kept = pos -> pos.getX() < line;
 	}
 
 	@GameTest(template = "empty", batch = BATCH + "pace")
@@ -355,14 +423,8 @@ public final class NaturalFloraGameTests {
 	@GameTest(template = "empty", batch = BATCH + "kept")
 	public static void whatNoPowerMayTurnBackStays(GameTestHelper helper) {
 		Meadow meadow = new Meadow(helper, 72);
-		if (!ruleRegistered) {
-			TimeImmunities.registerRewindBlocks(JojoMod.resLoc("gametest_natural_flora"), (level, pos, point) -> kept.test(pos));
-			ruleRegistered = true;
-		}
-		meadow.scene.afterTest(() -> kept = pos -> false);
+		keepWestOf(meadow);
 		meadow.grass();
-		int line = meadow.center.getX();
-		kept = pos -> pos.getX() < line;
 		Set<BlockPos> before = meadow.grown();
 		meadow.rate(64);
 		meadow.ticks(3000);
