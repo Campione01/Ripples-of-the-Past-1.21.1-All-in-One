@@ -86,13 +86,7 @@ public class HitResultUtil {
 		}
 
 		Vec3 rayVec = directionVec.normalize().scale(maxRange);
-		Vec3 requested = startingPos.add(rayVec);
-		Vec3 endPos = loadedEnd(level, startingPos, requested);
-		if (endPos == startingPos) return List.of();
-		if (endPos != requested) {
-			rayVec = endPos.subtract(startingPos);
-			entityMaxRange = rayVec.length();
-		}
+		Vec3 endPos = startingPos.add(rayVec);
 		CollisionContext entityCtx = aiming != null ? CollisionContext.of(aiming) : CollisionContext.empty();
 		BlockHitResult blockHitResult = clipBlocks(new ClipContext(startingPos, endPos,
 				ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, entityCtx), level);
@@ -114,7 +108,13 @@ public class HitResultUtil {
 			return List.of();
 		}
 		Vec3 rayVec = directionVec.normalize().scale(entityMaxRange);
-		Vec3 endPos = startingPos.add(rayVec);
+		Vec3 requested = startingPos.add(rayVec);
+		Vec3 endPos = loadedEnd(level, startingPos, requested);
+		if (endPos == startingPos) return List.of();
+		if (endPos != requested) {
+			rayVec = endPos.subtract(startingPos);
+			entityMaxRange = rayVec.length();
+		}
 		AABB boundingBox = aiming != null ? aiming.getBoundingBox().expandTowards(rayVec).inflate(1.0D) : 
 			new AABB(startingPos, endPos).inflate(1.0D);
 		double maxDistanceSqr = entityMaxRange * entityMaxRange;
