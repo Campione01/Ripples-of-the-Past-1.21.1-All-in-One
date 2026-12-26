@@ -92,17 +92,22 @@ public final class StandStatusOrigins {
 		return active != null && TRACKED.containsKey(active);
 	}
 
-	static boolean keepProtected(LivingEntity target, Holder<MobEffect> effect, Predicate<UUID> protectedOwner) {
+	/** Retains only protected grants and returns the owner of the strongest surviving layer, or null if none. */
+	@org.jetbrains.annotations.ApiStatus.Internal
+	public static @Nullable UUID keepProtected(LivingEntity target, Holder<MobEffect> effect, Predicate<UUID> protectedOwner) {
 		MobEffectInstance active = target.getEffect(effect);
 		Layers layers = active == null ? null : TRACKED.get(active);
+		if (layers == null) return null;
 		Predicate<Origin> keep = origin -> origin.owner() != null && protectedOwner.test(origin.owner());
-		if (layers == null || layers.sources.keySet().stream().noneMatch(keep)) return false;
+		UUID owner = layers.sources.entrySet().stream().filter(row -> keep.test(row.getKey()))
+				.min(Map.Entry.comparingByValue(Layers.PRIORITY)).map(row -> row.getKey().owner()).orElse(null);
+		if (owner == null) return null;
 		Layers remaining = without(active, keep.negate());
 		if (remaining != null) {
 			MobEffectInstance kept = replace(target, active, remaining);
 			if (kept != null) ModStatusEffects.refreshSharedEffect(target, kept);
 		}
-		return true;
+		return owner;
 	}
 
 	public static void clear(LivingEntity target, Predicate<UUID> protectedOwner) {

@@ -4,6 +4,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.WeakHashMap;
+import java.util.function.BooleanSupplier;
 
 import javax.annotation.Nullable;
 
@@ -42,6 +43,13 @@ public final class SaintCorpseRescue {
 	private static final Map<LivingEntity, Spared> LAST_SPARED = new WeakHashMap<>();
 
 	private SaintCorpseRescue() {}
+
+	/** Check immediately after a synchronous hit whether this body spent a part during it. */
+	@org.jetbrains.annotations.ApiStatus.Internal
+	public static BooleanSupplier watchRescue(LivingEntity body) {
+		Spared before = LAST_SPARED.get(body);
+		return () -> LAST_SPARED.get(body) != before;
+	}
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
 	public static void noteHealthBeforeBlow(LivingDamageEvent.Pre event) {
