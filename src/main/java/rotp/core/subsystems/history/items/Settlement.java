@@ -1,6 +1,7 @@
 package rotp.core.subsystems.history.items;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.ListIterator;
@@ -8,11 +9,13 @@ import java.util.Map;
 import java.util.function.Predicate;
 
 import rotp.core.api.history.ItemForm;
+import rotp.core.subsystems.history.items.MoveList.Born;
 import rotp.core.subsystems.history.items.MoveList.Box;
 import rotp.core.subsystems.history.items.MoveList.Change;
 import rotp.core.subsystems.history.items.MoveList.Entry;
 import rotp.core.subsystems.history.items.MoveList.Move;
 import rotp.core.subsystems.history.items.MoveList.Parted;
+import rotp.core.subsystems.history.items.MoveList.Poured;
 import rotp.core.subsystems.history.items.MoveList.Side;
 import rotp.core.subsystems.history.items.MoveList.TurnedBack;
 
@@ -36,13 +39,13 @@ final class Settlement {
 	 * @param at    where they went
 	 * @param since the game time at which they went there
 	 */
-	private record Piece(Side from, ItemForm form, GlobalPos at, long count, long since) {
+	record Piece(Side from, ItemForm form, GlobalPos at, long count, long since, int entry) {
 		private Piece of(long part) {
-			return new Piece(from, form, at, part, since);
+			return new Piece(from, form, at, part, since, entry);
 		}
 
 		private Piece movedAt(long time) {
-			return new Piece(from, form, at, count, time);
+			return new Piece(from, form, at, count, time, entry);
 		}
 	}
 
@@ -74,11 +77,17 @@ final class Settlement {
 
 		/** What somebody gave after a moment, wherever it is and whatever it looks like now. */
 		private List<Piece> takeGivenBy(Side giver, ItemForm form, long most, long after) {
+			return takeAnywhere(who -> true, most, piece -> piece.from().equals(giver) && piece.form().equals(form)
+					&& piece.since() > after);
+		}
+
+		private List<Piece> takeAnywhere(Predicate<Side> holder, long most, Predicate<Piece> which) {
 			List<Piece> taken = new ArrayList<>();
-			Predicate<Piece> which = piece -> piece.from().equals(giver) && piece.form().equals(form)
-					&& piece.since() > after;
-			has.values().forEach(forms -> forms.values()
-					.forEach(pieces -> taken.addAll(taken(pieces, most - total(taken), which))));
+			has.forEach((who, forms) -> {
+				if (holder.test(who)) {
+					forms.values().forEach(pieces -> taken.addAll(taken(pieces, most - total(taken), which)));
+				}
+			});
 			return taken;
 		}
 
@@ -110,6 +119,8 @@ final class Settlement {
 	}
 
 	private final long markTime;
+	private final boolean theirsForGood;
+	private int index;
 	private final Predicate<Side> stays;
 	private final HolderLookup.Provider registries;
 	/** What those who go have of those who stay. */
@@ -123,7 +134,8 @@ final class Settlement {
 	private final List<Entry> remains = new ArrayList<>();
 
 	/** @param markTime the game time of the mark, after which the entries begin */
-	Settlement(List<Entry> entries, long markTime, Predicate<Side> stays, HolderLookup.Provider registries) {
+	Settlement(List<Entry> entries, long markTime, Predicate<Side> stays, HolderLookup.Provider registries, boolean theirsForGood) {
+		this.theirsForGood = theirsForGood;
 		this.markTime = markTime;
 		this.stays = stays;
 		this.registries = registries;
@@ -133,9 +145,22 @@ final class Settlement {
 				case Change change -> read(change);
 				case Box box -> read(box);
 				case TurnedBack turned -> read(turned);
+				case Born born -> {}
+				case Poured poured -> {}
 			}
+			index++;
 		}
-		settle();
+	}
+
+	List<Piece> got() {
+		List<Piece> pieces = new ArrayList<>();
+		got.forEach((who, form, piece) -> pieces.add(piece));
+		pieces.sort(Comparator.comparingInt(Piece::entry));
+		return pieces;
+	}
+
+	long takeLent(Predicate<Side> holder, Predicate<ItemForm> form, long most) {
+		return total(lent.takeAnywhere(holder, most, piece -> form.test(piece.form())));
 	}
 
 	List<Parted> parted() {
@@ -165,9 +190,10 @@ final class Settlement {
 			remains.add(move);
 		}
 		else if (giverStays) {
-			long own = move.count() - total(got.take(from, form, move.count()));
+			long own = move.count() - total(got.take(from, form, move.count(),
+					piece -> !theirsForGood || piece.from().equals(to)));
 			if (own > 0L) {
-				lent.add(to, form, new Piece(from, form, to.at(), own, move.time()));
+				lent.add(to, form, new Piece(from, form, to.at(), own, move.time(), index));
 			}
 		}
 		else if (takerStays) {
@@ -184,7 +210,7 @@ final class Settlement {
 				}
 			}
 			if (left > 0L) {
-				got.add(to, form, new Piece(from, form, to.at(), left, move.time()));
+				got.add(to, form, new Piece(from, form, to.at(), left, move.time(), index));
 			}
 		}
 		else {
@@ -239,15 +265,15 @@ final class Settlement {
 		left -= total(away);
 		// the rest came out of nothing after that point and went there again, but at a later mark they had it
 		if (left > 0L && turned.point() < markTime) {
-			lent.add(who, form, new Piece(who, form, who.at(), left, turned.time()));
+			lent.add(who, form, new Piece(who, form, who.at(), left, turned.time(), index));
 		}
 	}
 
-	private void settle() {
+	void settle() {
 		Pieces owed = new Pieces();
 		lent.forEach((who, form, piece) -> {
 			// whoever has as many from there is even
-			long even = total(got.take(piece.from(), piece.form(), piece.count()));
+			long even = theirsForGood ? 0L : total(got.take(piece.from(), piece.form(), piece.count()));
 			if (piece.count() > even) {
 				owed.add(piece.from(), piece.form(), piece.of(piece.count() - even));
 			}
@@ -261,12 +287,12 @@ final class Settlement {
 					.allMatch(form -> total(owed.of(box.who(), form.getKey())) >= form.getValue())) {
 				List<Piece> pieces = new ArrayList<>();
 				forms.forEach((form, count) -> pieces.addAll(owed.take(box.who(), form, count)));
-				parted.add(new Parted(box.who(), pieces.getFirst().at(), box.stack()));
+				parted.add(new Parted(box.who(), pieces.getFirst().at(), box.stack(), pieces.getFirst().entry()));
 			}
 		}
 		owed.forEach((who, form, piece) -> {
 			for (long left = piece.count(); left > 0L; left -= Integer.MAX_VALUE) {
-				parted.add(new Parted(who, piece.at(), form.stack((int) Math.min(left, Integer.MAX_VALUE))));
+				parted.add(new Parted(who, piece.at(), form.stack((int) Math.min(left, Integer.MAX_VALUE)), piece.entry()));
 			}
 		});
 	}

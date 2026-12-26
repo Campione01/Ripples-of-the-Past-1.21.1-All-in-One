@@ -32,6 +32,7 @@ import rotp.core.subsystems.history.image.SavedImage;
 import rotp.core.subsystems.history.image.TagBytes;
 import rotp.core.subsystems.history.items.MoveList;
 import rotp.core.subsystems.history.items.MoveList.Side;
+import rotp.core.subsystems.history.items.Origins;
 import rotp.core.subsystems.history.session.WholeWorldSessionImpl;
 import rotp.core.subsystems.uniqueness.PlayerStandRegistry;
 import rotp.core.subsystems.uniqueness.StandFamilies;
@@ -70,6 +71,7 @@ final class KeptStands {
 	private final WholeWorldSessionImpl session;
 	private final MinecraftServer server;
 	private final MoveList moves;
+	@Nullable private final Origins origins;
 	private final HolderLookup.Provider registries;
 	/** Whom the caller named, without those added since: who was never in the square, or is proof against the rewind. */
 	private final Set<UUID> named;
@@ -92,7 +94,8 @@ final class KeptStands {
 	/** The discs of the mark that were used since and come back with nobody. */
 	private final Map<UUID, ResourceLocation> usedUp = new HashMap<>();
 
-	KeptStands(HistoryRuntime runtime, WholeWorldSessionImpl session, Set<UUID> named) {
+	KeptStands(HistoryRuntime runtime, WholeWorldSessionImpl session, Set<UUID> named, @Nullable Origins origins) {
+		this.origins = origins;
 		this.session = session;
 		this.server = runtime.server;
 		this.moves = runtime.items.moves;
@@ -246,7 +249,8 @@ final class KeptStands {
 
 	/** A chunk of the mark as it comes back; the same image if nothing was left out. */
 	@Nullable
-	ChunkImage without(@Nullable ChunkImage then) {
+	ChunkImage without(@Nullable ChunkImage marked) {
+		ChunkImage then = marked != null && origins != null ? origins.without(marked) : marked;
 		ChunkImage comes = then;
 		if (then != null && isAnythingKept()) {
 			for (Long2ObjectMap.Entry<TagBytes> entry : then.blockEntities.long2ObjectEntrySet()) {
@@ -268,10 +272,12 @@ final class KeptStands {
 	 *
 	 * @param now their data before the rewind, for a Stand they still have is theirs; asked only if one of theirs could be
 	 *            left out. It gives null if they are gone
-	 * @return null for a lying disc that does not come back
+	 * @return null for a lying stack that does not come back
 	 */
 	@Nullable
-	EntityImage without(EntityImage then, Supplier<CompoundTag> now) {
+	EntityImage without(EntityImage marked, Supplier<CompoundTag> now) {
+		EntityImage then = origins != null ? origins.without(marked) : marked;
+		if (then == null) return null;
 		if (!isAnythingKept() || got.isEmpty() && onDiscs.isEmpty() && !then.data().contains(DISCS_ID)) {
 			return then;
 		}

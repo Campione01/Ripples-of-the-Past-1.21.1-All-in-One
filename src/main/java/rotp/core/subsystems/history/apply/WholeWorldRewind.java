@@ -61,6 +61,7 @@ import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.subsystems.uniqueness.StandUniqueness;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceKey;
@@ -110,7 +111,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 	private final HistoryRuntime runtime;
 	private final WholeWorldSessionImpl session;
 	/** With all who are left alone besides those the caller names. */
-	private final RewindRequest request;
+	private RewindRequest request;
 	/** Whom the caller names. */
 	private final Set<UUID> named;
 	private final Rewinder rewinder;
@@ -303,8 +304,11 @@ public final class WholeWorldRewind implements RewindTransaction {
 				staying.add(player.getUUID());
 			}
 		}
-		giveBack = new GiveBack(runtime, session, request, rewinder, staying);
-		kept = new KeptStands(runtime, session, named);
+		giveBack = new GiveBack(runtime, session, request, rewinder, staying, live);
+		if (giveBack.origins != null) {
+			request = request.leaving(giveBack.origins.beings());
+		}
+		kept = new KeptStands(runtime, session, named, giveBack.origins);
 		staying.forEach(uuid -> kept.stays(requirePlayer(uuid)));
 		giveBack.placesLeft().forEach(kept::stays);
 		live.values().stream().filter(entity -> request.untouched().contains(entity.getUUID())
@@ -399,8 +403,8 @@ public final class WholeWorldRewind implements RewindTransaction {
 	private void planChunk(ServerLevel level, LevelImage image, long pos, @Nullable ChunkPage page,
 			@Nullable LevelChunk chunk) {
 		ChunkImage marked = image.chunks.get(pos);
-		if (request.respectsTimeImmunities()) {
-			ChunkContents contents = excludingImmuneBlocks(level, image.gameTime, new ChunkPos(pos), page, marked);
+		if (leavesBlocks()) {
+			ChunkContents contents = withoutBlocksLeft(level, image.gameTime, new ChunkPos(pos), page, marked);
 			page = contents.page();
 			marked = contents.image();
 		}
@@ -414,9 +418,18 @@ public final class WholeWorldRewind implements RewindTransaction {
 		}
 	}
 
+	private boolean leavesBlocks() {
+		return request.respectsTimeImmunities() || giveBack.origins != null;
+	}
+
+	private boolean isLeft(ServerLevel level, BlockPos pos, long rewindPoint) {
+		return giveBack.origins != null && giveBack.placesLeft().contains(GlobalPos.of(level.dimension(), pos))
+				|| request.respectsTimeImmunities() && TimeImmunities.exemptFromRewind(level, pos, rewindPoint, rewinder);
+	}
+
 	// Use the same decision for a position's block and saved data. This also filters patches before they can be
 	// committed to disk and ensures the inverse sees only positions the rewind actually wrote.
-	private ChunkContents excludingImmuneBlocks(ServerLevel level, long rewindPoint, ChunkPos chunk,
+	private ChunkContents withoutBlocksLeft(ServerLevel level, long rewindPoint, ChunkPos chunk,
 			@Nullable ChunkPage page, @Nullable ChunkImage marked) {
 		int minY = level.getMinBuildHeight();
 		ChunkPage blocks = page;
@@ -424,7 +437,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 			for (var record : page.entries()) {
 				int packed = record.getIntKey();
 				BlockPos pos = ChunkPage.unpack(packed, chunk, minY);
-				if (TimeImmunities.exemptFromRewind(level, pos, rewindPoint, rewinder)) {
+				if (isLeft(level, pos, rewindPoint)) {
 					if (blocks == page) {
 						blocks = new ChunkPage();
 						for (var original : page.entries()) {
@@ -441,7 +454,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 				BlockPos pos = BlockPos.of(packed);
 				int local = ChunkPage.pack(pos, minY);
 				boolean exempt = page != null && page.contains(local) ? blocks == null || !blocks.contains(local)
-						: TimeImmunities.exemptFromRewind(level, pos, rewindPoint, rewinder);
+						: isLeft(level, pos, rewindPoint);
 				if (exempt) {
 					if (data == marked) {
 						data = marked.copy();
@@ -887,7 +900,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 		pending.clear();
 		committed = true;
 		for (PatchWork work : later) {
-			if (!request.respectsTimeImmunities()) {
+			if (!leavesBlocks()) {
 				session.dropPage(work.level().dimension(), work.pos());
 			}
 			else if (work.page() != null) {

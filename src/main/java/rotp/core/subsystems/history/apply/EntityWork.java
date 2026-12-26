@@ -309,7 +309,7 @@ public final class EntityWork {
 	 *
 	 * @param ifUnknown the answer for an entity that is not in memory and left no place behind
 	 */
-	private static boolean reachesNow(WholeWorldSessionImpl session, UUID uuid, @Nullable Entity now, boolean ifUnknown) {
+	static boolean reachesNow(WholeWorldSessionImpl session, UUID uuid, @Nullable Entity now, boolean ifUnknown) {
 		if (now != null) {
 			return session.reaches(now.level().dimension(), now.chunkPosition().toLong());
 		}

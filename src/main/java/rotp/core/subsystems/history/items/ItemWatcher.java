@@ -35,6 +35,7 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.history.copy.ForeignCode;
 import rotp.core.subsystems.history.image.LooseStacks;
 import rotp.core.subsystems.history.items.Difference.Became;
+import rotp.core.subsystems.history.items.MoveList.How;
 import rotp.core.subsystems.history.session.WholeWorldSessionImpl;
 import rotp.core.util.mod.LogOnce;
 
@@ -46,12 +47,17 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.monster.piglin.Piglin;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BrushableBlockEntity;
+import net.minecraft.world.level.block.entity.TrialSpawnerBlockEntity;
+import net.minecraft.world.level.block.entity.vault.VaultBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -101,6 +107,7 @@ public final class ItemWatcher {
 		private Entity entity;
 		private final List<ItemStack> last = new ArrayList<>();
 		private boolean cameJustNow;
+		@Nullable private Holder bornOf;
 		/** Whether the list of moves names it. What the world let fall is followed for a {@link Watch} only. */
 		private boolean listed;
 
@@ -345,11 +352,31 @@ public final class ItemWatcher {
 		else if (isNew && HeldItems.itself(entity) != null) {
 			Thing thing = new Thing(entity, ItemStack.EMPTY);
 			thing.cameJustNow = true;
+			if (moves.notesOrigins() && entity instanceof ItemEntity item) {
+				thing.bornOf = bornOf(item);
+			}
 			things.put(uuid, thing);
 		}
 		else if (isNew) {
 			arrived.add(entity);
 		}
+	}
+
+	/** During an explosion the block entity is still there when its contents fall out. */
+	@Nullable
+	private static Holder bornOf(ItemEntity item) {
+		if (item.getOwner() instanceof Piglin piglin) {
+			return holderOf(piglin);
+		}
+		ServerLevel level = (ServerLevel) item.level();
+		for (BlockPos pos : BlockPos.withinManhattan(item.blockPosition(), 1, 1, 1)) {
+			BlockEntity block = level.isLoaded(pos) ? level.getBlockEntity(pos) : null;
+			if (block != null && (pos.equals(item.blockPosition()) || block instanceof VaultBlockEntity
+					|| block instanceof TrialSpawnerBlockEntity || block instanceof BrushableBlockEntity)) {
+				return place(level, pos);
+			}
+		}
+		return null;
 	}
 
 	/** It left its level and did not end, and not with its chunk. */
@@ -726,7 +753,8 @@ public final class ItemWatcher {
 		for (Map.Entry<ItemForm, Long> less : player.change().entrySet()) {
 			ItemForm form = less.getKey();
 			if (less.getValue() < 0L && form.item() == item) {
-				moved(player.holder(), what, form, 1L);
+				tell(account -> account.moved(player.holder(), what, form, 1L));
+				moves.moved(player.holder(), what, form, 1L, How.SET);
 				HeldItems.add(player.change(), form, 1L);
 				return form;
 			}
@@ -805,6 +833,9 @@ public final class ItemWatcher {
 			}
 			else if (turnedBack || party.thing().wasTakenFrom()) {
 				book(party, null, place);
+				if (moves.notesOrigins()) {
+					noteOrigin(party, place);
+				}
 			}
 			return;
 		}
@@ -831,6 +862,22 @@ public final class ItemWatcher {
 				party.counts(false).forEach((form, count) -> moves.moved(holder, on, form, count));
 			}
 		}
+	}
+
+	private void noteOrigin(Party party, Holder place) {
+		Holder from = party.thing().bornOf;
+		if (party.thing().cameJustNow && from != null) {
+			party.counts(true).forEach((form, count) -> moves.born(from, party.holder(), form, count,
+					from.kind() == Kind.BEING ? How.BARTER : How.TRANSFER));
+		}
+		// A dropped ingot goes into a piglin's hand. Other rewinds still see just the move to this place.
+		party.counts(false).forEach((form, count) -> {
+			if (form.stack(1).isPiglinCurrency()) {
+				place.level().getEntitiesOfClass(Piglin.class, new AABB(place.pos()).inflate(SPILL_BLOCKS),
+						piglin -> piglin.getOffhandItem().is(form.item())).stream().findFirst()
+						.ifPresent(piglin -> moves.born(place, holderOf(piglin), form, 1L, How.TRANSFER));
+			}
+		});
 	}
 
 	/** @return whether a player has less of something and more of something else, which they made out of it */
@@ -954,7 +1001,7 @@ public final class ItemWatcher {
 	/** @return whether the list of moves has it now */
 	private boolean moved(Holder from, Holder to, ItemForm form, long count) {
 		tell(account -> account.moved(from, to, form, count));
-		return moves.moved(from, to, form, count);
+		return moves.moved(from, to, form, count, from == droppedBy.get(to.being()) ? How.DROP : How.TRANSFER);
 	}
 
 	/** @return whether the list of moves has it now */
