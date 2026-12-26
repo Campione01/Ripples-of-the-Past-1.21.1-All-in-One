@@ -67,13 +67,20 @@ final class GiveBack {
 		this.playersLeft = playersLeft;
 		// asked before the apply: what a rule goes by may go back with the world
 		boolean trace = request.nothingTwice() && session.ofSquare();
-		for (GlobalPos place : runtime.items.moves.placesSince(session.movesAtMark(), trace)) {
+		Set<GlobalPos> places = runtime.items.moves.placesSince(session.movesAtMark(), trace);
+		if (trace && request.respectsTimeImmunities()) {
+			// A hopper can fill a protected inventory without any recorded interaction with that place.
+			session.levels.forEach((dimension, image) -> image.chunks.values().forEach(chunk -> {
+				for (long packed : chunk.blockEntities.keySet()) places.add(GlobalPos.of(dimension, BlockPos.of(packed)));
+			}));
+		}
+		for (GlobalPos place : places) {
 			if (stays(place, rewinder)) {
 				placesLeft.add(place);
 			}
 		}
 		origins = !trace ? null : new Origins(runtime.server.getLevel(session.levels.keySet().iterator().next()),
-				session, runtime.items.moves, live, side -> stays(side, uuid -> session.ledger.created.contains(uuid)
+				session, runtime.items.moves, live, placesLeft, side -> stays(side, uuid -> session.ledger.created.contains(uuid)
 						&& !EntityWork.reachesNow(session, uuid, live.get(uuid), false)));
 		if (origins != null) {
 			placesLeft.addAll(origins.places());

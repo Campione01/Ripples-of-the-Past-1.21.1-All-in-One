@@ -461,6 +461,9 @@ public final class WorldHistoryOriginsGameTests {
 		});
 		helper.runAfterDelay(23, () -> {
 			helper.assertTrue(drops[0].isAlive() && drops[1].isAlive(), "the two drops must still be separate");
+			// Same-tick pickups are matched by distance. Each player touches the stack at their feet.
+			user.setPos(drops[0].position());
+			other.setPos(drops[1].position());
 			int kept = take(user, drops[0]).getCount();
 			int lost = take(other, drops[1]).getCount();
 			count(user.getInventory(), Items.BEEF, kept);
@@ -486,15 +489,7 @@ public final class WorldHistoryOriginsGameTests {
 	}
 
 	private void furnace() {
-		BlockPos pos = set(2, 1, Blocks.FURNACE);
-		scene.level.setBlockAndUpdate(pos, scene.level.getBlockState(pos).setValue(BlockStateProperties.LIT, true));
-		FurnaceBlockEntity furnace = (FurnaceBlockEntity) stored(pos);
-		furnace.setItem(0, new ItemStack(Items.RAW_IRON));
-		CompoundTag data = furnace.saveWithFullMetadata(scene.level.registryAccess());
-		data.putInt("BurnTime", 80);
-		data.putInt("CookTimeTotal", 200);
-		data.putInt("CookTime", 195);
-		furnace.loadWithComponents(data, scene.level.registryAccess());
+		BlockPos pos = litFurnace(2, 1, 1, 80);
 		WholeWorldSession session = mark("furnace");
 		helper.runAfterDelay(8, () -> {
 			carry(user, pos, Items.IRON_INGOT);
@@ -505,6 +500,19 @@ public final class WorldHistoryOriginsGameTests {
 				count(stored(pos), Items.IRON_INGOT, 0);
 			});
 		});
+	}
+
+	private BlockPos litFurnace(int x, int z, int iron, int burnTicks) {
+		BlockPos pos = set(x, z, Blocks.FURNACE);
+		scene.level.setBlockAndUpdate(pos, scene.level.getBlockState(pos).setValue(BlockStateProperties.LIT, true));
+		FurnaceBlockEntity furnace = (FurnaceBlockEntity) stored(pos);
+		furnace.setItem(0, new ItemStack(Items.RAW_IRON, iron));
+		CompoundTag data = furnace.saveWithFullMetadata(scene.level.registryAccess());
+		data.putInt("BurnTime", burnTicks);
+		data.putInt("CookTimeTotal", 200);
+		data.putInt("CookTime", 195);
+		furnace.loadWithComponents(data, scene.level.registryAccess());
+		return pos;
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "ore_ordinary")
@@ -1047,24 +1055,45 @@ public final class WorldHistoryOriginsGameTests {
 
 	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "new_hopper")
 	public static void aNewHopperKeepsWhatItDrewFromTheOldChest(GameTestHelper helper) {
-		new WorldHistoryOriginsGameTests(helper, true).newHopper();
+		new WorldHistoryOriginsGameTests(helper, true).newHopper(false, false);
 	}
 
-	private void newHopper() {
-		BlockPos pos = scene.at(2, 2, 1);
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "hopper_emptied")
+	public static void anEmptiedNewHopperStillChargesTheChestAbove(GameTestHelper helper) {
+		new WorldHistoryOriginsGameTests(helper, true).newHopper(false, true);
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "hopper_in_hole")
+	public static void aHopperInAMinedHoleKeepsTheOldChestEmpty(GameTestHelper helper) {
+		new WorldHistoryOriginsGameTests(helper, true).newHopper(true, false);
+	}
+
+	private void newHopper(boolean hole, boolean empty) {
+		BlockPos pos = set(2, 1, hole ? Blocks.OAK_PLANKS : Blocks.AIR);
 		scene.level.setBlockAndUpdate(pos.above(), Blocks.CHEST.defaultBlockState());
 		stored(pos.above()).setItem(0, new ItemStack(Items.REDSTONE, 3));
 		user.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.HOPPER));
-		WholeWorldSession session = mark("new_hopper");
-		helper.runAfterDelay(1, () -> {
+		WholeWorldSession session = mark(hole ? "hopper_in_hole" : empty ? "hopper_emptied" : "new_hopper");
+		if (hole) {
+			helper.runAfterDelay(1, () -> helper.assertTrue(user.gameMode.destroyBlock(pos), "the hole was not mined"));
+			helper.runAfterDelay(2, () -> pickUp(Items.OAK_PLANKS));
+		}
+		helper.runAfterDelay(hole ? 3 : 1, () -> {
 			use(user, pos.below());
-			scene.when(() -> stored(pos).countItem(Items.REDSTONE) == 3, 40, "the new hopper empties the chest", () ->
-					rewind(session, () -> {
-						count(stored(pos.above()), Items.REDSTONE, 0);
-						count(stored(pos), Items.REDSTONE, 3);
-						count(user.getInventory(), Items.HOPPER, 0);
-						helper.assertTrue(lying().isEmpty(), "the chest paid twice");
-					}));
+			scene.when(() -> stored(pos).countItem(Items.REDSTONE) == 3, 40, "the new hopper empties the chest", () -> {
+				if (empty) carry(user, pos, Items.REDSTONE);
+				count(stored(pos.above()), Items.REDSTONE, 0);
+				count(stored(pos), Items.REDSTONE, empty ? 0 : 3);
+				rewind(session, () -> {
+					helper.assertTrue(scene.level.getBlockState(pos).is(Blocks.HOPPER), "the hopper did not stay");
+					count(stored(pos.above()), Items.REDSTONE, 0);
+					count(stored(pos), Items.REDSTONE, empty ? 0 : 3);
+					count(user.getInventory(), Items.REDSTONE, empty ? 3 : 0);
+					count(user.getInventory(), Items.OAK_PLANKS, hole ? 1 : 0);
+					count(user.getInventory(), Items.HOPPER, 0);
+					helper.assertTrue(lying().isEmpty(), "the chest paid twice");
+				});
+			});
 		});
 	}
 
@@ -1187,6 +1216,172 @@ public final class WorldHistoryOriginsGameTests {
 	private BlockPos chuteWithBarrel(BlockPos end) {
 		scene.level.setBlockAndUpdate(end, Blocks.BARREL.defaultBlockState());
 		return chute(end);
+	}
+
+	private ItemEntity throwOnHopper(BlockPos hopper) {
+		helper.assertTrue(user.drop(true), "the user did not throw the diamonds");
+		ItemEntity thrown = lying(Items.DIAMOND);
+		thrown.setNoGravity(true);
+		thrown.setDeltaMovement(Vec3.ZERO);
+		thrown.setPos(hopper.above().getCenter());
+		count(user.getInventory(), Items.DIAMOND, 0);
+		return thrown;
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "hopper_throw")
+	public static void aThrownStackInANewHopperIsNotPaidToTheUser(GameTestHelper helper) {
+		new WorldHistoryOriginsGameTests(helper, true).hopperThrow();
+	}
+
+	private void hopperThrow() {
+		BlockPos hopper = set(2, 1, Blocks.AIR);
+		scene.level.setBlockAndUpdate(hopper.above(), Blocks.AIR.defaultBlockState());
+		user.getInventory().setItem(0, new ItemStack(Items.HOPPER));
+		user.getInventory().setItem(1, new ItemStack(Items.DIAMOND, 64));
+		WholeWorldSession session = mark("hopper_throw");
+		helper.runAfterDelay(1, () -> {
+			use(user, hopper.below());
+			((HopperBlockEntity) stored(hopper)).setCooldown(8);
+		});
+		helper.runAfterDelay(2, () -> {
+			user.getInventory().selected = 1;
+			ItemEntity thrown = throwOnHopper(hopper);
+			scene.when(() -> !thrown.isAlive() && stored(hopper).countItem(Items.DIAMOND) == 64, 30, "the hopper takes the stack",
+					() -> rewind(session, () -> {
+						count(stored(hopper), Items.DIAMOND, 64);
+						count(user.getInventory(), Items.DIAMOND, 0);
+						count(user.getInventory(), Items.HOPPER, 0);
+						helper.assertTrue(lying().isEmpty(), "a second stack was laid down");
+					}));
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 800, batch = BATCH + "sorter")
+	public static void aKeptSorterPaysForBothAThrowAndTheStackInTheStream(GameTestHelper helper) {
+		new WorldHistoryOriginsGameTests(helper, true).sorter();
+	}
+
+	private void sorter() {
+		BlockPos hopper = set(3, 1, Blocks.HOPPER);
+		BlockPos end = hopper.below();
+		scene.level.setBlockAndUpdate(end, Blocks.BARREL.defaultBlockState());
+		((HopperBlockEntity) stored(hopper)).setCooldown(10);
+		for (int x = 0; x <= 4; x++) {
+			for (int z = 0; z <= 2; z++) {
+				BlockPos pos = scene.at(x, 3, z);
+				boolean channel = z == 1 && x > 0 && x < 4;
+				scene.level.setBlockAndUpdate(pos, (channel ? Blocks.AIR : Blocks.STONE).defaultBlockState());
+				if (channel && x < 3) scene.level.setBlockAndUpdate(pos.below(), Blocks.STONE.defaultBlockState());
+			}
+		}
+		BlockPos spring = scene.at(1, 3, 1);
+		scene.level.setBlockAndUpdate(spring, Blocks.WATER.defaultBlockState());
+		Vec3 at = spring.getCenter();
+		ItemEntity floating = new ItemEntity(scene.level, at.x, at.y, at.z, new ItemStack(Items.QUARTZ, 6), 0.08, 0, 0);
+		helper.assertTrue(scene.level.addFreshEntity(floating), "missing quartz");
+		BlockPos furnace = litFurnace(4, 4, 1, 800);
+		user.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIAMOND, 64));
+		WholeWorldSession session = mark("sorter");
+		helper.runAfterDelay(1, () -> {
+			helper.assertTrue(floating.isAlive() && !floating.blockPosition().equals(hopper.above()), "the quartz must travel after the mark");
+			ItemEntity thrown = throwOnHopper(hopper);
+			scene.when(() -> stored(end).countItem(Items.QUARTZ) == 6 && stored(end).countItem(Items.DIAMOND) == 64,
+					730, "the sorter collects both stacks", () -> {
+				helper.assertTrue(!floating.isAlive() && !thrown.isAlive(), "the sorter did not take both drops");
+				carry(user, furnace, Items.IRON_INGOT);
+				rewind(session, () -> {
+					count(user.getInventory(), Items.IRON_INGOT, 1);
+					count(stored(furnace), Items.RAW_IRON, 0);
+					for (Item item : List.of(Items.DIAMOND, Items.QUARTZ)) {
+						count(user.getInventory(), item, 0);
+						count(stored(end), item, item == Items.DIAMOND ? 64 : 6);
+					}
+					helper.assertTrue(stored(hopper).isEmpty() && lying().isEmpty() && scene.level.getEntity(floating.getUUID()) == null,
+							"a stack paid for by the sorter came back again");
+				});
+			});
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "harvested")
+	public static void theDropTakenFromAHopperCostsTheBlockAboveIt(GameTestHelper helper) {
+		new WorldHistoryOriginsGameTests(helper, true).harvested();
+	}
+
+	private void harvested() {
+		BlockPos hopper = set(2, 1, Blocks.HOPPER);
+		BlockPos old = hopper.above();
+		scene.level.setBlockAndUpdate(old, Blocks.OAK_PLANKS.defaultBlockState());
+		((HopperBlockEntity) stored(hopper)).setCooldown(8);
+		WholeWorldSession session = mark("harvested");
+		helper.runAfterDelay(1, () -> {
+			helper.assertTrue(user.gameMode.destroyBlock(old), "the old block was not mined");
+			lying(Items.OAK_PLANKS).setDeltaMovement(Vec3.ZERO);
+			scene.when(() -> stored(hopper).countItem(Items.OAK_PLANKS) == 1, 30, "the hopper catches the drop", () -> {
+				carry(user, hopper, Items.OAK_PLANKS);
+				rewind(session, () -> {
+					count(user.getInventory(), Items.OAK_PLANKS, 1);
+					helper.assertTrue(scene.level.getBlockState(old).isAir() && stored(hopper).isEmpty() && lying().isEmpty(),
+							"the hopper gave back the drop and its block");
+				});
+			});
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 240, batch = BATCH + "last_placement")
+	public static void onlyTheFinalBlockOfAStackStillStandsAtThePress(GameTestHelper helper) {
+		new WorldHistoryOriginsGameTests(helper, true).lastPlacement();
+	}
+
+	private void lastPlacement() {
+		BlockPos pos = set(1, 0, Blocks.AIR);
+		ServerPlayer builder = player(3.5, 2.5);
+		builder.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BIRCH_PLANKS, 64));
+		WholeWorldSession session = mark("last_placement");
+		for (int step = 1; step <= 190; step += 3) {
+			helper.runAfterDelay(step, () -> use(builder, pos.below()));
+			if (step < 190) {
+				helper.runAfterDelay(step + 1, () -> helper.assertTrue(user.gameMode.destroyBlock(pos), "the block was not mined"));
+				helper.runAfterDelay(step + 2, () -> pickUp(Items.BIRCH_PLANKS));
+			}
+		}
+		helper.runAfterDelay(191, () -> {
+			count(user.getInventory(), Items.BIRCH_PLANKS, 63);
+			count(builder.getInventory(), Items.BIRCH_PLANKS, 0);
+			helper.assertTrue(scene.level.getBlockState(pos).is(Blocks.BIRCH_PLANKS), "the last block should stand");
+			rewind(session, () -> {
+				count(user.getInventory(), Items.BIRCH_PLANKS, 63);
+				count(scene.online(builder.getUUID()).getInventory(), Items.BIRCH_PLANKS, 1);
+				helper.assertTrue(scene.level.getBlockState(pos).isAir() && lying().isEmpty(), "the last block was returned twice");
+			});
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 4300, batch = BATCH + "new_output")
+	public static void aFurnacesNextBatchDoesNotRepayAnEarlierWithdrawal(GameTestHelper helper) {
+		new WorldHistoryOriginsGameTests(helper, true).newOutput();
+	}
+
+	private void newOutput() {
+		BlockPos furnace = litFurnace(2, 1, 20, 4200);
+		ServerPlayer other = player(3.5, 3.5);
+		WholeWorldSession session = mark("new_output");
+		helper.runAfterDelay(1, () -> scene.when(() -> stored(furnace).countItem(Items.IRON_INGOT) == 10,
+				2000, "the first ten ingots", () -> {
+			carry(other, furnace, Items.IRON_INGOT);
+			count(other.getInventory(), Items.IRON_INGOT, 10);
+			scene.when(() -> stored(furnace).countItem(Items.IRON_INGOT) == 1, 220, "the eleventh ingot", () -> {
+				carry(user, furnace, Items.IRON_INGOT);
+				scene.when(() -> stored(furnace).countItem(Items.IRON_INGOT) == 9, 1900, "the last nine ingots", () ->
+						rewind(session, () -> {
+							count(stored(furnace), Items.RAW_IRON, 0);
+							count(stored(furnace), Items.IRON_INGOT, 19);
+							count(user.getInventory(), Items.IRON_INGOT, 1);
+							count(scene.online(other.getUUID()).getInventory(), Items.IRON_INGOT, 0);
+							helper.assertTrue(lying().isEmpty(), "extra ingots were laid down");
+						}));
+			});
+		}));
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 100, batch = BATCH + "many_pickups")

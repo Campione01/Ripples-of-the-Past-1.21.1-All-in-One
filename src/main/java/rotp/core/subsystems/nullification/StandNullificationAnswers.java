@@ -173,7 +173,7 @@ public final class StandNullificationAnswers {
 				&& !StandStatusOrigins.hasTrackedEffect(target, effect));
 		StandStatusOrigins.clear(target, event::isProtectedOwner, event.sparesHelp());
 		TimeStopState timeStop = ComponentUtil.getExistingDataOrNull(event.getLevel(), ModDataAttachmentTypes.TIME_STOP);
-		if (timeStop != null) {
+		if (timeStop != null && !event.sparesHelp()) {
 			timeStop.releaseTargetFromOtherStandStops(target, event::isProtectedOwner);
 		}
 		if (event.getLandingsToProtect().contains(target) && target.hasEffect(MobEffects.SLOW_FALLING)) {
