@@ -71,8 +71,8 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
  * Plants and woods that spread by themselves where the world's time runs faster than 1, by the rate the random ticks have
  * there. It looks at a few places a tick near the players, with one allowance for the whole server, and keeps nothing: what
  * may grow follows from the blocks that stand there. It loads no chunk, grows nothing beside what somebody has built, and
- * writes as every block change is written, so that a rewind takes it back. Growing up is left to the random ticks; only how
- * many trees they stand up in one tick is limited here.
+ * writes as every block change is written, so that a rewind takes it back. Saplings grow up by random ticks, one more each time
+ * they are looked at; how many trees stand up in one tick is limited here.
  */
 @ApiStatus.Internal
 @EventBusSubscriber(modid = JojoMod.MOD_ID)
@@ -94,27 +94,29 @@ public final class NaturalFlora {
 
 	private static final int CHUNKS_PER_TICK = 8;
 	private static final int REACH_CHUNKS = 4;
-	private static final int SIDE_CHUNKS = 2 * REACH_CHUNKS + 1;
-	// columns looked at in a chunk each time its turn comes: this many times the root of what the rate has above 1
-	private static final double COLUMNS_PER_ROOT = 12.0;
-	private static final int MAX_COLUMNS_PER_CHUNK = 128;
+	// columns looked at in a chunk each time its turn comes: this many times the root of its rate
+	private static final double COLUMNS_PER_ROOT = 14.0;
+	private static final int MAX_COLUMNS_PER_CHUNK = 160;
 	private static final int CAVE_REACH_BLOCKS = 16;
 
 	// one chance in so many, for each time the plant is looked at
-	private static final int GRASS_SPREADS = 24;
-	private static final int GRASS_GROWS_TALL = 400;
-	private static final int FLOWER_SPREADS = 160;
-	private static final int TALL_FLOWER_SPREADS = 640;
+	private static final int GRASS_SPREADS = 6;
+	private static final int GRASS_GROWS_TALL = 60;
+	private static final int FLOWER_SPREADS = 15;
+	private static final int TALL_FLOWER_SPREADS = 160;
 	private static final int STALK_SPREADS = 40;
-	private static final int MOSS_SPREADS = 40;
-	private static final int VINE_SPREADS = 20;
-	private static final int MUSHROOM_COMES_UP = 3000;
-	private static final int LEAF_SEEDS = 40;
+	private static final int MOSS_SPREADS = 120;
+	private static final int VINE_SPREADS = 60;
+	private static final int MUSHROOM_COMES_UP = 10_000;
+	private static final int LEAF_SEEDS = 320;
+	// how many places beside it a plant tries when it spreads
+	private static final int PLACES_TRIED = 3;
 
 	// the most that may stand round a new plant
-	private static final int MAX_PLANTS_IN_3X3 = 2;
-	private static final int MAX_FLOWERS_IN_5X5 = 1;
-	private static final int MAX_TALL_IN_5X5 = 1;
+	private static final int MAX_PLANTS_IN_3X3 = 4;
+	private static final int MAX_FLOWERS_IN_5X5 = 4;
+	private static final int MAX_TALL_IN_5X5 = 6;
+	private static final int PATCH_BLOCKS = 8;
 	private static final int MAX_STALKS_IN_5X5 = 7;
 	private static final int MAX_MOSS_IN_5X5 = 10;
 	private static final int MAX_VINES_IN_3X3X3 = 6;
@@ -252,26 +254,31 @@ public final class NaturalFlora {
 		return Math.min(LevelTimeRates.rateAt(LevelTimeRates.Channel.RANDOM_TICKS, level, pos.x, pos.z), EntityTimeRates.MAX_RATE);
 	}
 
-	// Each player's square of chunks in turn, the players one after the other. The cursor goes on where the last tick ended.
+	// The players one after the other, going on where the last tick ended. Each time a chunk round the player, the nearer the
+	// likelier: his own comes up 25 times as often as one at the end of the reach.
 	private void tick(List<ServerPlayer> players, double multiplier) {
 		reads = writes = seedlings = 0;
 		int count = players.size();
 		for (int visit = 0; visit < CHUNKS_PER_TICK && available(); visit++) {
-			ServerPlayer player = players.get((int) (turn % count));
-			int tile = (int) (turn++ / count % (SIDE_CHUNKS * SIDE_CHUNKS));
+			ServerPlayer player = players.get((int) (turn++ % count));
 			ChunkPos center = player.chunkPosition();
 			ServerLevel level = player.serverLevel();
-			LevelChunk chunk = level.getChunkSource().getChunkNow(center.x - REACH_CHUNKS + tile % SIDE_CHUNKS,
-					center.z - REACH_CHUNKS + tile / SIDE_CHUNKS);
+			LevelChunk chunk = level.getChunkSource().getChunkNow(center.x + chunksAway(), center.z + chunksAway());
 			float rate = chunk == null ? 0.0F : rate(level, chunk);
 			if (rate > 1.0F) {
-				double wanted = Math.min(MAX_COLUMNS_PER_CHUNK, COLUMNS_PER_ROOT * Math.sqrt(rate - 1.0F) * multiplier);
+				// up to twice the world's own pace it sets in softly
+				double wanted = Math.min(MAX_COLUMNS_PER_CHUNK,
+						COLUMNS_PER_ROOT * Math.sqrt(rate) * Math.min(1.0F, rate - 1.0F) * multiplier);
 				int columns = Mth.floor(wanted + random.nextDouble());
 				for (int column = 0; column < columns && available(); column++) {
 					look(level, chunk, player.getBlockY());
 				}
 			}
 		}
+	}
+
+	private int chunksAway() {
+		return random.nextInt(REACH_CHUNKS + 1) - random.nextInt(REACH_CHUNKS + 1);
 	}
 
 	private boolean available() {
@@ -312,7 +319,9 @@ public final class NaturalFlora {
 		}
 		else if (plant.is(Blocks.SHORT_GRASS) || plant.is(Blocks.FERN)) {
 			if (oneIn(GRASS_SPREADS)) {
-				spreadGrass(level, x, y, z, plant.getBlock());
+				for (int place = 0; place < PLACES_TRIED && available(); place++) {
+					spreadGrass(level, x, y, z, plant.getBlock());
+				}
 			}
 			else if (oneIn(GRASS_GROWS_TALL)) {
 				growTall(level, x, y, z, plant.is(Blocks.FERN) ? Blocks.LARGE_FERN : Blocks.TALL_GRASS);
@@ -323,10 +332,15 @@ public final class NaturalFlora {
 				spreadStalk(level, x, y, z, Blocks.SUGAR_CANE, Blocks.SUGAR_CANE);
 			}
 		}
+		else if (isSapling(plant.getBlock())) {
+			growUp(level, x, y, z, plant);
+		}
 		else if (plant.is(BlockTags.SMALL_FLOWERS)) {
 			// one that hurts whoever walks through it does not run wild
 			if (!plant.is(Blocks.WITHER_ROSE) && oneIn(FLOWER_SPREADS)) {
-				spreadFlower(level, x, y, z, plant.getBlock());
+				for (int place = 0; place < PLACES_TRIED && available(); place++) {
+					spreadFlower(level, x, y, z, plant.getBlock());
+				}
 			}
 		}
 		else if (plant.is(BlockTags.TALL_FLOWERS) && plant.getBlock() instanceof DoublePlantBlock && oneIn(TALL_FLOWER_SPREADS)) {
@@ -371,10 +385,47 @@ public final class NaturalFlora {
 		int tx = x + random.nextInt(5) - 2;
 		int tz = z + random.nextInt(5) - 2;
 		int ty = height(level, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, tx, tz) + 1;
-		if (Math.abs(ty - y) <= 1 && isBareGrass(level, tx, ty, tz)
-				&& count(level, tx, ty, tz, 1, 1, NaturalFlora::isLowPlant) <= MAX_PLANTS_IN_3X3
+		if (Math.abs(ty - y) <= 1 && isBareGrass(level, tx, ty, tz) && hasRoom(level, tx, ty, tz)
 				&& isNaturalAround(level, tx, ty, tz)) {
 			place(level, tx, ty, tz, grass.defaultBlockState());
+		}
+	}
+
+	private boolean hasRoom(ServerLevel level, int x, int y, int z) {
+		int most = mostNeighbours(x, z);
+		return most >= 0 && count(level, x, y, z, 1, 1, NaturalFlora::isLowPlant) <= most;
+	}
+
+	/**
+	 * How many plants may stand round a new one here, up to {@value #MAX_PLANTS_IN_3X3}. It follows from the place and changes
+	 * softly over the ground, so that a meadow has thick patches and clearings. Below 0 nothing new comes up.
+	 */
+	private static int mostNeighbours(int x, int z) {
+		int px = Math.floorDiv(x, PATCH_BLOCKS);
+		int pz = Math.floorDiv(z, PATCH_BLOCKS);
+		double richness = Mth.lerp2(Math.floorMod(x, PATCH_BLOCKS) / (double) PATCH_BLOCKS,
+				Math.floorMod(z, PATCH_BLOCKS) / (double) PATCH_BLOCKS,
+				richness(px, pz), richness(px + 1, pz), richness(px, pz + 1), richness(px + 1, pz + 1));
+		// the middle values come up most often: drawn apart, or there would be hardly a patch or a clearing
+		double spread = Math.clamp((richness - 0.5) * 1.8 + 0.5, 0.0, 1.0);
+		return Math.min(MAX_PLANTS_IN_3X3, (int) (spread * (MAX_PLANTS_IN_3X3 + 3)) - 1);
+	}
+
+	private static double richness(int px, int pz) {
+		return (Mth.getSeed(px, 0, pz) & 0xFFFF) / 65536.0;
+	}
+
+	/** The extra random ticks of a wide area are few to a chunk, so a sapling that is looked at gets one of its own. */
+	private void growUp(ServerLevel level, int x, int y, int z, BlockState sapling) {
+		BlockPos pos = new BlockPos(x, y, z);
+		if (sapling.isRandomlyTicking() && mayChange(level, pos)) {
+			randomTicksBegin(true);
+			try {
+				sapling.randomTick(level, pos, level.random);
+			}
+			finally {
+				randomTicksEnd();
+			}
 		}
 	}
 
@@ -389,9 +440,10 @@ public final class NaturalFlora {
 		int tx = x + random.nextInt(5) - 2;
 		int tz = z + random.nextInt(5) - 2;
 		int ty = height(level, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, tx, tz) + 1;
-		if (Math.abs(ty - y) <= 1 && isBareGrass(level, tx, ty, tz)
+		// it may take the place of short grass, or a thick meadow would never have one more
+		if (Math.abs(ty - y) <= 1 && (isBareGrass(level, tx, ty, tz) && hasRoom(level, tx, ty, tz)
+						|| read(level, tx, ty, tz).is(Blocks.SHORT_GRASS) && read(level, tx, ty - 1, tz).is(Blocks.GRASS_BLOCK))
 				&& count(level, tx, ty, tz, 2, 1, state -> state.is(BlockTags.SMALL_FLOWERS)) <= MAX_FLOWERS_IN_5X5
-				&& count(level, tx, ty, tz, 1, 1, NaturalFlora::isLowPlant) <= MAX_PLANTS_IN_3X3
 				&& isNaturalAround(level, tx, ty, tz)) {
 			place(level, tx, ty, tz, flower.defaultBlockState());
 		}

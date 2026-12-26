@@ -89,6 +89,13 @@ public final class NaturalFloraGameTests {
 			scene.afterTest(() -> setting.set(setting.getDefault()));
 		}
 
+		/** The time of day; the light follows with the level's next tick. */
+		void time(long dayTime) {
+			long before = level.getDayTime();
+			level.setDayTime(dayTime);
+			scene.afterTest(() -> level.setDayTime(before));
+		}
+
 		void rate(float rate) {
 			var next = new TimeFlowFields.Field(JojoMod.resLoc("gametest_flora"),
 					TimeFlowFields.Scope.area(level.dimension(), middle, 8), rate, entity -> false);
@@ -190,8 +197,9 @@ public final class NaturalFloraGameTests {
 		Set<BlockPos> after = meadow.grown();
 		helper.assertTrue(after.size() > 3 * before, "The grass hardly spread: " + before + " to " + after.size());
 		int columns = 61 * 61;
-		helper.assertTrue(after.size() < columns / 2, "The meadow has no gaps left: " + after.size() + " of " + columns);
-		for (BlockPos pos : after) {
+		// the upper half of tall grass covers no ground of its own
+		long covered = after.stream().filter(pos -> pos.getY() == meadow.center.getY()).count();
+		helper.assertTrue(covered < columns / 2, "The meadow has no gaps left: " + covered + " of " + columns);		for (BlockPos pos : after) {
 			helper.assertTrue(meadow.level.getBlockState(pos.below()).is(Blocks.GRASS_BLOCK)
 					|| meadow.level.getBlockState(pos.below()).is(Blocks.TALL_GRASS), "A plant without grass under it at " + pos);
 		}
@@ -204,9 +212,15 @@ public final class NaturalFloraGameTests {
 		helper.succeed();
 	}
 
-	@GameTest(template = "empty", batch = BATCH + "seeds")
+	@GameTest(template = "empty", batch = BATCH + "seeds", timeoutTicks = 40)
 	public static void aCrownSeedsItsKindOnOpenGround(GameTestHelper helper) {
 		Meadow meadow = new Meadow(helper, 62);
+		// saplings do not grow up at night, so each one found stands where the crown has seeded it
+		meadow.time(18_000);
+		helper.runAfterDelay(2, () -> seeds(helper, meadow));
+	}
+
+	private static void seeds(GameTestHelper helper, Meadow meadow) {
 		meadow.rate(64);
 		meadow.tree(Blocks.OAK_LOG, Blocks.OAK_LEAVES);
 		meadow.ticks(4000);
@@ -356,9 +370,7 @@ public final class NaturalFloraGameTests {
 	public static void treesStandUpOneATick(GameTestHelper helper) {
 		Meadow meadow = new Meadow(helper, 68);
 		ServerLevel level = meadow.level;
-		long day = level.getDayTime();
-		level.setDayTime(6000);
-		meadow.scene.afterTest(() -> level.setDayTime(day));
+		meadow.time(6000);
 		int speed = 16384;
 		int[] trees = {0, 0};
 		helper.runAfterDelay(2, () -> {
@@ -382,6 +394,12 @@ public final class NaturalFloraGameTests {
 		helper.runAfterDelay(43, () -> {
 			helper.assertTrue(trees[1] == NaturalFlora.MAX_TREES_PER_TICK, "At most " + trees[1] + " trees stood up in one tick");
 			helper.assertTrue(trees[0] >= 6, "The saplings held back never had their turn: " + trees[0]);
+			meadow.restore();
+			plant(meadow);
+			meadow.rate(64);
+			meadow.ticks(400);
+			helper.assertTrue(trunks(meadow) == NaturalFlora.MAX_TREES_PER_TICK,
+					"Of the saplings looked at in one tick there stood up " + trunks(meadow));
 			helper.succeed();
 		});
 	}
