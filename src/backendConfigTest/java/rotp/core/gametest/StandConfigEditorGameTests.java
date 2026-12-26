@@ -178,6 +178,10 @@ public final class StandConfigEditorGameTests {
 			helper.assertTrue(kept.equals(file), "the command sees the file the page wrote as the admin's and keeps it: " + kept);
 			helper.assertTrue(sp.getStandStats().getValue(StatWithValue.POWER) == wanted && strength(user) == wanted,
 					"the Stand and its user take the stat at once: " + strength(user));
+			// it looks at the folder again: a pack found there that is not in use is one the page may not write into
+			server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(), "datapack list");
+			helper.assertTrue(server.getPackRepository().getSelectedIds().contains(JojoConfigCommand.packId(server)),
+					"the pack the page made is in use: " + server.getPackRepository().getSelectedIds());
 
 			StandType addon = StandConfigTestKit.type(StandConfigTestKit.ADDON);
 			kit.set(StandConfigTestKit.ADDON, "speed", new JsonPrimitive(3.0));

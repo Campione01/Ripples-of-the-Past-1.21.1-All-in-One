@@ -300,7 +300,7 @@ public final class StandConfigCatalog {
 			return Status.UNAVAILABLE;
 		}
 		var packs = server.getPackRepository();
-		String pack = "file/" + JojoConfigCommand.packRoot(server).getFileName();
+		String pack = JojoConfigCommand.packId(server);
 		return packs.getAvailableIds().contains(pack) && !packs.getSelectedIds().contains(pack) ? Status.UNAVAILABLE : null;
 	}
 
