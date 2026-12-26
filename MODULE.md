@@ -196,6 +196,7 @@ Pitfalls:
 - `UiLook`, `ClassicLook`: the two looks. `JojoMenuTabs`: the pages of the menu.
 - `StandEntityRenderer`, `PreFrameEntityAnimCalc`, `AnimationLoader`, `RotpAnimDefinition`: the Stand's body and its clips. `StandWeaponHolds`: a weapon in its hand.
 - `ModShaders`, `StandSurfaceDraw`, `EntityMaskPostEffect`, `PostFxGl`: shaders and passes of our own.
+- `SceneDepth`: the scene's depth, copied twice a frame for passes over the finished picture. `OpaqueScene` ("api/client/render"): when blocks and bodies are in the depth and water and glass are not, for an add-on's own copy.
 
 Saved: nothing in the world; see the settings below.
 
@@ -206,6 +207,7 @@ Pitfalls:
 - File names of pictures are formatted in the root locale: some languages write other digits, and a resource path refuses them.
 - A directory in an atlas file counts for all mods. Name single pictures.
 - With Sodium, a vertex consumer that wraps another has to let its raw writes through; `SodiumVertexWriterGuard` adds that to those in the mixin's list.
+- With Iris installed, pack or no pack, no body is in the depth yet at `AFTER_BLOCK_ENTITIES`, nor in the first copy of `SceneDepth`. A new pass that needs the bodies asks `OpaqueScene.whenDrawn`.
 - A loader logs a file it cannot read and goes on. When it threw, one broken clothes model or data pack Stand ended the whole reload.
 
 ## Stand skins ("client/standskin")

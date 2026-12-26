@@ -18,6 +18,7 @@ import rotp.core.api.client.render.ClientStarFieldsSmokeTest;
 import rotp.core.api.client.render.EntityMaskPostEffectSmokeTest;
 import rotp.core.api.client.render.EntityPostRenderExtensionsSmokeTest;
 import rotp.core.api.client.render.ItemMaterialTintPoliciesSmokeTest;
+import rotp.core.api.client.render.OpaqueSceneSmokeTest;
 import rotp.core.api.client.render.FirstPersonStandRenderPoliciesSmokeTest;
 import rotp.core.api.client.render.LivingEntityBaseModelTintsSmokeTest;
 import rotp.core.api.client.render.LivingEntityMaterialTintPoliciesSmokeTest;
@@ -570,6 +571,7 @@ public final class RotpAddonApiSmokeTest {
 		ClientStarFieldsSmokeTest.run();
 		ClientSkyMotionsSmokeTest.run();
 		ClientRenderCompatibilitySmokeTest.run();
+		OpaqueSceneSmokeTest.run();
 		EntityPostRenderExtensionsSmokeTest.run();
 		EntityMaskPostEffectSmokeTest.run();
 		LivingEntityRenderLayerExtensionsSmokeTest.run();
