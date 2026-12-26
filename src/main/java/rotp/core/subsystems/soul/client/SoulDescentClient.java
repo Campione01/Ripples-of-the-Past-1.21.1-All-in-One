@@ -53,6 +53,7 @@ import net.neoforged.neoforge.event.tick.EntityTickEvent;
 public final class SoulDescentClient {
 	private static final double MOTE_RISE = 0.03D;
 	private static boolean pixelFailed;
+	private static Runnable afterParticles;
 
 	private SoulDescentClient() {}
 
@@ -73,6 +74,12 @@ public final class SoulDescentClient {
 
 	private static boolean pixelReady() {
 		return !pixelFailed;
+	}
+
+	/** Release any unplayed draw and tell the pack pass whether this frame may need descent light. */
+	static boolean beginFrame() {
+		afterParticles = null;
+		return pixelReady() && !SoulDescentViews.views().isEmpty();
 	}
 
 	private static boolean hidden(Entity entity) {
@@ -200,13 +207,21 @@ public final class SoulDescentClient {
 
 	@SubscribeEvent
 	public static void onRenderLevelStage(RenderLevelStageEvent event) {
-		if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES || SoulDescentViews.views().isEmpty()) {
+		var stage = event.getStage();
+		boolean play = stage == RenderLevelStageEvent.Stage.AFTER_PARTICLES && afterParticles != null;
+		if ((!play && stage != RenderLevelStageEvent.Stage.AFTER_ENTITIES) || SoulDescentViews.views().isEmpty()) {
 			return;
 		}
 		Minecraft minecraft = Minecraft.getInstance();
 		ClientLevel level = minecraft.level;
 		if (level == null || rotp.core.api.client.render.EntityMaskPostEffect.isCapturePass()
 				|| rotp.core.api.client.render.ClientRenderCompatibility.isIrisShadowPass()) {
+			return;
+		}
+		if (play) {
+			Runnable draw = afterParticles;
+			afterParticles = null;
+			draw.run();
 			return;
 		}
 		Camera camera = event.getCamera();
@@ -231,26 +246,37 @@ public final class SoulDescentClient {
 			}
 		}
 		MultiBufferSource.BufferSource buffers = minecraft.renderBuffers().bufferSource();
+		// Keep the entity-stage snapshot. Only the private draw must wait for Iris's opaque entities.
+		if (!pixel.isEmpty() && WorldRenderBuffers.batchesWorld(buffers) && !SoulPackLate.takes()) {
+			afterParticles = () -> draw(shots, pixel, partialTick, camera, WorldRenderBuffers.ordered(buffers));
+		}
+		else {
+			draw(shots, pixel, partialTick, camera, buffers);
+		}
+	}
+
+	private static void draw(List<SoulDescentFx.Shot> shots, List<SoulDescentFx.Shot> pixel, float partialTick,
+			Camera camera, MultiBufferSource.BufferSource buffers) {
 		try {
-			var ordered = pixel.isEmpty() || SoulPackLate.takes() ? buffers : WorldRenderBuffers.ordered(buffers);
 			Set<RenderType> forms = new LinkedHashSet<>();
 			for (SoulDescentFx.Shot shot : shots) {
-				SoulDescentFx.drawForms(shot, partialTick, ordered, forms);
+				SoulDescentFx.drawForms(shot, partialTick, buffers, forms);
 			}
-			forms.forEach(ordered::endBatch);
+			forms.forEach(buffers::endBatch);
 			for (SoulDescentFx.Shot shot : pixel) {
-				SoulDescentFx.drawLight(shot, ordered, camera);
+				SoulDescentFx.drawLight(shot, buffers, camera);
 			}
-			ordered.endBatch(SoulLightRenderType.of(SoulAscensionFx.ATLAS));
+			buffers.endBatch(SoulLightRenderType.of(SoulAscensionFx.ATLAS));
 			for (SoulDescentFx.Shot shot : pixel) {
-				SoulDescentFx.drawCloudGlow(shot, ordered, camera);
+				SoulDescentFx.drawCloudGlow(shot, buffers, camera);
 			}
-			ordered.endBatch(SoulLightRenderType.of(SoulAscensionFx.GLOW_ATLAS));
+			buffers.endBatch(SoulLightRenderType.of(SoulAscensionFx.GLOW_ATLAS));
 			for (SoulDescentFx.Shot shot : pixel) {
 				buffers.endBatch(SoulDescentFx.drawClouds(shot, buffers, camera));
 			}
 		}
 		catch (RuntimeException e) {
+			WorldRenderBuffers.discardFailedDraw(buffers);
 			pixelFailed = true;
 			JojoMod.getLogger().error("The pixel look of soul descents failed; their bodies are shown instead.", e);
 		}

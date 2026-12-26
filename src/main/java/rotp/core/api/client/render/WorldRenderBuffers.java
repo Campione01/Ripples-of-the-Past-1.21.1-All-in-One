@@ -10,11 +10,13 @@ import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 
 @OnlyIn(Dist.CLIENT)
 public final class WorldRenderBuffers {
+	private static ByteBufferBuilder storage;
 	private static MultiBufferSource.BufferSource immediate;
 
 	private WorldRenderBuffers() {}
 
-	private static boolean batchesWorld(MultiBufferSource.BufferSource source) {
+	/** Whether Iris batches the world's entities until just before translucent terrain. */
+	public static boolean batchesWorld(MultiBufferSource.BufferSource source) {
 		return source.getClass().getName().startsWith("net.irisshaders.");
 	}
 
@@ -33,14 +35,23 @@ public final class WorldRenderBuffers {
 
 	/**
 	 * For ordered layers or temporary draw state, take this source before getBuffer and finish each
-	 * type with endBatch(type) at the same stage. On the render thread Iris gets one reusable immediate
-	 * source. Without Iris the caller keeps its original source.
+	 * type with endBatch(type). Use AFTER_PARTICLES for layers that need the opaque entities behind
+	 * them. On the render thread Iris gets one reusable source. Without Iris the source is unchanged.
 	 */
 	public static MultiBufferSource.BufferSource ordered(MultiBufferSource.BufferSource source) {
 		if (!batchesWorld(source)) return source;
 		if (immediate == null) {
-			immediate = MultiBufferSource.immediate(new ByteBufferBuilder(64 * 1024));
+			storage = new ByteBufferBuilder(64 * 1024);
+			immediate = MultiBufferSource.immediate(storage);
 		}
 		return immediate;
+	}
+
+	/** Drop a failed ordered draw without flushing partial vertices or closing the game's source. */
+	public static void discardFailedDraw(MultiBufferSource.BufferSource source) {
+		if (source != immediate || immediate == null) return;
+		immediate = null;
+		storage.close();
+		storage = null;
 	}
 }

@@ -51,10 +51,9 @@ import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
  * without a pack), by a program of ours (soul_light_late) that tests them against the scene's depth copies (SceneDepth):
  * hidden behind the opaque scene and the hand, halved behind water or glass. The souls' translucent forms, which the
  * copies cannot tell from glass, are kept too and hide the light behind them, as their depth does without a pack. The
- * copies are asked for in the frame after one that kept light, so a light's first frame goes without it. Without a pack,
- * in the Iris shadow pass and in the
- * entity masks' capture pass, without the program, and after a failure until the resources reload, the light is drawn as
- * it always was. Render thread.
+ * copies are requested for active descents from their first tracked frame and after any frame that kept light.
+ * The light draws directly outside a pack, during shadows or mask capture, and while the program is
+ * unavailable or has failed until reload. Render thread.
  */
 @OnlyIn(Dist.CLIENT)
 @EventBusSubscriber(modid = JojoMod.MOD_ID, value = Dist.CLIENT)
@@ -155,7 +154,9 @@ public final class SoulPackLate {
 			formTarget = null;
 			FRAME.restore();
 		}
-		if (kept && ClientRenderCompatibility.snapshot().irisShaderPackInUse()) {
+		// Even a realistic descent can need pixel light until the visible souls are chosen after the sky.
+		boolean descent = SoulDescentClient.beginFrame() && program != null && !failed;
+		if ((kept || descent) && ClientRenderCompatibility.snapshot().irisShaderPackInUse()) {
 			SceneDepth.request();
 		}
 	}
