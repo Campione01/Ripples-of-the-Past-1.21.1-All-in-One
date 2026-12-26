@@ -191,22 +191,25 @@ public final class NaturalFloraGameTests {
 				meadow.put(place, Blocks.SNOW.defaultBlockState());
 			}
 		}
-		int before = meadow.grown().size();
+		Set<BlockPos> before = meadow.grown();
 		meadow.rate(64);
 		meadow.ticks(4000);
 		Set<BlockPos> after = meadow.grown();
-		helper.assertTrue(after.size() > 3 * before, "The grass hardly spread: " + before + " to " + after.size());
+		helper.assertTrue(after.size() > 3 * before.size(), "The grass hardly spread: " + before.size() + " to " + after.size());
 		int columns = 61 * 61;
 		// the upper half of tall grass covers no ground of its own
 		long covered = after.stream().filter(pos -> pos.getY() == meadow.center.getY()).count();
-		helper.assertTrue(covered < columns / 2, "The meadow has no gaps left: " + covered + " of " + columns);		for (BlockPos pos : after) {
+		helper.assertTrue(covered < columns / 2, "The meadow has no gaps left: " + covered + " of " + columns);
+		for (BlockPos pos : after) {
 			helper.assertTrue(meadow.level.getBlockState(pos.below()).is(Blocks.GRASS_BLOCK)
 					|| meadow.level.getBlockState(pos.below()).is(Blocks.TALL_GRASS), "A plant without grass under it at " + pos);
 		}
 		for (int i = 0; i < BUILT.length; i++) {
 			BlockPos built = meadow.at(8 * i - 18, 2);
-			for (BlockPos near : BlockPos.betweenClosed(built.offset(-1, 0, -1), built.offset(1, 0, 1))) {
-				helper.assertTrue(!after.contains(near), "Grass came up beside " + BUILT[i] + " at " + near);
+			// four blocks around it the grass stands as it stood, none new and none grown high
+			for (BlockPos near : BlockPos.betweenClosed(built.offset(-4, 0, -4), built.offset(4, 1, 4))) {
+				helper.assertTrue(after.contains(near) == before.contains(near)
+						&& !meadow.level.getBlockState(near).is(Blocks.TALL_GRASS), "Grass came up by " + BUILT[i] + " at " + near);
 			}
 		}
 		helper.succeed();

@@ -127,6 +127,7 @@ public final class NaturalFlora {
 	private static final int SEED_MAX_FALL_BLOCKS = 32;
 	private static final int SAPLING_LIGHT = 9;
 	private static final int TREES_APART_BLOCKS = 4;
+	private static final int PLANTS_FROM_BUILT_BLOCKS = 4;
 	private static final int BUILT_SIDEWAYS_BLOCKS = 6;
 	private static final int BUILT_UP_BLOCKS = 10;
 	private static final int BUILT_UNDER_SOIL_BLOCKS = 4;
@@ -376,7 +377,7 @@ public final class NaturalFlora {
 			int y = ground + 1;
 			if (read(level, x, y, z).isAir()
 					&& count(level, x, y, z, MUSHROOM_APART_BLOCKS, 1, NaturalFlora::isMushroom) == 0 && isNaturalAround(level, x, y, z)) {
-				place(level, x, y, z, mushroom.defaultBlockState());
+				sow(level, x, y, z, mushroom.defaultBlockState());
 			}
 		}
 	}
@@ -387,7 +388,7 @@ public final class NaturalFlora {
 		int ty = height(level, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, tx, tz) + 1;
 		if (Math.abs(ty - y) <= 1 && isBareGrass(level, tx, ty, tz) && hasRoom(level, tx, ty, tz)
 				&& isNaturalAround(level, tx, ty, tz)) {
-			place(level, tx, ty, tz, grass.defaultBlockState());
+			sow(level, tx, ty, tz, grass.defaultBlockState());
 		}
 	}
 
@@ -445,7 +446,7 @@ public final class NaturalFlora {
 						|| read(level, tx, ty, tz).is(Blocks.SHORT_GRASS) && read(level, tx, ty - 1, tz).is(Blocks.GRASS_BLOCK))
 				&& count(level, tx, ty, tz, 2, 1, state -> state.is(BlockTags.SMALL_FLOWERS)) <= MAX_FLOWERS_IN_5X5
 				&& isNaturalAround(level, tx, ty, tz)) {
-			place(level, tx, ty, tz, flower.defaultBlockState());
+			sow(level, tx, ty, tz, flower.defaultBlockState());
 		}
 	}
 
@@ -472,7 +473,7 @@ public final class NaturalFlora {
 		if (Math.abs(ty - y) <= 1 && isOpen(read(level, tx, ty, tz)) && kind(read(level, tx, ty - 1, tz)) == Kind.GROUND
 				&& count(level, tx, ty, tz, 2, 0, state -> state.is(stalk) || state.is(young)) <= MAX_STALKS_IN_5X5
 				&& isNaturalAround(level, tx, ty, tz)) {
-			place(level, tx, ty, tz, young.defaultBlockState());
+			sow(level, tx, ty, tz, young.defaultBlockState());
 		}
 	}
 
@@ -484,7 +485,7 @@ public final class NaturalFlora {
 		if (Math.abs(ty - y) <= 1 && isSource(read(level, tx, ty, tz)) && isSource(read(level, tx, ty + 1, tz))
 				&& count(level, tx, ty, tz, 2, 0, state -> state.is(Blocks.KELP) || state.is(Blocks.KELP_PLANT)) <= MAX_STALKS_IN_5X5
 				&& isNaturalAround(level, tx, ty, tz)) {
-			place(level, tx, ty, tz, ((GrowingPlantHeadBlock) Blocks.KELP).getStateForPlacement(level));
+			sow(level, tx, ty, tz, ((GrowingPlantHeadBlock) Blocks.KELP).getStateForPlacement(level));
 		}
 	}
 
@@ -648,6 +649,28 @@ public final class NaturalFlora {
 			}
 		}
 		return true;
+	}
+
+	/**
+	 * Whether nobody has built within {@value #PLANTS_FROM_BUILT_BLOCKS} blocks to each side, at whatever height: a garden, a
+	 * path's edge, a field stay as they were planted. It looks at the top of each column and, under a crown, at the ground.
+	 */
+	private boolean isAwayFromBuilt(ServerLevel level, int x, int z) {
+		for (int bx = x - PLANTS_FROM_BUILT_BLOCKS; bx <= x + PLANTS_FROM_BUILT_BLOCKS; bx++) {
+			for (int bz = z - PLANTS_FROM_BUILT_BLOCKS; bz <= z + PLANTS_FROM_BUILT_BLOCKS; bz++) {
+				int top = height(level, Heightmap.Types.WORLD_SURFACE, bx, bz);
+				int ground = height(level, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
+				if (isBuilt(level, bx, top, bz) || top > ground && isBuilt(level, bx, ground, bz)
+						|| top > ground + 1 && isBuilt(level, bx, ground + 1, bz)) {
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
+	private boolean isBuilt(ServerLevel level, int x, int y, int z) {
+		return kind(read(level, x, y, z)) == Kind.BUILT;
 	}
 
 	private boolean isNaturalField(ServerLevel level, int x, int y, int z) {
@@ -820,9 +843,21 @@ public final class NaturalFlora {
 				&& !TimeImmunities.exemptFromRewind(level, pos, BEFORE_EVERY_BLOCK);
 	}
 
+	private static boolean canStand(ServerLevel level, BlockPos pos, BlockState plant) {
+		return !plant.hasBlockEntity() && mayChange(level, pos) && plant.canSurvive(level, pos);
+	}
+
 	private void place(ServerLevel level, int x, int y, int z, BlockState plant) {
 		BlockPos pos = new BlockPos(x, y, z);
-		if (!plant.hasBlockEntity() && mayChange(level, pos) && plant.canSurvive(level, pos)) {
+		if (canStand(level, pos, plant)) {
+			write(level, pos, plant);
+		}
+	}
+
+	/** A plant of the ground: it comes up only at a distance from what somebody has built, which takes the most reads and is asked last. */
+	private void sow(ServerLevel level, int x, int y, int z, BlockState plant) {
+		BlockPos pos = new BlockPos(x, y, z);
+		if (canStand(level, pos, plant) && isAwayFromBuilt(level, x, z)) {
 			write(level, pos, plant);
 		}
 	}
@@ -830,8 +865,8 @@ public final class NaturalFlora {
 	private void placeTall(ServerLevel level, int x, int y, int z, Block plant) {
 		BlockPos pos = new BlockPos(x, y, z);
 		BlockState lower = plant.defaultBlockState();
-		if (writes + 2 <= MAX_WRITES_PER_TICK && !lower.hasBlockEntity() && mayChange(level, pos) && mayChange(level, pos.above())
-				&& lower.canSurvive(level, pos)) {
+		if (writes + 2 <= MAX_WRITES_PER_TICK && canStand(level, pos, lower) && mayChange(level, pos.above())
+				&& isAwayFromBuilt(level, x, z)) {
 			writes += 2;
 			DoublePlantBlock.placeAt(level, lower, pos, Block.UPDATE_CLIENTS);
 		}
