@@ -435,6 +435,7 @@ public final class StandNullificationAnswers {
 					if (!clearAll && effect.value().getCategory() != MobEffectCategory.BENEFICIAL) {
 						return false;
 					}
+					if (StandStatusOrigins.keepProtected(living, effect, event::isProtectedOwner) != null) return false;
 					// The movement effect belongs to the owner of the protected stop.
 					return !effect.is(ModStatusEffects.TIME_STOP) || timeStops == null
 							|| timeStops.getInstances().stream().noneMatch(instance -> instance.userId() == living.getId()

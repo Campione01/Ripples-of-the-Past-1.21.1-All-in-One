@@ -38,6 +38,7 @@ import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.entity_grab.LivingComponentGrab;
 import rotp.core.subsystems.entity_possessionv2.LivingComponentPossession;
 import rotp.core.subsystems.entity_puppetcontrol.EntityComponentController;
+import rotp.core.subsystems.nullification.StandStatusOrigins;
 import rotp.core.subsystems.timestop.TimeStopLearning;
 import rotp.core.subsystems.timestop.TimeStopState;
 import com.mojang.authlib.GameProfile;
@@ -305,6 +306,10 @@ public final class StandNullificationGameTests {
 				living.addEffect(new MobEffectInstance(MobEffects.GLOWING, 400, 0));
 			}
 			letGoHigh.fallDistance = 6.0F;
+			Player layered = scene.player(new Vec3(1.5D, 2.0D, 0.5D));
+			StandStatusOrigins.apply(layered, new MobEffectInstance(MobEffects.WEAKNESS, 400, 0), caster);
+			layered.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 100, 1));
+			helper.assertTrue(layered.getEffect(MobEffects.WEAKNESS).getAmplifier() == 1, "Missing stronger layer");
 			scene.listen(StandNullificationEvent.Others.class, EventPriority.NORMAL, event -> {
 				if (event.getCaster() == caster) {
 					event.protectLanding(letGoHigh);
@@ -319,6 +324,9 @@ public final class StandNullificationGameTests {
 
 			helper.assertTrue(player.getActiveEffects().isEmpty(),
 					"A player in range kept effects: " + player.getActiveEffects());
+			helper.assertTrue(layered.hasEffect(MobEffects.WEAKNESS)
+							&& layered.getEffect(MobEffects.WEAKNESS).getAmplifier() == 0,
+					"The protected Stand's effect alone should remain: " + layered.getActiveEffects());
 			helper.assertTrue(!zombie.hasEffect(MobEffects.MOVEMENT_SPEED) && zombie.hasEffect(MobEffects.WEAKNESS)
 							&& zombie.hasEffect(MobEffects.GLOWING),
 					"A zombie in range must lose its buff only: " + zombie.getActiveEffects());
