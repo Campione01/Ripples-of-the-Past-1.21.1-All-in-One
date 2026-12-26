@@ -8,6 +8,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 
 import rotp.core.api.client.render.EntityMaskPostEffect;
+import rotp.core.api.client.render.OpaqueScene;
 import rotp.core.client.shader.ModShaders;
 
 import net.minecraft.client.renderer.LevelRenderer;
@@ -23,6 +24,7 @@ public abstract class StandTranslucencyLevelRendererMixin {
 	private void jojo_ripples$standsBeforeTranslucentTerrain(LevelRenderer levelRenderer, RenderType renderType,
 			double x, double y, double z, Matrix4f frustumMatrix, Matrix4f projectionMatrix, Operation<Void> original) {
 		if (renderType == RenderType.translucent()) {
+			OpaqueScene.beforeTranslucents();
 			ModShaders shaders = ModShaders.getInstance();
 			if (shaders != null && shaders.standTranslucencyFramebuffer != null) {
 				shaders.standTranslucencyFramebuffer.beforeTranslucentTerrain();
