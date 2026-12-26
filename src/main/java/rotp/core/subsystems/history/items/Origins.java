@@ -84,6 +84,7 @@ public final class Origins {
 	/** Contents of a box whose shell went to somebody else. */
 	public record Over(GlobalPos at, List<ItemStack> stacks) {}
 	private record Source(BlockPos pos, BlockState state, long count, int placement) {}
+	private record Gain(Side holder, ItemForm form, long count, long present) {}
 
 	private final WholeWorldSessionImpl session;
 	private final ServerLevel level;
@@ -108,13 +109,21 @@ public final class Origins {
 	private Settlement settlement;
 
 	public Origins(ServerLevel level, WholeWorldSessionImpl session, MoveList moves, Map<UUID, Entity> live,
-			Predicate<Side> stays) {
+			Set<GlobalPos> protectedPlaces, Predicate<Side> stays) {
 		this.level = level;
 		this.session = session;
 		this.moves = moves;
 		this.live = live;
 		this.stays = stays;
 		image = session.levels.get(level.dimension());
+		protectedPlaces.stream().filter(place -> session.reaches(place.dimension(), ChunkPos.asLong(place.pos())))
+				.forEach(staying::add);
+		live.forEach((uuid, entity) -> {
+			if (entity instanceof ContainerEntity && session.reaches(entity.level().dimension(), entity.chunkPosition())
+					&& stays.test(new Side(Kind.BEING, uuid, GlobalPos.of(level.dimension(), entity.blockPosition())))) {
+				staying.add(uuid);
+			}
+		});
 		entries = moves.since(session.movesAtMark()).stream().map(entry -> entry instanceof Born born ? born.move() : entry)
 				.toList();
 		Map<Long, ChunkPage> pages = session.pages().get(level.dimension());
@@ -123,9 +132,11 @@ public final class Origins {
 					new ChunkPos(chunk), level.getMinBuildHeight()), record.getValue())));
 		}
 		Set<Object> taken = new HashSet<>();
+		Map<GlobalPos, Move> lastSet = new HashMap<>();
 		entries.forEach(entry -> {
 			if (entry instanceof Move move) {
-				if (move.from().kind() == Kind.ITEM) taken.add(move.from().who());
+				if (move.from().kind() == Kind.ITEM && move.to().kind() != Kind.PLACE) taken.add(move.from().who());
+				if (move.how() == How.SET && move.to().kind() == Kind.PLACE) lastSet.put(move.to().at(), move);
 				for (Side side : List.of(move.from(), move.to())) {
 					if (side.kind() == Kind.PLACE || side.kind() == Kind.BEING) {
 						transfers.computeIfAbsent(side.who(), key -> new ArrayList<>()).add(move);
@@ -135,7 +146,7 @@ public final class Origins {
 		});
 		stacksGone = session.ledger.destroyed.stream().filter(id -> !taken.contains(id)
 				&& EntityType.by(session.ledger.marked.get(id).data().decode()).orElse(null) == EntityType.ITEM).toList();
-		leaveWhatWasSetOrDropped();
+		leaveWhatWasSetOrDropped(lastSet);
 		// A container that stays may itself have got something from a place that would go back.
 		int before;
 		do {
@@ -145,9 +156,9 @@ public final class Origins {
 			spent = new long[entries.size()];
 			settlement = new Settlement(entries, session.markGameTime(), this::stays, level.registryAccess(), true);
 			settlement.got().forEach(piece -> trace(piece.from(), piece.form(), piece.count(), piece.entry(), piece.at().pos()));
+			if (staying.size() == before) accountForContainers(lastSet);
 		}
 		while (staying.size() > before);
-		accountForRefills();
 		for (int index = 0; index < spent.length; index++) {
 			if (spent[index] > 0L && entries.get(index) instanceof Move move && move.how() == How.BARTER) {
 				settlement.takeLent(move.from()::equals, form -> form.stack(1).isPiglinCurrency(), 1L);
@@ -163,56 +174,77 @@ public final class Origins {
 		return stays.test(side) || staying.contains(side.who());
 	}
 
-	/** A refill from another kept inventory is a transfer. Only a surplus beyond those transfers repays a withdrawal. */
-	private void accountForRefills() {
+	/** No transfer names the hopper's input. Match losses in kept inventories before charging ground sources. */
+	private void accountForContainers(Map<GlobalPos, Move> lastSet) {
 		Map<ItemForm, Long> supplied = new HashMap<>();
+		List<Gain> gains = new ArrayList<>();
 		Set<GlobalPos> seen = new HashSet<>();
-		if (machinesStay) {
-			for (Object key : staying) {
-				if (key instanceof GlobalPos place && seen.add(place)) {
-					seen.addAll(halves(place));
-					stockChange(place).forEach((form, change) -> {
-						if (change < 0L) HeldItems.add(supplied, form, -change);
-					});
-				}
+		for (Object key : staying) {
+			if (key instanceof GlobalPos place && seen.add(place)) {
+				List<GlobalPos> parts = halves(place);
+				seen.addAll(parts);
+				stockChange(parts, gains, supplied);
 			}
-			seen.clear();
+			else if (live.get(key) instanceof ContainerEntity) {
+				Entity cart = live.get(key);
+				Side holder = new Side(Kind.BEING, key, GlobalPos.of(cart.level().dimension(), cart.blockPosition()));
+				Map<ItemForm, Long> expected = then(key);
+				applyTransfers(key, expected);
+				compareStock(holder, expected, counted(key, EntityCopies.take(cart)), gains, supplied);
+			}
 		}
-		for (Entry entry : entries) {
-			if (entry instanceof Move move && move.from().kind() == Kind.PLACE && stays(move.from()) && !stays(move.to())
-					&& session.reaches(move.from().at().dimension(), ChunkPos.asLong(move.from().at().pos())) && seen.add(move.from().at())) {
-				stockChange(move.from().at()).forEach((form, change) -> {
-					if (change > 0L) {
-						long moved = Math.min(supplied.getOrDefault(form, 0L), change);
-						HeldItems.add(supplied, form, -moved);
-						settlement.refilled(move.from(), form, change - moved);
-					}
-				});
+		// A mined cell can have become a container since the mark, even if it is already empty again.
+		if (!machinesStay && gains.stream().anyMatch(gain -> lastSet.containsKey(gain.holder().who()))) {
+			int before = staying.size();
+			leaveMachines();
+			if (staying.size() != before) return;
+		}
+		for (Gain gain : gains) {
+			long moved = Math.min(supplied.getOrDefault(gain.form(), 0L), gain.count());
+			HeldItems.add(supplied, gain.form(), -moved);
+			if (moved == gain.count()) continue;
+			Side holder = gain.holder();
+			long left = fromGround(gain.form(), gain.count() - moved, holder.at().pos());
+			// A machine's next batch does not replace what a player owes it. Only an independent write does.
+			if (holder.kind() == Kind.PLACE && stays.test(holder)) {
+				settlement.refilled(holder, gain.form(), Math.min(left, gain.present()));
 			}
 		}
 	}
 
-	/** Actual contents less what the mark and the recorded transfers explain. Both chest halves share the transfers. */
-	private Map<ItemForm, Long> stockChange(GlobalPos place) {
+	private void stockChange(List<GlobalPos> parts, List<Gain> gains, Map<ItemForm, Long> supplied) {
 		Map<ItemForm, Long> expected = new HashMap<>();
 		Map<ItemForm, Long> now = new HashMap<>();
-		for (GlobalPos half : halves(place)) {
+		for (GlobalPos half : parts) {
 			LevelChunk chunk = LoadedChunks.find(level, ChunkPos.asLong(half.pos()));
-			if (chunk == null) return Map.of();
+			if (chunk == null || !chunk.getBlockState(half.pos()).hasBlockEntity()
+					|| !isContainer(BlockCopies.at(chunk, half.pos()))) return;
 			contentsAtMark(half).forEach((form, count) -> HeldItems.add(expected, form, count));
 			counted(half, BlockCopies.take(chunk, half.pos())).forEach((form, count) -> HeldItems.add(now, form, count));
-			for (Move move : transfers.getOrDefault(half, List.of())) {
-				if (move.how() != How.SET) {
-					HeldItems.add(expected, move.form(), half.equals(move.to().who()) ? move.count() : -move.count());
-				}
-			}
+			applyTransfers(half, expected);
 		}
-		// A write may have supplied a withdrawal after the mark. A negative expectation alone proves no refill.
-		expected.forEach((form, count) -> HeldItems.add(now, form, -Math.max(0L, count)));
-		return now;
+		GlobalPos place = parts.stream().min(Comparator.comparing(GlobalPos::pos)).orElseThrow();
+		compareStock(new Side(Kind.PLACE, place, place), expected, now, gains, supplied);
 	}
 
-	private void leaveWhatWasSetOrDropped() {
+	private void applyTransfers(Object key, Map<ItemForm, Long> expected) {
+		for (Move move : transfers.getOrDefault(key, List.of())) {
+			if (move.how() != How.SET) {
+				HeldItems.add(expected, move.form(), key.equals(move.to().who()) ? move.count() : -move.count());
+			}
+		}
+	}
+
+	private static void compareStock(Side holder, Map<ItemForm, Long> expected, Map<ItemForm, Long> now,
+			List<Gain> gains, Map<ItemForm, Long> supplied) {
+		now.forEach((form, count) -> HeldItems.add(expected, form, -count));
+		expected.forEach((form, balance) -> {
+			if (balance > 0L) HeldItems.add(supplied, form, balance);
+			else gains.add(new Gain(holder, form, -balance, now.getOrDefault(form, 0L)));
+		});
+	}
+
+	private void leaveWhatWasSetOrDropped(Map<GlobalPos, Move> lastSet) {
 		for (int index = 0; index < entries.size(); index++) {
 			Entry entry = entries.get(index);
 			if (entry instanceof Poured poured && stays.test(poured.who()) && poured.who().at().dimension() == level.dimension()) {
@@ -231,15 +263,11 @@ public final class Origins {
 				BlockPos pos = move.to().at().pos();
 				BlockState before = blocksThen.get(pos);
 				BlockState here = stateNow(pos);
-				if (before != null && here != null && here.getBlock().asItem() != item) {
+				if (before != null && (lastSet.get(move.to().at()) != move || here != null && here.getBlock().asItem() != item)) {
 					placed.add(index);
 				}
 				else if (before != null && before.canBeReplaced() && stays.test(move.from())) {
 					leave(pos, here != null ? here : item.getBlock().defaultBlockState());
-					if (here != null && here.hasBlockEntity() && isContainer(level.getBlockEntity(pos))
-							&& stockChange(move.to().at()).values().stream().anyMatch(count -> count > 0L)) {
-						leaveMachines();
-					}
 				}
 			}
 		}
@@ -319,18 +347,27 @@ public final class Origins {
 		return count - left;
 	}
 
-	private void leaveMaker(Side origin, ItemForm form, long count, BlockPos at) {
-		// A hopper may have gathered a loose stack, or it merged with the one that was picked up.
-		if (origin.kind() != Kind.BEING && origin.kind() != Kind.ELSEWHERE) {
-			for (UUID thing : stacksGone) {
-				count -= lessen(thing, form, count);
-				if (count == 0L) return;
-			}
+	private boolean gone(Object id) {
+		return !live.containsKey(id) && !session.ledger.created.contains(id)
+				&& (!session.ledger.marked.containsKey(id) || session.ledger.destroyed.contains(id));
+	}
+
+	private long fromGround(ItemForm form, long count, BlockPos at) {
+		long left = count - settlement.takeSwept(this::gone, form, count);
+		for (UUID thing : stacksGone) {
+			if (left == 0L) break;
+			left -= lessen(thing, form, left);
 		}
+		return left > 0L ? leaveMined(form.item(), left, at) : 0L;
+	}
+
+	private void leaveMaker(Side origin, ItemForm form, long count, BlockPos at) {
 		switch (origin.kind()) {
 			case PLACE -> {
-				leave(origin.at().pos(), null);
-				leaveMachines();
+				if (fromGround(form, count, origin.at().pos()) > 0L) {
+					leave(origin.at().pos(), null);
+					leaveMachines();
+				}
 			}
 			case BEING -> {
 				Entity here = live.get(origin.who());
@@ -343,10 +380,9 @@ public final class Origins {
 				}
 			}
 			case ITEM, PLAYER, WORN -> {
-				long left = count - settlement.takeLent(side -> side.kind() == Kind.ITEM && !live.containsKey(side.who()), form::equals, count);
-				if (left > 0L) {
-					leaveMined(form.item(), left, at);
-				}
+				long left = fromGround(form, count, at);
+				// Mining and replacing a block in its own cell leaves no changed cell to match.
+				if (left > 0L) settlement.takePlaced(entries, form.item(), left);
 			}
 			case ELSEWHERE -> {}
 		}
@@ -419,16 +455,12 @@ public final class Origins {
 		return possible;
 	}
 
-	private void leaveMined(Item item, long left, BlockPos at) {
+	private long leaveMined(Item item, long left, BlockPos at) {
 		List<Source> possible = sources.computeIfAbsent(item, this::sourcesOf);
 		while (left > 0L) {
 			Source source = possible.stream().filter(one -> one.placement() < 0 ? !mined.contains(one.pos())
 					: spent[one.placement()] == 0L).min(Comparator.comparingDouble(one -> at.distSqr(one.pos()))).orElse(null);
-			if (source == null) {
-				// Mining an old block and putting it back leaves no changed cell to match.
-				settlement.takePlaced(entries, item, left);
-				break;
-			}
+			if (source == null) return left;
 			left -= source.count();
 			int index = source.placement();
 			if (index >= 0) {
@@ -446,6 +478,7 @@ public final class Origins {
 				leave(source.pos(), source.state());
 			}
 		}
+		return 0L;
 	}
 
 	private long dropsOf(BlockState state, BlockPos pos, Item item) {

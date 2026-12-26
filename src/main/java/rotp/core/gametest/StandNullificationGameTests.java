@@ -599,6 +599,32 @@ public final class StandNullificationGameTests {
 		}
 	}
 
+	@GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "_distant_stop")
+	public static void harmOnlyLeavesTheTargetInADistantStop(GameTestHelper helper) {
+		Scene scene = new Scene(helper);
+		try {
+			Player target = scene.player(CENTRE);
+			Player stopper = scene.timeStopUser(CENTRE.add(1, 0, 0));
+			ChunkPos distant = new ChunkPos(target.chunkPosition().x + 5, target.chunkPosition().z);
+			new GameTestChunkTickets(helper).holdChunk(distant);
+			stopper.setPos(distant.getMiddleBlockX() + 0.5, target.getY(), distant.getMiddleBlockZ() + 0.5);
+			scene.startStop(stopper, target.chunkPosition());
+			TimeStopState state = scene.timeStops();
+			helper.assertTrue(stopper.chunkPosition().getChessboardDistance(target.chunkPosition()) > 4
+					&& state.shouldFreeze(target), "the distant user's stop must cover the target");
+			StandNullificationEvent.postStandHarm(target, target, SOURCE);
+			helper.assertTrue(state.getInstance(stopper.getId()).isPresent() && state.shouldFreeze(target),
+					"the harm post released the target from a continuing stop");
+			StandNullificationEvent.postStandTarget(target, target, SOURCE);
+			helper.assertTrue(state.getInstance(stopper.getId()).isPresent() && !state.shouldFreeze(target),
+					"ordinary target nullification must still release just that body");
+		}
+		finally {
+			scene.close();
+		}
+		helper.succeed();
+	}
+
 	private static final class Scene {
 		private final GameTestHelper helper;
 		private final ServerLevel level;

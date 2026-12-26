@@ -8,6 +8,8 @@ import java.util.ListIterator;
 import java.util.Map;
 import java.util.function.Predicate;
 
+import javax.annotation.Nullable;
+
 import rotp.core.api.history.ItemForm;
 import rotp.core.api.history.ItemWatch.Kind;
 import rotp.core.subsystems.history.items.MoveList.Born;
@@ -41,14 +43,24 @@ final class Settlement {
 	 * @param form  as they were given; by now they may be worn or named
 	 * @param at    where they went
 	 * @param since the game time at which they went there
+	 * @param swept the loose item immediately before the move to its cell, if any
 	 */
-	record Piece(Side from, ItemForm form, GlobalPos at, long count, long since, int entry) {
+	record Piece(Side from, ItemForm form, GlobalPos at, long count, long since, int entry, @Nullable Side swept) {
+		private Piece(Side from, ItemForm form, GlobalPos at, long count, long since, int entry) {
+			this(from, form, at, count, since, entry, null);
+		}
+
 		private Piece of(long part) {
-			return new Piece(from, form, at, part, since, entry);
+			return new Piece(from, form, at, part, since, entry, swept);
 		}
 
 		private Piece movedAt(long time) {
 			return new Piece(from, form, at, count, time, entry);
+		}
+
+		private Piece movedAlong(Move move) {
+			Side item = move.from().kind() == Kind.ITEM && move.to().kind() == Kind.PLACE ? move.from() : null;
+			return item == swept ? this : new Piece(from, form, at, count, since, entry, item);
 		}
 	}
 
@@ -176,6 +188,13 @@ final class Settlement {
 		return total(lent.takeAnywhere(holder, most, piece -> form.test(piece.form())));
 	}
 
+	/** A hopper empties the item. The watch can then name just the cell where it disappeared. */
+	long takeSwept(Predicate<Object> gone, ItemForm form, long most) {
+		long taken = takeLent(side -> side.kind() == Kind.ITEM && gone.test(side.who()), form::equals, most);
+		return taken + total(lent.takeAnywhere(side -> side.kind() == Kind.PLACE, most - taken,
+				piece -> piece.form().equals(form) && piece.swept() != null && gone.test(piece.swept().who())));
+	}
+
 	void takePlaced(List<Entry> entries, Item item, long count) {
 		lent.takeAnywhere(side -> side.kind() == Kind.PLACE, count, piece -> piece.form().item() == item
 				&& entries.get(piece.entry()) instanceof Move move && move.how() == MoveList.How.SET);
@@ -236,7 +255,7 @@ final class Settlement {
 			}
 		}
 		else {
-			lent.take(from, form, move.count()).forEach(piece -> lent.add(to, form, piece));
+			lent.take(from, form, move.count()).forEach(piece -> lent.add(to, form, theirsForGood ? piece.movedAlong(move) : piece));
 		}
 	}
 
