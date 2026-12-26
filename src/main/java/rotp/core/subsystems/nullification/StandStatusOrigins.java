@@ -92,6 +92,19 @@ public final class StandStatusOrigins {
 		return active != null && TRACKED.containsKey(active);
 	}
 
+	static boolean keepProtected(LivingEntity target, Holder<MobEffect> effect, Predicate<UUID> protectedOwner) {
+		MobEffectInstance active = target.getEffect(effect);
+		Layers layers = active == null ? null : TRACKED.get(active);
+		Predicate<Origin> keep = origin -> origin.owner() != null && protectedOwner.test(origin.owner());
+		if (layers == null || layers.sources.keySet().stream().noneMatch(keep)) return false;
+		Layers remaining = without(active, keep.negate());
+		if (remaining != null) {
+			MobEffectInstance kept = replace(target, active, remaining);
+			if (kept != null) ModStatusEffects.refreshSharedEffect(target, kept);
+		}
+		return true;
+	}
+
 	public static void clear(LivingEntity target, Predicate<UUID> protectedOwner) {
 		clearMatching(target, origin -> origin.owner() != null && !protectedOwner.test(origin.owner()));
 	}
