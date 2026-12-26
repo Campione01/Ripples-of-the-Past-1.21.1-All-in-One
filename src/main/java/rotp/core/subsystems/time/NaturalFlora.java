@@ -589,12 +589,8 @@ public final class NaturalFlora {
 		if (!soil.is(BlockTags.DIRT) && !(mangrove && soil.is(Blocks.CLAY)) || kind.defaultBlockState().hasBlockEntity()) {
 			return null;
 		}
-		// a roof under turf, a cellar
-		for (int by = y - 2; by >= y - 1 - BUILT_UNDER_SOIL_BLOCKS; by--) {
-			Kind under = kind(read(level, x, by, z));
-			if (under == Kind.BUILT || under == Kind.LOG) {
-				return null;
-			}
+		if (isBuiltUnder(level, x, y - 1, z)) {
+			return null;
 		}
 		BlockPos pos = new BlockPos(x, y, z);
 		if (!mayChange(level, pos)
@@ -653,20 +649,37 @@ public final class NaturalFlora {
 
 	/**
 	 * Whether nobody has built within {@value #PLANTS_FROM_BUILT_BLOCKS} blocks to each side, at whatever height: a garden, a
-	 * path's edge, a field stay as they were planted. It looks at the top of each column and, under a crown, at the ground.
+	 * path's edge, a field stay as they were planted. It looks at the top of each column and, under a crown, at the ground, and
+	 * in every second column under the soil, so that it finds each roof under turf that is two blocks wide.
 	 */
 	private boolean isAwayFromBuilt(ServerLevel level, int x, int z) {
-		for (int bx = x - PLANTS_FROM_BUILT_BLOCKS; bx <= x + PLANTS_FROM_BUILT_BLOCKS; bx++) {
-			for (int bz = z - PLANTS_FROM_BUILT_BLOCKS; bz <= z + PLANTS_FROM_BUILT_BLOCKS; bz++) {
+		for (int dx = -PLANTS_FROM_BUILT_BLOCKS; dx <= PLANTS_FROM_BUILT_BLOCKS; dx++) {
+			for (int dz = -PLANTS_FROM_BUILT_BLOCKS; dz <= PLANTS_FROM_BUILT_BLOCKS; dz++) {
+				int bx = x + dx;
+				int bz = z + dz;
 				int top = height(level, Heightmap.Types.WORLD_SURFACE, bx, bz);
 				int ground = height(level, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
-				if (isBuilt(level, bx, top, bz) || top > ground && isBuilt(level, bx, ground, bz)
-						|| top > ground + 1 && isBuilt(level, bx, ground + 1, bz)) {
+				BlockState soil = read(level, bx, ground, bz);
+				// only under turf and earth: the sand of a shore has sandstone under it
+				if (kind(soil) == Kind.BUILT || top > ground && isBuilt(level, bx, top, bz)
+						|| top > ground + 1 && isBuilt(level, bx, ground + 1, bz)
+						|| dx % 2 == 0 && dz % 2 == 0 && soil.is(BlockTags.DIRT) && isBuiltUnder(level, bx, ground, bz)) {
 					return false;
 				}
 			}
 		}
 		return true;
+	}
+
+	/** Whether something built lies close under this ground: a roof under turf, a cellar. A log under soil is one of a wall. */
+	private boolean isBuiltUnder(ServerLevel level, int x, int ground, int z) {
+		for (int y = ground - 1; y >= ground - BUILT_UNDER_SOIL_BLOCKS; y--) {
+			Kind under = kind(read(level, x, y, z));
+			if (under == Kind.BUILT || under == Kind.LOG) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private boolean isBuilt(ServerLevel level, int x, int y, int z) {

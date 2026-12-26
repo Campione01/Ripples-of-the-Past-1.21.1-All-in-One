@@ -254,10 +254,13 @@ public final class LevelTickRateState {
 			if (section.isRandomlyTicking()) passes++;
 		}
 		int granted = state.random.offer(chunk, extra, passes, false);
-		return Math.min(scoped, baseline) + state.random.take(chunk, granted, false);
+		int given = Math.min(scoped, baseline) + state.random.take(chunk, granted, false);
+		// what a field that has gone still owes comes at the world's own pace
+		state.chunkFaster |= given > randomTickSpeed;
+		return given;
 	}
 
-	/** Whether the chunk asked about last is due more random ticks this tick than the game gives it, granted or not. */
+	/** Whether the chunk asked about last is due, granted or not, or gets more random ticks this tick than the game gives it. */
 	public static boolean isLastChunkFaster(ServerLevel level) {
 		return of(level).chunkFaster;
 	}

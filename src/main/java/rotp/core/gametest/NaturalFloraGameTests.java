@@ -12,6 +12,7 @@ import rotp.core.api.history.WholeWorldSession;
 import rotp.core.api.time.TimeFlowFields;
 import rotp.core.api.time.TimeImmunities;
 import rotp.core.core.JojoMod;
+import rotp.core.subsystems.time.LevelTickRateState;
 import rotp.core.subsystems.time.NaturalFlora;
 
 import net.minecraft.core.BlockPos;
@@ -191,6 +192,10 @@ public final class NaturalFloraGameTests {
 				meadow.put(place, Blocks.SNOW.defaultBlockState());
 			}
 		}
+		// a roof under turf, nine by nine, the planks right under the grass
+		BlockPos roof = meadow.at(12, 14);
+		meadow.scene.afterTest(() -> underTurf(meadow, roof, Blocks.DIRT));
+		underTurf(meadow, roof, Blocks.OAK_PLANKS);
 		Set<BlockPos> before = meadow.grown();
 		meadow.rate(64);
 		meadow.ticks(4000);
@@ -206,13 +211,25 @@ public final class NaturalFloraGameTests {
 		}
 		for (int i = 0; i < BUILT.length; i++) {
 			BlockPos built = meadow.at(8 * i - 18, 2);
-			// four blocks around it the grass stands as it stood, none new and none grown high
-			for (BlockPos near : BlockPos.betweenClosed(built.offset(-4, 0, -4), built.offset(4, 1, 4))) {
-				helper.assertTrue(after.contains(near) == before.contains(near)
-						&& !meadow.level.getBlockState(near).is(Blocks.TALL_GRASS), "Grass came up by " + BUILT[i] + " at " + near);
-			}
+			asItStood(meadow, before, built, 4, BUILT[i].toString());
 		}
+		asItStood(meadow, before, roof, 8, "a roof under turf");
 		helper.succeed();
+	}
+
+	private static void underTurf(Meadow meadow, BlockPos middle, Block block) {
+		for (BlockPos pos : BlockPos.betweenClosed(middle.offset(-4, -2, -4), middle.offset(4, -2, 4))) {
+			meadow.put(pos, block.defaultBlockState());
+		}
+	}
+
+	/** So far around the place the grass stands as it stood, none new and none grown high. */
+	private static void asItStood(Meadow meadow, Set<BlockPos> before, BlockPos middle, int blocks, String built) {
+		Set<BlockPos> after = meadow.grown();
+		for (BlockPos near : BlockPos.betweenClosed(middle.offset(-blocks, 0, -blocks), middle.offset(blocks, 1, blocks))) {
+			meadow.helper.assertTrue(after.contains(near) == before.contains(near)
+					&& !meadow.level.getBlockState(near).is(Blocks.TALL_GRASS), "Grass came up by " + built + " at " + near);
+		}
 	}
 
 	@GameTest(template = "empty", batch = BATCH + "seeds", timeoutTicks = 40)
@@ -403,6 +420,17 @@ public final class NaturalFloraGameTests {
 			meadow.ticks(400);
 			helper.assertTrue(trunks(meadow) == NaturalFlora.MAX_TREES_PER_TICK,
 					"Of the saplings looked at in one tick there stood up " + trunks(meadow));
+			// from here on only the test ticks the chunk, and so only it is paid
+			level.getGameRules().getRule(GameRules.RULE_RANDOMTICKING).set(0, meadow.scene.server);
+		});
+		helper.runAfterDelay(44, () -> {
+			meadow.restore();
+			plant(meadow);
+			helper.assertTrue(LevelTickRateState.randomPhase(level, meadow.middle.x, meadow.middle.z).owed() > 0,
+					"Setup: the field that has gone must still owe the chunk random ticks");
+			level.tickChunk(level.getChunk(meadow.middle.x, meadow.middle.z), speed);
+			helper.assertTrue(trunks(meadow) == NaturalFlora.MAX_TREES_PER_TICK,
+					"While the debt of a field was paid, there stood up in one tick " + trunks(meadow));
 			helper.succeed();
 		});
 	}
