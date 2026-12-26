@@ -48,6 +48,8 @@ import net.minecraft.world.entity.player.Player;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
+import net.neoforged.fml.event.lifecycle.FMLConstructModEvent;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.EntityMountEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 
@@ -55,7 +57,6 @@ import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
  * Hierophant Green inside a body, from the moment it goes in until it is out again. The server keeps it and gives back all
  * of it at every end; a client only knows whose body it is, and how firmly it sits there.
  */
-@EventBusSubscriber(modid = JojoMod.MOD_ID)
 public class HierophantPuppetEffect extends StandEffectInstance implements SyncedDataHolderExtended {
 	private static final EntityDataAccessor<Integer> GRIP_TICKS =
 			SynchedEntityData.defineId(HierophantPuppetEffect.class, EntityDataSerializers.INT);
@@ -315,7 +316,24 @@ public class HierophantPuppetEffect extends StandEffectInstance implements Synce
 		return UserStandEffects.getEffectOfType(user, ModStandAbilities.EFFECT_HG_PUPPET.get()).orElse(null);
 	}
 
-	@SubscribeEvent
+	// FML initializes subscribers in parallel. Only the construction queue may initialize the effect's synced IDs here.
+	@EventBusSubscriber(modid = JojoMod.MOD_ID)
+	private static final class Events {
+		@SubscribeEvent
+		public static void construct(FMLConstructModEvent event) {
+			event.enqueueWork(HierophantPuppetEffect::registerGameEvents);
+		}
+
+		@SubscribeEvent
+		public static void setup(FMLCommonSetupEvent event) {
+			refuseOtherAbilitiesInsideAPuppet(event);
+		}
+	}
+
+	private static void registerGameEvents() {
+		NeoForge.EVENT_BUS.register(HierophantPuppetEffect.class);
+	}
+
 	public static void refuseOtherAbilitiesInsideAPuppet(FMLCommonSetupEvent event) {
 		AbilityRefusals.register(JojoMod.resLoc("hierophant_puppet"), HierophantPuppetAbility::refuseInsideAPuppet);
 	}
