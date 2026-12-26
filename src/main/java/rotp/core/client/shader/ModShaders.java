@@ -105,8 +105,8 @@ public class ModShaders implements ResourceManagerReloadListener, AutoCloseable 
 
 	@Override
 	public void close() {
-		EntityMaskPostEffect.closeLoadedTargets();
-		AddonPostEffect.closeLoadedChains();
+		EntityMaskPostEffect.closeAtShutdown();
+		AddonPostEffect.closeAtShutdown();
 		for (RotpShader shader : _allShaders) {
 			shader.close();
 		}

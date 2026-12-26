@@ -1186,6 +1186,15 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		}
 	}
 
+	/**
+	 * Called by the core on the render thread when the game closes. The drawing state is not kept: Minecraft has freed its
+	 * textures by then, and binding one of them again is a GL error.
+	 */
+	@ApiStatus.Internal
+	public static void closeAtShutdown() {
+		releaseTargetsRaw();
+	}
+
 	private static void runCapturePass(Runnable action) {
 		int previous = CAPTURE_DEPTH.get();
 		CAPTURE_DEPTH.set(previous + 1);
