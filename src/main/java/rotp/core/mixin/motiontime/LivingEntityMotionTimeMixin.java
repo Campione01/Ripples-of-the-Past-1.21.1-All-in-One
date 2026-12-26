@@ -138,12 +138,16 @@ public abstract class LivingEntityMotionTimeMixin {
 	private static double jojo_ripples$fluidSurface(LivingEntity self, double startY) {
 		Level level = self.level();
 		BlockPos.MutableBlockPos pos = BlockPos.containing(self.getX(), startY, self.getZ()).mutable();
-		FluidState fluid = level.getFluidState(pos);
+		var chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+		if (chunk == null) {
+			return Double.NaN;
+		}
+		FluidState fluid = chunk.getFluidState(pos);
 		if (fluid.isEmpty()) {
 			return Double.NaN;
 		}
 		while (pos.getY() <= self.getY()) {
-			FluidState above = level.getFluidState(pos.above());
+			FluidState above = chunk.getFluidState(pos.above());
 			if (above.isEmpty()) {
 				break;
 			}

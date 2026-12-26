@@ -22,6 +22,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Pose;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.HitResult;
@@ -46,6 +47,9 @@ public abstract class LivingEntityDirectionalGravityMixin {
 		Vec3 to = target.getEyePosition();
 		cir.setReturnValue(target.level() == living.level()
 				&& to.distanceTo(from) <= 128.0
+				&& (living.level().isClientSide || BlockGetter.traverseBlocks(from, to, living.level().getChunkSource(),
+						(chunks, pos) -> chunks.getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) == null ? Boolean.FALSE : null,
+						chunks -> Boolean.TRUE))
 				&& living.level().clip(new ClipContext(from, to,
 						ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, living))
 						.getType() == HitResult.Type.MISS);

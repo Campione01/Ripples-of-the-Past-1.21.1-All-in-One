@@ -169,6 +169,8 @@ public class ItemTracker {
 	public void tick(MinecraftServer server) {
 		if (this.positionDimension != null) {
 			ServerLevel level = server.getLevel(positionDimension);
+			if (level != null && positionBlock != null && level.getChunkSource()
+					.getChunkNow(positionBlock.getX() >> 4, positionBlock.getZ() >> 4) == null) return;
 			if (level != null && !checkItemIsThere(level)) {
 				setDisappeared(level);
 			}

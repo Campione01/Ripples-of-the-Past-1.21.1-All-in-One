@@ -75,11 +75,17 @@ public abstract class MinecartTimeFlowMixin extends VehicleEntity {
 		}
 		AbstractMinecart cart = (AbstractMinecart) (Object) this;
 		ServerLevel level = (ServerLevel) cart.level();
-		for (int step = 1; step < stepCount && TimeFlowVehicles.takeExtraStep(level, cart, fieldRate.get()); step++) {
+		for (int step = 1; step < stepCount; step++) {
+			// The rail position lookup itself checks the block below the cart.
+			var at = cart.chunkPosition();
+			var chunk = level.getChunkSource().getChunkNow(at.x, at.z);
+			if (chunk == null || !TimeFlowVehicles.takeExtraStep(level, cart, fieldRate.get())) {
+				break;
+			}
 			applyGravity();
 			// Resolve the rail again after movement so curves, slopes, and derailment use the actual next position.
 			BlockPos pos = cart.getCurrentRailPosition();
-			BlockState state = level.getBlockState(pos);
+			BlockState state = chunk.getBlockState(pos);
 			onRails = BaseRailBlock.isRail(state);
 			if (onRails && cart.canUseRail()) {
 				moveAlongTrack(pos, state);
