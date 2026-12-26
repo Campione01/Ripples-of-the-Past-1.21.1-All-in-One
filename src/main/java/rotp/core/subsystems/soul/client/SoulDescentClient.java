@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import rotp.core.api.client.render.WorldRenderBuffers;
 import rotp.core.api.client.soul.SoulDescentStyles;
 import rotp.core.client.ClientTimeStopHandler;
 import rotp.core.core.JojoMod;
@@ -231,19 +232,20 @@ public final class SoulDescentClient {
 		}
 		MultiBufferSource.BufferSource buffers = minecraft.renderBuffers().bufferSource();
 		try {
+			var ordered = pixel.isEmpty() || SoulPackLate.takes() ? buffers : WorldRenderBuffers.ordered(buffers);
 			Set<RenderType> forms = new LinkedHashSet<>();
 			for (SoulDescentFx.Shot shot : shots) {
-				SoulDescentFx.drawForms(shot, partialTick, buffers, forms);
+				SoulDescentFx.drawForms(shot, partialTick, ordered, forms);
 			}
-			forms.forEach(buffers::endBatch);
+			forms.forEach(ordered::endBatch);
 			for (SoulDescentFx.Shot shot : pixel) {
-				SoulDescentFx.drawLight(shot, buffers, camera);
+				SoulDescentFx.drawLight(shot, ordered, camera);
 			}
-			buffers.endBatch(SoulLightRenderType.of(SoulAscensionFx.ATLAS));
+			ordered.endBatch(SoulLightRenderType.of(SoulAscensionFx.ATLAS));
 			for (SoulDescentFx.Shot shot : pixel) {
-				SoulDescentFx.drawCloudGlow(shot, buffers, camera);
+				SoulDescentFx.drawCloudGlow(shot, ordered, camera);
 			}
-			buffers.endBatch(SoulLightRenderType.of(SoulAscensionFx.GLOW_ATLAS));
+			ordered.endBatch(SoulLightRenderType.of(SoulAscensionFx.GLOW_ATLAS));
 			for (SoulDescentFx.Shot shot : pixel) {
 				buffers.endBatch(SoulDescentFx.drawClouds(shot, buffers, camera));
 			}
