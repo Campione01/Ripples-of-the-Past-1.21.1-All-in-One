@@ -72,6 +72,7 @@ public final class SceneDepth {
 	private static int fboB;
 	private static int program;
 	private static int restoreProgram;
+	private static boolean restoreFailed;
 	private static boolean mainDepthRestored;
 	private static int vao;
 	private static float extentX = 1.0F;
@@ -90,7 +91,7 @@ public final class SceneDepth {
 	/** Call just before a pass that tests against the main depth at AFTER_LEVEL. The first such pass under
 	 * Fabulous replaces the fullscreen composite's depth. Later passes keep the depth written by earlier ones. */
 	public static void restoreMainDepth() {
-		if (mainDepthRestored || !Minecraft.useShaderTransparency() || ClientRenderCompatibility.snapshot().irisShaderPackInUse()) {
+		if (restoreFailed || mainDepthRestored || !Minecraft.useShaderTransparency() || ClientRenderCompatibility.snapshot().irisShaderPackInUse()) {
 			return;
 		}
 		RenderSystem.assertOnRenderThread();
@@ -99,11 +100,9 @@ public final class SceneDepth {
 		if (main.getDepthTextureId() <= 0 || layers[0] == main.getDepthTextureId()) {
 			return;
 		}
-		PostFxGl.saving(() -> {
+		try (var saved = new PostFxGl.Saved()) {
 			if (restoreProgram == 0) {
-				restoreProgram = link(RESTORE);
-				glUseProgram(restoreProgram);
-				glUniform1iv(glGetUniformLocation(restoreProgram, "Layers[0]"), new int[] {0, 1, 2, 3});
+				restoreProgram = link(RESTORE, "Layers[0]", 0, 1, 2, 3);
 			}
 			glBindFramebuffer(GL_DRAW_FRAMEBUFFER, main.frameBufferId);
 			glViewport(0, 0, main.width, main.height);
@@ -121,8 +120,12 @@ public final class SceneDepth {
 				PostFxGl.bind(i, GL_TEXTURE_2D, layers[i < layers.length ? i : 0]);
 			}
 			glDrawArrays(GL_TRIANGLES, 0, 3);
-		});
-		mainDepthRestored = true;
+			mainDepthRestored = true;
+		}
+		catch (RuntimeException | LinkageError failure) {
+			restoreFailed = true;
+			LOGGER.warn("Scene depth restore failed; keeping the composite depth until the next resource reload.", failure);
+		}
 	}
 
 	/** This frame's opaque-scene depth (R32F texture), or 0 when none was taken. */
@@ -174,6 +177,7 @@ public final class SceneDepth {
 		PLAN.reset();
 		requestPending = false;
 		failed = false;
+		restoreFailed = false;
 	}
 
 	@SubscribeEvent(priority = EventPriority.LOWEST)
@@ -374,48 +378,50 @@ public final class SceneDepth {
 	}
 
 	private static void build() {
-		program = link(FRAGMENT);
-		glUseProgram(program);
-		glUniform1i(glGetUniformLocation(program, "Src"), 0);
+		program = link(FRAGMENT, "Src", 0);
 	}
 
-	private static int link(String fragment) {
+	private static int link(String fragment, String sampler, int... units) {
 		int vs = shader(GL_VERTEX_SHADER, VERTEX);
-		int fs;
+		int fs = 0, p = 0;
 		try {
 			fs = shader(GL_FRAGMENT_SHADER, fragment);
+			p = glCreateProgram();
+			glAttachShader(p, vs);
+			glAttachShader(p, fs);
+			glLinkProgram(p);
+			if (glGetProgrami(p, GL_LINK_STATUS) != GL_TRUE) {
+				throw new IllegalStateException("depth copy program: " + glGetProgramInfoLog(p));
+			}
+			if (vao == 0) vao = glGenVertexArrays();
+			glUseProgram(p);
+			glUniform1iv(glGetUniformLocation(p, sampler), units);
+			return p;
 		}
-		catch (RuntimeException failure) {
-			glDeleteShader(vs);
+		catch (RuntimeException | LinkageError failure) {
+			if (p != 0) glDeleteProgram(p);
 			throw failure;
 		}
-		int p = glCreateProgram();
-		glAttachShader(p, vs);
-		glAttachShader(p, fs);
-		glLinkProgram(p);
-		glDeleteShader(vs);
-		glDeleteShader(fs);
-		if (glGetProgrami(p, GL_LINK_STATUS) != GL_TRUE) {
-			String log = glGetProgramInfoLog(p);
-			glDeleteProgram(p);
-			throw new IllegalStateException("depth copy program: " + log);
+		finally {
+			glDeleteShader(vs);
+			if (fs != 0) glDeleteShader(fs);
 		}
-		if (vao == 0) {
-			vao = glGenVertexArrays();
-		}
-		return p;
 	}
 
 	private static int shader(int type, String source) {
 		int s = glCreateShader(type);
-		glShaderSource(s, source);
-		glCompileShader(s);
-		if (glGetShaderi(s, GL_COMPILE_STATUS) != GL_TRUE) {
-			String log = glGetShaderInfoLog(s);
-			glDeleteShader(s);
-			throw new IllegalStateException("depth copy shader: " + log);
+		try {
+			glShaderSource(s, source);
+			glCompileShader(s);
+			if (glGetShaderi(s, GL_COMPILE_STATUS) != GL_TRUE) {
+				throw new IllegalStateException("depth copy shader: " + glGetShaderInfoLog(s));
+			}
+			return s;
 		}
-		return s;
+		catch (RuntimeException | LinkageError failure) {
+			glDeleteShader(s);
+			throw failure;
+		}
 	}
 
 	/**
