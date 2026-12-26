@@ -2,6 +2,10 @@ package rotp.core.client.postfx;
 
 import static org.lwjgl.opengl.GL33C.*;
 
+import java.util.stream.Stream;
+
+import javax.annotation.Nullable;
+
 import org.lwjgl.system.MemoryStack;
 import org.slf4j.Logger;
 
@@ -9,7 +13,9 @@ import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.logging.LogUtils;
 
+import net.minecraft.client.CloudStatus;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import net.neoforged.api.distmarker.Dist;
@@ -50,6 +56,13 @@ public final class SceneDepth {
 			+ "void main() {\n"
 			+ "    fragColor = vec4(texelFetch(Src, ivec2(gl_FragCoord.xy), 0).r, 0.0, 0.0, 1.0);\n"
 			+ "}\n";
+	private static final String RESTORE = "#version 330 core\n"
+			+ "uniform sampler2D Layers[4];\n"
+			+ "void main() {\n"
+			+ "    ivec2 p = ivec2(gl_FragCoord.xy);\n"
+			+ "    gl_FragDepth = min(min(texelFetch(Layers[0], p, 0).r, texelFetch(Layers[1], p, 0).r),\n"
+			+ "                       min(texelFetch(Layers[2], p, 0).r, texelFetch(Layers[3], p, 0).r));\n"
+			+ "}\n";
 	private static final Plan PLAN = new Plan();
 	private static volatile boolean requestPending;
 	private static boolean failed;
@@ -58,6 +71,9 @@ public final class SceneDepth {
 	private static int fboA;
 	private static int fboB;
 	private static int program;
+	private static int restoreProgram;
+	private static boolean restoreFailed;
+	private static boolean mainDepthRestored;
 	private static int vao;
 	private static float extentX = 1.0F;
 	private static float extentY = 1.0F;
@@ -70,6 +86,46 @@ public final class SceneDepth {
 	 */
 	public static void request() {
 		requestPending = true;
+	}
+
+	/** Call just before a pass that tests against the main depth at AFTER_LEVEL. The first such pass under
+	 * Fabulous replaces the fullscreen composite's depth. Later passes keep the depth written by earlier ones. */
+	public static void restoreMainDepth() {
+		if (restoreFailed || mainDepthRestored || !Minecraft.useShaderTransparency() || ClientRenderCompatibility.snapshot().irisShaderPackInUse()) {
+			return;
+		}
+		RenderSystem.assertOnRenderThread();
+		RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
+		int[] layers = finished(main);
+		if (main.getDepthTextureId() <= 0 || layers[0] == main.getDepthTextureId()) {
+			return;
+		}
+		try (var saved = new PostFxGl.Saved()) {
+			if (restoreProgram == 0) {
+				restoreProgram = link(RESTORE, "Layers[0]", 0, 1, 2, 3);
+			}
+			glBindFramebuffer(GL_DRAW_FRAMEBUFFER, main.frameBufferId);
+			glViewport(0, 0, main.width, main.height);
+			glDisable(GL_CULL_FACE);
+			glDisable(GL_SCISSOR_TEST);
+			glDisable(GL_STENCIL_TEST);
+			glColorMask(false, false, false, false);
+			glEnable(GL_DEPTH_TEST);
+			glDepthFunc(GL_ALWAYS);
+			glDepthMask(true);
+			glUseProgram(restoreProgram);
+			glBindVertexArray(vao);
+			// Repeating the translucent layer leaves the minimum unchanged when a layer is absent.
+			for (int i = 0; i < 4; i++) {
+				PostFxGl.bind(i, GL_TEXTURE_2D, layers[i < layers.length ? i : 0]);
+			}
+			glDrawArrays(GL_TRIANGLES, 0, 3);
+			mainDepthRestored = true;
+		}
+		catch (RuntimeException | LinkageError failure) {
+			restoreFailed = true;
+			LOGGER.warn("Scene depth restore failed; keeping the composite depth until the next resource reload.", failure);
+		}
 	}
 
 	/** This frame's opaque-scene depth (R32F texture), or 0 when none was taken. */
@@ -121,10 +177,12 @@ public final class SceneDepth {
 		PLAN.reset();
 		requestPending = false;
 		failed = false;
+		restoreFailed = false;
 	}
 
 	@SubscribeEvent(priority = EventPriority.LOWEST)
 	public static void onFrameStart(RenderFrameEvent.Pre event) {
+		mainDepthRestored = false;
 		boolean request = requestPending;
 		requestPending = false;
 		if (failed) {
@@ -167,8 +225,8 @@ public final class SceneDepth {
 	}
 
 	private static void copyIfDue(Plan.Stage stage) {
-		if (failed || !PLAN.due(stage, ClientRenderCompatibility.snapshot().irisShaderPackInUse())
-				|| ClientRenderCompatibility.isIrisShadowPass()) {
+		boolean pack = ClientRenderCompatibility.snapshot().irisShaderPackInUse();
+		if (failed || !PLAN.due(stage, pack) || ClientRenderCompatibility.isIrisShadowPass()) {
 			return;
 		}
 		RenderSystem.assertOnRenderThread();
@@ -180,12 +238,37 @@ public final class SceneDepth {
 			int[] scaled = CosmosRenderExtent.scaledOrNull(main.width, main.height);
 			extentX = scaled == null ? 1.0F : scaled[0] / (float) main.width;
 			extentY = scaled == null ? 1.0F : scaled[1] / (float) main.height;
-			copy(main.getDepthTextureId(), stage == Plan.Stage.OPAQUE ? fboA : fboB, main.width, main.height);
+			int[] depths = stage == Plan.Stage.AFTER_LEVEL && !pack ? finished(main) : new int[] {main.getDepthTextureId()};
+			copy(depths, stage == Plan.Stage.OPAQUE ? fboA : fboB, main.width, main.height);
 			PLAN.taken(stage);
 		}
 		catch (RuntimeException | LinkageError failure) {
 			fail("copying the depth", failure);
 		}
+	}
+
+	/**
+	 * The depth textures whose nearest is the depth of a level drawn to its end without a pack: the main target's, but with
+	 * "Fabulous!" graphics those of the game's layers. There the game has put the layers together by a picture over the whole
+	 * screen, and the main target holds that picture's own depth, nearer than everything. The layers keep theirs, the
+	 * translucent one on top of the opaque scene's: together what the main target holds with "Fancy" graphics, where the
+	 * weather leaves no depth either.
+	 */
+	private static int[] finished(RenderTarget main) {
+		Minecraft minecraft = Minecraft.getInstance();
+		LevelRenderer level = minecraft.levelRenderer;
+		RenderTarget translucent = level.getTranslucentTarget();
+		if (!Minecraft.useShaderTransparency() || !fits(translucent, main)) {
+			return new int[] {main.getDepthTextureId()};
+		}
+		// without clouds the game leaves an old picture of them in their layer
+		RenderTarget clouds = minecraft.options.getCloudsType() == CloudStatus.OFF ? null : level.getCloudsTarget();
+		return Stream.of(translucent, level.getItemEntityTarget(), level.getParticlesTarget(), clouds)
+				.filter(layer -> fits(layer, main)).mapToInt(RenderTarget::getDepthTextureId).toArray();
+	}
+
+	private static boolean fits(@Nullable RenderTarget layer, RenderTarget main) {
+		return layer != null && layer.width == main.width && layer.height == main.height && layer.getDepthTextureId() > 0;
 	}
 
 	private static void fail(String what, Throwable failure) {
@@ -218,10 +301,11 @@ public final class SceneDepth {
 	}
 
 	/**
-	 * Copies {@code depthTexture} into the R32F colour target of {@code fbo}, saving only the state this draw touches: of
-	 * the per-buffer blend and mask, draw buffer 0's, the only one it writes.
+	 * Copies the nearest of {@code depthTextures} into the R32F colour target of {@code fbo}, saving only the state this
+	 * draw touches: of the per-buffer blend and mask, draw buffer 0's, the only one it writes. The blend equation, which GL
+	 * 3.3 keeps for all of them together, is touched for more than one texture only, so never under a pack.
 	 */
-	private static void copy(int depthTexture, int fbo, int width, int height) {
+	private static void copy(int[] depthTextures, int fbo, int width, int height) {
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			var viewport = stack.mallocInt(4);
 			glGetIntegerv(GL_VIEWPORT, viewport);
@@ -241,6 +325,8 @@ public final class SceneDepth {
 			boolean scissor = glIsEnabled(GL_SCISSOR_TEST);
 			boolean stencil = glIsEnabled(GL_STENCIL_TEST);
 			boolean depthMask = glGetBoolean(GL_DEPTH_WRITEMASK);
+			int equationRgb = glGetInteger(GL_BLEND_EQUATION_RGB);
+			int equationAlpha = glGetInteger(GL_BLEND_EQUATION_ALPHA);
 			try {
 				glBindFramebuffer(GL_FRAMEBUFFER, fbo);
 				glViewport(0, 0, width, height);
@@ -254,10 +340,19 @@ public final class SceneDepth {
 				glUseProgram(program);
 				glBindVertexArray(vao);
 				glBindSampler(0, 0);
-				glBindTexture(GL_TEXTURE_2D, depthTexture);
-				glDrawArrays(GL_TRIANGLES, 0, 3);
+				for (int i = 0; i < depthTextures.length; i++) {
+					if (i == 1) {
+						glEnablei(GL_BLEND, 0);
+						glBlendEquation(GL_MIN);
+					}
+					glBindTexture(GL_TEXTURE_2D, depthTextures[i]);
+					glDrawArrays(GL_TRIANGLES, 0, 3);
+				}
 			}
 			finally {
+				if (depthTextures.length > 1) {
+					glBlendEquationSeparate(equationRgb, equationAlpha);
+				}
 				glBindTexture(GL_TEXTURE_2D, oldTexture);
 				glBindSampler(0, oldSampler);
 				glActiveTexture(oldActive);
@@ -283,42 +378,50 @@ public final class SceneDepth {
 	}
 
 	private static void build() {
+		program = link(FRAGMENT, "Src", 0);
+	}
+
+	private static int link(String fragment, String sampler, int... units) {
 		int vs = shader(GL_VERTEX_SHADER, VERTEX);
-		int fs;
+		int fs = 0, p = 0;
 		try {
-			fs = shader(GL_FRAGMENT_SHADER, FRAGMENT);
+			fs = shader(GL_FRAGMENT_SHADER, fragment);
+			p = glCreateProgram();
+			glAttachShader(p, vs);
+			glAttachShader(p, fs);
+			glLinkProgram(p);
+			if (glGetProgrami(p, GL_LINK_STATUS) != GL_TRUE) {
+				throw new IllegalStateException("depth copy program: " + glGetProgramInfoLog(p));
+			}
+			if (vao == 0) vao = glGenVertexArrays();
+			glUseProgram(p);
+			glUniform1iv(glGetUniformLocation(p, sampler), units);
+			return p;
 		}
-		catch (RuntimeException failure) {
-			glDeleteShader(vs);
+		catch (RuntimeException | LinkageError failure) {
+			if (p != 0) glDeleteProgram(p);
 			throw failure;
 		}
-		int p = glCreateProgram();
-		glAttachShader(p, vs);
-		glAttachShader(p, fs);
-		glLinkProgram(p);
-		glDeleteShader(vs);
-		glDeleteShader(fs);
-		if (glGetProgrami(p, GL_LINK_STATUS) != GL_TRUE) {
-			String log = glGetProgramInfoLog(p);
-			glDeleteProgram(p);
-			throw new IllegalStateException("depth copy program: " + log);
+		finally {
+			glDeleteShader(vs);
+			if (fs != 0) glDeleteShader(fs);
 		}
-		glUseProgram(p);
-		glUniform1i(glGetUniformLocation(p, "Src"), 0);
-		program = p;
-		vao = glGenVertexArrays();
 	}
 
 	private static int shader(int type, String source) {
 		int s = glCreateShader(type);
-		glShaderSource(s, source);
-		glCompileShader(s);
-		if (glGetShaderi(s, GL_COMPILE_STATUS) != GL_TRUE) {
-			String log = glGetShaderInfoLog(s);
-			glDeleteShader(s);
-			throw new IllegalStateException("depth copy shader: " + log);
+		try {
+			glShaderSource(s, source);
+			glCompileShader(s);
+			if (glGetShaderi(s, GL_COMPILE_STATUS) != GL_TRUE) {
+				throw new IllegalStateException("depth copy shader: " + glGetShaderInfoLog(s));
+			}
+			return s;
 		}
-		return s;
+		catch (RuntimeException | LinkageError failure) {
+			glDeleteShader(s);
+			throw failure;
+		}
 	}
 
 	/**
