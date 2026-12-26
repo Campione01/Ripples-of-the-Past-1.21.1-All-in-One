@@ -1,7 +1,10 @@
 package rotp.core.gametest;
 
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -17,16 +20,20 @@ import rotp.core.mechanics.standdisc.StandDiscItem;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.subsystems.ServerDuplicateCounter.StandHolders;
+import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.subsystems.uniqueness.StandUniqueness;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ServerboundInteractPacket;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.Container;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
@@ -34,6 +41,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.piglin.Piglin;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -296,6 +304,122 @@ public final class WorldHistoryOriginsGameTests {
 			count(user.getInventory(), Items.OAK_LOG, 0);
 			helper.assertTrue(lying().isEmpty(), "a second gift was left on the ground");
 		}));
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "planks_outside")
+	public static void planksOutsideSpendTheLogLentThroughABarrel(GameTestHelper helper) {
+		new WorldHistoryOriginsGameTests(helper, true).planksOutside();
+	}
+
+	private void planksOutside() {
+		ServerPlayer friend = player(1.5, 2.5);
+		BlockPos inside = set(2, 1, Blocks.BARREL);
+		ChunkPos far = WorldHistorySquareGameTests.farChunk(scene);
+		BlockPos outside = WorldHistorySquareGameTests.in(scene, far, 8, 8);
+		scene.afterTest(() -> WorldHistoryDataGameTests.clearFarPlace(scene.level, far, outside));
+		scene.level.setBlockAndUpdate(outside, Blocks.CHEST.defaultBlockState());
+		user.getInventory().setItem(9, new ItemStack(Items.OAK_LOG));
+		WholeWorldSession session = mark("planks_outside");
+		helper.runAfterDelay(1, () -> carry(user, inside, Items.OAK_LOG));
+		helper.runAfterDelay(2, () -> carry(friend, inside, Items.OAK_LOG));
+		helper.runAfterDelay(3, () -> {
+			Slot log = friend.inventoryMenu.slots.stream().filter(slot -> slot.getItem().is(Items.OAK_LOG)).findFirst().orElseThrow();
+			friend.inventoryMenu.clicked(log.index, 0, ClickType.PICKUP, friend);
+			friend.inventoryMenu.clicked(1, 0, ClickType.PICKUP, friend);
+			friend.inventoryMenu.clicked(0, 0, ClickType.QUICK_MOVE, friend);
+			count(friend.getInventory(), Items.OAK_PLANKS, 4);
+			WorldHistorySquareGameTests.send(friend, outside.west(2));
+		});
+		helper.runAfterDelay(4, () -> carry(friend, outside, Items.OAK_PLANKS));
+		helper.runAfterDelay(5, () -> rewind(session, () -> {
+			count(stored(outside), Items.OAK_PLANKS, 4);
+			count(stored(outside), Items.OAK_LOG, 0);
+			for (Container container : List.of(stored(inside), user.getInventory(), scene.online(friend.getUUID()).getInventory())) {
+				count(container, Items.OAK_LOG, 0);
+				count(container, Items.OAK_PLANKS, 0);
+			}
+			helper.assertTrue(lying().isEmpty() && scene.level.getEntitiesOfClass(ItemEntity.class,
+					new AABB(outside).inflate(4), Entity::isAlive).isEmpty(), "a second payment fell to the ground");
+		}));
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "stranger_drop")
+	public static void aStrangersCopperStaysWhereItLanded(GameTestHelper helper) {
+		new WorldHistoryOriginsGameTests(helper, true).strangerDrop();
+	}
+
+	private void strangerDrop() {
+		ServerPlayer stranger = player(1.5, 2.5);
+		ChunkPos far = WorldHistorySquareGameTests.farChunk(scene);
+		BlockPos there = WorldHistorySquareGameTests.in(scene, far, 8, 8);
+		WorldHistorySquareGameTests.send(stranger, there);
+		stranger.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.COPPER_INGOT, 3));
+		WholeWorldSession session = mark("stranger_drop");
+		helper.runAfterDelay(1, () -> {
+			helper.assertTrue(stranger.drop(true), "the stranger did not throw the copper");
+			ItemEntity copper = scene.level.getEntitiesOfClass(ItemEntity.class, new AABB(there).inflate(3),
+					item -> item.getItem().is(Items.COPPER_INGOT)).getFirst();
+			scene.afterTest(copper::discard);
+			copper.setNoGravity(true);
+			copper.setDeltaMovement(Vec3.ZERO);
+			Vec3 landed = scene.at(3, 5, 2).getCenter();
+			helper.runAfterDelay(1, () -> copper.setPos(scene.at(1, 5, 2).getCenter()));
+			helper.runAfterDelay(2, () -> {
+				copper.setPos(landed);
+				copper.setDeltaMovement(Vec3.ZERO);
+			});
+			helper.runAfterDelay(5, () -> {
+				int age = copper.getAge();
+				helper.assertTrue(age > 0 && !session.playersReached().contains(stranger.getUUID()), "the stranger entered the square");
+				helper.assertTrue(copper.position().equals(landed) && copper.getItem().getCount() == 3,
+						"the stack did not settle before the rewind at " + landed + ", found " + copper);
+				rewind(session, () -> {
+					count(stranger.getInventory(), Items.COPPER_INGOT, 0);
+					count(user.getInventory(), Items.COPPER_INGOT, 0);
+					helper.assertTrue(lying().equals(List.of(copper)) && copper.position().equals(landed)
+							&& copper.getItem().getCount() == 3 && copper.getAge() >= age,
+							"expected the same three copper at " + landed + " from age " + age + ", found " + lying()
+									+ " at " + copper.position() + " aged " + copper.getAge());
+				});
+			});
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "loose_sword")
+	public static void aSwordWithItsOwnBodyStaysWhereTheUserThrewIt(GameTestHelper helper) {
+		new WorldHistoryOriginsGameTests(helper, true).looseSword();
+	}
+
+	private void looseSword() {
+		// A frame facing up saves its sword under Item and exposes it as its pick result, like a loose blade.
+		Map<TagKey<EntityType<?>>, List<Holder<EntityType<?>>>> before = new IdentityHashMap<>();
+		BuiltInRegistries.ENTITY_TYPE.getTags().forEach(pair -> before.put(pair.getFirst(), pair.getSecond().stream().toList()));
+		Map<TagKey<EntityType<?>>, List<Holder<EntityType<?>>>> during = new IdentityHashMap<>(before);
+		var loose = new ArrayList<>(before.getOrDefault(StandProofHistory.LOOSE_ITEMS, List.of()));
+		loose.add(EntityType.ITEM_FRAME.builtInRegistryHolder());
+		during.put(StandProofHistory.LOOSE_ITEMS, loose);
+		scene.afterTest(() -> BuiltInRegistries.ENTITY_TYPE.bindTags(before));
+		BuiltInRegistries.ENTITY_TYPE.bindTags(during);
+		user.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.IRON_SWORD));
+		ServerPlayer other = player(1.5, 2.5);
+		other.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.STONE_SWORD));
+		WholeWorldSession session = mark("loose_sword");
+		helper.runAfterDelay(1, () -> {
+			helper.assertTrue(user.drop(true) && other.drop(true), "both swords must leave their owners");
+			ItemEntity thrown = lying(Items.IRON_SWORD);
+			ItemFrame blade = new ItemFrame(scene.level, scene.at(2, 2, 2), Direction.UP);
+			blade.setItem(thrown.getItem().copy());
+			thrown.discard();
+			helper.assertTrue(scene.level.addFreshEntity(blade) && blade.getPickResult().is(Items.IRON_SWORD),
+					"the loose sword did not enter the world");
+			Vec3 at = blade.position();
+			helper.runAfterDelay(3, () -> rewind(session, () -> {
+				count(user.getInventory(), Items.IRON_SWORD, 0);
+				count(scene.online(other.getUUID()).getInventory(), Items.STONE_SWORD, 1);
+				helper.assertTrue(scene.level.getEntity(blade.getUUID()) == blade && blade.position().equals(at)
+						&& blade.getItem().is(Items.IRON_SWORD) && lying().isEmpty(), "only the user's sword should still be lying here");
+			}));
+		});
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "cows_ordinary")
@@ -579,7 +703,8 @@ public final class WorldHistoryOriginsGameTests {
 		Set<UUID> seen = new HashSet<>();
 		helper.runAfterDelay(1, () -> trade(piglin, seen, () -> trade(piglin, seen, () -> trade(piglin, seen, () -> {
 			count(user.getInventory(), Items.GOLD_INGOT, 0);
-			helper.assertTrue(lying().size() == 3, "three stacks must have been thrown");
+			helper.assertTrue(lying().size() == 3 && lying().stream().allMatch(item -> seen.contains(item.getUUID())),
+					"three separate stacks must remain from the trades, found " + lying());
 			ItemStack goods = take(user, lying().stream().filter(item -> !item.hasPickUpDelay()).findFirst().orElseThrow());
 			piglin.setPos(then.add(1, 0, 0));
 			rewind(session, () -> {
@@ -600,8 +725,10 @@ public final class WorldHistoryOriginsGameTests {
 					ItemEntity goods = lying().stream().filter(item -> item.getOwner() == piglin && !seen.contains(item.getUUID()))
 							.findFirst().orElseThrow();
 					seen.add(goods.getUUID());
+					// Keep the three payments apart and clear of the piglin until one is picked up.
+					goods.setNoGravity(true);
 					goods.setDeltaMovement(Vec3.ZERO);
-					goods.setPos(scene.at(seen.size(), 2, 0).getCenter());
+					goods.setPos(scene.at(2 * seen.size() - 2, 5, 2).getCenter());
 					helper.runAfterDelay(2, next);
 				});
 	}

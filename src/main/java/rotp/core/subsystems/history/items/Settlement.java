@@ -161,6 +161,15 @@ final class Settlement {
 		return pieces;
 	}
 
+	void refilled(Side place, ItemForm form, long count) {
+		if (count > 0L) lent.takeGivenBy(place, form, count, Long.MIN_VALUE);
+	}
+
+	/** Pay for a kept product with what was lent to its maker first. Only the remainder still needs tracing. */
+	long usedToCraft(Side maker, ItemForm form, long count, int before) {
+		return count - total(lent.take(maker, form, count, piece -> piece.entry() < before));
+	}
+
 	long takeLent(Predicate<Side> holder, Predicate<ItemForm> form, long most) {
 		return total(lent.takeAnywhere(holder, most, piece -> form.test(piece.form())));
 	}

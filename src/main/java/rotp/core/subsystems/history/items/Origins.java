@@ -55,7 +55,9 @@ import net.minecraft.world.Container;
 import net.minecraft.world.RandomizableContainer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.DefaultAttributes;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.vehicle.ContainerEntity;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
@@ -125,7 +127,7 @@ public final class Origins {
 		});
 		stacksGone = session.ledger.destroyed.stream().filter(id -> !taken.contains(id)
 				&& EntityType.by(session.ledger.marked.get(id).data().decode()).orElse(null) == EntityType.ITEM).toList();
-		leaveWhatWasSet();
+		leaveWhatWasSetOrDropped();
 		// A container that stays may itself have got something from a place that would go back.
 		int before;
 		do {
@@ -137,6 +139,7 @@ public final class Origins {
 			settlement.got().forEach(piece -> trace(piece.from(), piece.form(), piece.count(), piece.entry(), piece.at().pos()));
 		}
 		while (staying.size() > before);
+		accountForRefills();
 		for (int index = 0; index < spent.length; index++) {
 			if (spent[index] > 0L && entries.get(index) instanceof Move move && move.how() == How.BARTER) {
 				settlement.takeLent(move.from()::equals, form -> form.stack(1).isPiglinCurrency(), 1L);
@@ -152,10 +155,48 @@ public final class Origins {
 		return stays.test(side) || staying.contains(side.who());
 	}
 
-	private void leaveWhatWasSet() {
+	/** Stock replaced without a recorded deposit also pays down a withdrawal. A write may have supplied the
+	 * entire withdrawal after the mark, so a negative expected count alone is no evidence of a refill. */
+	private void accountForRefills() {
+		Set<Side> seen = new HashSet<>();
+		for (Entry entry : entries) {
+			if (entry instanceof Move move && move.from().kind() == Kind.PLACE && stays(move.from()) && !stays(move.to())
+					&& session.reaches(move.from().at().dimension(), ChunkPos.asLong(move.from().at().pos())) && seen.add(move.from())) {
+				accountForRefills(move.from());
+			}
+		}
+	}
+
+	private void accountForRefills(Side place) {
+		Map<ItemForm, Long> expected = new HashMap<>();
+		Map<ItemForm, Long> now = new HashMap<>();
+		for (GlobalPos half : halves(place.at())) {
+			LevelChunk chunk = LoadedChunks.find(level, ChunkPos.asLong(half.pos()));
+			if (chunk == null) return;
+			had.computeIfAbsent(half, this::then).forEach((form, count) -> HeldItems.add(expected, form, count));
+			counted(half, BlockCopies.take(chunk, half.pos())).forEach((form, count) -> HeldItems.add(now, form, count));
+		}
+		for (Entry entry : entries) {
+			if (entry instanceof Move move) {
+				if (place.equals(move.to())) HeldItems.add(expected, move.form(), move.count());
+				if (place.equals(move.from())) HeldItems.add(expected, move.form(), -move.count());
+			}
+		}
+		now.forEach((form, count) -> settlement.refilled(place, form, count - Math.max(0L, expected.getOrDefault(form, 0L))));
+	}
+
+	private void leaveWhatWasSetOrDropped() {
 		for (Entry entry : entries) {
 			if (entry instanceof Poured poured && stays.test(poured.who()) && poured.who().at().dimension() == level.dimension()) {
 				leavePoured(poured.who().at().pos(), poured.emptied(), poured.filled());
+			}
+			else if (entry instanceof Move move && move.to().kind() != Kind.PLACE
+					&& (move.from().kind() == Kind.PLAYER || move.from().kind() == Kind.WORN
+					|| live.get(move.from().who()) instanceof LivingEntity) && stays.test(move.from())) {
+				Entity drop = live.get(move.to().who());
+				if (drop instanceof ItemEntity || drop != null && drop.getType().is(StandProofHistory.LOOSE_ITEMS)) {
+					staying.add(drop.getUUID());
+				}
 			}
 			else if (entry instanceof Move move && move.how() == How.SET && move.to().kind() == Kind.PLACE
 					&& move.form().item() instanceof BlockItem item && stays.test(move.from()) && !stays.test(move.to())) {
@@ -206,7 +247,8 @@ public final class Origins {
 				// Split gifts from one result still cost just one set of ingredients.
 				if (spent[index] == 0L) {
 					for (var used : craft.used().entrySet()) {
-						trace(holder, used.getKey(), used.getValue(), index, at);
+						long own = settlement.usedToCraft(holder, used.getKey(), used.getValue(), index);
+						if (own > 0L) trace(holder, used.getKey(), own, index, at);
 					}
 				}
 				long part = Math.min(left, craft.count() - spent[index]);
