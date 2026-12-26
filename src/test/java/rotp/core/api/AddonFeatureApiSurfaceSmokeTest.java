@@ -27,6 +27,12 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 		requireOverridable("rotp.core.api.client.render.ClientSkyMotion", "starTrailDegrees", float.class);
 		requirePublic(provider, "motion", "rotp.core.api.client.render.ClientSkyMotionQuery");
 
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_CLIENT_SKY_BODIES_V1),
+				"the painters of the sun and the moon are not advertised");
+		requirePublic("rotp.core.api.client.render.ClientSkyBodies", "register", motionOwner,
+				"rotp.core.api.client.render.ClientSkyBodies$Painter");
+		requirePublic("rotp.core.api.client.render.ClientRenderCompatibility", "shaderKeepsSun");
+
 		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_TIME_STOP_ABILITY_TUNING_V1),
 				"time-stop ability tuning is not advertised");
 		requirePublic("rotp.core.impl.stands.theworld.TimeStopBlinkAbility", "setBaseTimeStopStaminaCosts",

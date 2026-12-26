@@ -314,6 +314,7 @@
 	"client.render.SodiumVertexWriterMixin",
 	"client.render.LevelRendererStarFieldMixin",
 	"client.render.LevelRendererSkyMotionMixin",
+	"client.render.LevelRendererSkyBodiesMixin",
 	"client.render.IrisCelestialSkyPresentationMixin",
 	"client.render.IrisWorldTimeSkyPresentationMixin",
 	"client.render.CosmosIrisCompositeMixin",
