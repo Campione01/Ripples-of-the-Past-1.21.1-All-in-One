@@ -2550,6 +2550,8 @@
   "jojo.config.saveDestroyedBlocks": "存檔儲存可修復方塊",
   "jojo.config.endermenBeyondTimeSpace": "超越時間與空間的終界使者",
   "jojo.config.endermenBeyondTimeSpace.tooltip": "終界使者不會被停止的時間凍結。",
+  "jojo.config.plantSpread": "草木蔓延",
+  "jojo.config.plantSpreadRate": "草木蔓延倍率",
   "jojo.crazy_diamond.block_checkpoint.tooltip": "(%s, %s, %s)",
   "jojo.ge_item_marked": "注入了生命",
   "jojo.ge_item_marked.2": "（你可以追蹤此物品的位置，並遠端將其變成生命體）",

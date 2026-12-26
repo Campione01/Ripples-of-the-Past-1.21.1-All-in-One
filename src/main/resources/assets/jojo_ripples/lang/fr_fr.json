@@ -2414,6 +2414,8 @@
   "jojo.config.cocoJumboTurtleChance.tooltip": "Chance par tortue qui apparaît.",
   "jojo.config.endermenBeyondTimeSpace": "Endermen hors du temps et de l'espace",
   "jojo.config.endermenBeyondTimeSpace.tooltip": "Les Endermen ne se figent pas dans le temps arrêté.",
+  "jojo.config.plantSpread": "Propagation des plantes",
+  "jojo.config.plantSpreadRate": "Vitesse de propagation des plantes",
   "jojo.config.bannedStands": "Stands bannis",
   "jojo.config.bannedStands.tooltip": "Liste des Stands exclus du tirage utilisé par les Flèches, « /stand random » et « /standdisc random ».",
   "jojo.config.uniquePlayerStands": "Un détenteur par Stand",

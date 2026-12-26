@@ -454,6 +454,9 @@ public class JojoModConfig {
 		public final ConfigValue<Boolean> soulAscension;
 		public final ConfigValue<Boolean> saveDestroyedBlocks;
 		public final ConfigValue<Boolean> endermenBeyondTimeSpace;
+		// server-side only
+		public final ConfigValue<Boolean> plantSpread;
+		public final ConfigValue<Double> plantSpreadRate;
 		public final ConfigValue<Boolean> powerAbilityGuards;
 		public final ConfigValue<List<? extends String>> bannedStands;
 		public final ConfigValue<List<? extends String>> standAbilityFatigueOverrides;
@@ -925,6 +928,10 @@ public class JojoModConfig {
 							"But what if there is an in-mod lore reason for this...")
 					.translation("jojo.config.endermenBeyondTimeSpace")
 					.define("endermenBeyondTimeSpace", true), true);
+			plantSpread = ConfigValue.fromSpec(
+					builder.translation("jojo.config.plantSpread").define("plantSpread", true), true);
+			plantSpreadRate = ConfigValue.fromSpec(
+					builder.translation("jojo.config.plantSpreadRate").defineInRange("plantSpreadRate", 1.0D, 0.0D, 4.0D), 1.0D);
 		}
 
 		/** A chance in percent; the loot modifier {@code find}, if there is one, takes it (LootChanceSettings). */
@@ -1012,6 +1019,8 @@ public class JojoModConfig {
 			soulAscension = ConfigValue.synced(true);
 			saveDestroyedBlocks = ConfigValue.synced(false);
 			endermenBeyondTimeSpace = ConfigValue.synced(true);
+			plantSpread = ConfigValue.synced(true);
+			plantSpreadRate = ConfigValue.synced(1.0D);
 			powerAbilityGuards = ConfigValue.synced(true);
 			bannedStands = ConfigValue.synced(List.<String>of());
 			standAbilityFatigueOverrides = ConfigValue.synced(AbilityFatigueOverrides.DEFAULTS);

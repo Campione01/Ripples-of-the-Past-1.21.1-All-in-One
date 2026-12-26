@@ -2715,6 +2715,8 @@
   "jojo.config.saveDestroyedBlocks": "修復対象ブロックの記録保存",
   "jojo.config.endermenBeyondTimeSpace": "時空を超越するエンダーマン",
   "jojo.config.endermenBeyondTimeSpace.tooltip": "エンダーマンは停止した時間の中でも凍らない。",
+  "jojo.config.plantSpread": "草木の広がり",
+  "jojo.config.plantSpreadRate": "草木の広がる速さ",
   "jojo.crazy_diamond.block_checkpoint.tooltip": "(%s, %s, %s)",
   "jojo.ge_item_marked": "生命が宿っている",
   "jojo.ge_item_marked.2": "（このアイテムの位置を追跡し、遠くから生命体に変えられる）",

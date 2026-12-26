@@ -2414,6 +2414,8 @@
   "jojo.config.cocoJumboTurtleChance.tooltip": "거북이 생성될 때마다의 확률입니다.",
   "jojo.config.endermenBeyondTimeSpace": "시공간을 초월한 엔더맨",
   "jojo.config.endermenBeyondTimeSpace.tooltip": "엔더맨은 멈춘 시간에 얼어붙지 않습니다.",
+  "jojo.config.plantSpread": "식물 확산",
+  "jojo.config.plantSpreadRate": "식물 확산 배율",
   "jojo.config.bannedStands": "금지된 스탠드",
   "jojo.config.bannedStands.tooltip": "화살, \"/stand random\", \"/standdisc random\"에서 쓰이는 후보 목록에서 제외할 스탠드 목록입니다.",
   "jojo.config.uniquePlayerStands": "스탠드당 1인 보유 제한",

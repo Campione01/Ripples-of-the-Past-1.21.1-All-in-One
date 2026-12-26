@@ -2414,6 +2414,8 @@
   "jojo.config.cocoJumboTurtleChance.tooltip": "Chance je Schildkröte, die spawnt.",
   "jojo.config.endermenBeyondTimeSpace": "Endermen jenseits von Zeit und Raum",
   "jojo.config.endermenBeyondTimeSpace.tooltip": "Endermen erstarren im Zeitstopp nicht.",
+  "jojo.config.plantSpread": "Ausbreitung der Pflanzen",
+  "jojo.config.plantSpreadRate": "Ausbreitungstempo der Pflanzen",
   "jojo.config.bannedStands": "Gesperrte Stands",
   "jojo.config.bannedStands.tooltip": "Liste von Stands, die aus dem Pool von Pfeilen, \"/stand random\" und \"/standdisc random\" ausgeschlossen sind.",
   "jojo.config.uniquePlayerStands": "Ein Halter pro Stand",

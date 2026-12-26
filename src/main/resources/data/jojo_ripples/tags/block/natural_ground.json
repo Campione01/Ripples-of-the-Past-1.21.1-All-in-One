@@ -1,0 +1,15 @@
+{
+  "replace": false,
+  "values": [
+    "#minecraft:dirt",
+    "#minecraft:sand",
+    "#c:gravels",
+    "minecraft:suspicious_gravel",
+    "#minecraft:base_stone_overworld",
+    "#minecraft:base_stone_nether",
+    "minecraft:clay",
+    "#minecraft:ice",
+    "#minecraft:snow",
+    "#c:ores"
+  ]
+}

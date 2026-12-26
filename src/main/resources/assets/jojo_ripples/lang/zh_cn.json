@@ -2422,6 +2422,8 @@
   "jojo.config.cocoJumboTurtleChance.tooltip": "每只海龟生成时的几率。",
   "jojo.config.endermenBeyondTimeSpace": "超越时间和空间的末影人",
   "jojo.config.endermenBeyondTimeSpace.tooltip": "末影人不会被停止的时间冻结。",
+  "jojo.config.plantSpread": "草木蔓延",
+  "jojo.config.plantSpreadRate": "草木蔓延倍率",
   "jojo.config.bannedStands": "禁用替身",
   "jojo.config.bannedStands.tooltip": "『箭』、“/stand random”和“/standdisc random”所用的替身池中排除的替身列表。",
   "jojo.config.uniquePlayerStands": "每个替身仅一人持有",

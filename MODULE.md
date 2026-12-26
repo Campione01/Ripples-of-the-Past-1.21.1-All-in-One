@@ -122,6 +122,7 @@ Pitfalls:
 - `TimeStopScheduledTickHold`, `TimeStopRedstoneHold`: scheduled ticks and redstone that wait.
 - `EntityTimeRates`, `LevelTimeRates`: how fast an entity or a level runs. The slowest answer counts, they do not multiply.
 - `TimeFlowFields`, `TimeFlowPlayerActions`, `MotionTimeScale`, `ForeignMotion`: areas with another rate, and how a player in them moves.
+- `NaturalFlora`: plants and woods that spread by themselves where a chunk's random ticks run faster than 1, near the players, with one allowance a tick for the whole server; one tree a tick stands up out of such random ticks. It keeps nothing of a place and writes ordinary block changes, so every rewind takes them back. The block tags "natural_ground" and "wild_plants" say what is nature, all else counts as somebody's building; the dimension type tag "no_plant_spread" names rooms and arenas.
 - `TimeImmunities`: who is left out of acceleration, slowdown or rewind. `TimeStopLifecycleEvent`, `RewindAppliedEvent`: how time abilities answer each other.
 
 Saved: held redstone as "stopped_updates" with the chunk.
@@ -249,7 +250,7 @@ The numbers are counted from the registrations. `NetworkProtocolFingerprintSmoke
 
 <!-- machine: settings -->
 ## Settings
-- "jojo_ripples-common.toml": `JojoModConfig`, 80 settings in standBodyScale, Keep Powers After Death, Structures Spawn, Loot, Stand settings, Stand Progression, Stand uniqueness, Time Stop, suspension, Hamon settings
+- "jojo_ripples-common.toml": `JojoModConfig`, 82 settings in standBodyScale, Keep Powers After Death, Structures Spawn, Loot, Stand settings, Stand Progression, Stand uniqueness, Time Stop, suspension, Hamon settings
 - "jojo-ripples-interplay.toml": `InterplayConfig`, 4 settings in interplay
 - "jojo_ripples-lifeforms.toml": `LifeformBudgetConfig`, 4 settings in goldExperience, humanoidBody, lifeformPoints
 - "jojo_ripples-history.toml": `HistorySettings`, 11 settings in Whole-world rewind, Fate ledger

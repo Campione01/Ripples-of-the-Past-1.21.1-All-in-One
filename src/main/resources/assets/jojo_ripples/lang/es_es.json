@@ -2715,6 +2715,8 @@
   "jojo.config.saveDestroyedBlocks": "Guardar bloques restaurables",
   "jojo.config.endermenBeyondTimeSpace": "Endermen más allá del tiempo y el espacio",
   "jojo.config.endermenBeyondTimeSpace.tooltip": "Los Endermen no se congelan cuando el tiempo está detenido.",
+  "jojo.config.plantSpread": "Expansión de las plantas",
+  "jojo.config.plantSpreadRate": "Velocidad de expansión de las plantas",
   "jojo.crazy_diamond.block_checkpoint.tooltip": "(%s, %s, %s)",
   "jojo.ge_item_marked": "Imbuido de vida",
   "jojo.ge_item_marked.2": "(Puedes rastrear la ubicación de este objeto y convertirlo en una forma de vida a distancia)",
