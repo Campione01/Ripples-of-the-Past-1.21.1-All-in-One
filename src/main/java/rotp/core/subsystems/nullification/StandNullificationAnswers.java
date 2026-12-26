@@ -78,7 +78,8 @@ public final class StandNullificationAnswers {
 		}
 		int casterId = event.getCaster().getId();
 		return level.getData(type).interruptWithoutRefund(event.getRegion(),
-				instance -> instance.userId() == casterId || resistsStandNullification(instance));
+				instance -> instance.userId() == casterId || event.isCaster(level.getEntity(instance.userId()))
+						|| resistsStandNullification(instance));
 	}
 
 	private static boolean resistsStandNullification(TimeStopState.Instance instance) {
@@ -433,6 +434,7 @@ public final class StandNullificationAnswers {
 					if (!clearAll && effect.value().getCategory() != MobEffectCategory.BENEFICIAL) {
 						return false;
 					}
+					if (StandStatusOrigins.keepProtected(living, effect, event::isProtectedOwner) != null) return false;
 					// The movement effect belongs to the owner of the protected stop.
 					return !effect.is(ModStatusEffects.TIME_STOP) || timeStops == null
 							|| timeStops.getInstances().stream().noneMatch(instance -> instance.userId() == living.getId()
