@@ -138,7 +138,8 @@ public final class StandNullificationAnswers {
 		}
 		for (StandEffectInstance effect : StandEffectsTarget.getEffectsReadOnly(target).toList()) {
 			StandPower power = effect.getUserPower();
-			if (power != null && !event.isCastersOwn(power.getUser()) && !effect.isStopped() && effect.endsOnNullification()) {
+			if (power != null && !event.isCastersOwn(power.getUser()) && !effect.isStopped() && effect.endsOnNullification()
+					&& !(event.sparesHelp() && effect.helpsTarget())) {
 				if (effect instanceof GEHealingEffect healing) {
 					healing.keepUntrackedRegenerationOnStop();
 				}
@@ -169,7 +170,7 @@ public final class StandNullificationAnswers {
 		releaseTargetCarriers(event, target);
 		removeEffects(target, effect -> isLegacyStandOnlyEffect(event, target, effect)
 				&& !StandStatusOrigins.hasTrackedEffect(target, effect));
-		StandStatusOrigins.clear(target, event::isProtectedOwner);
+		StandStatusOrigins.clear(target, event::isProtectedOwner, event.sparesHelp());
 		TimeStopState timeStop = ComponentUtil.getExistingDataOrNull(event.getLevel(), ModDataAttachmentTypes.TIME_STOP);
 		if (timeStop != null) {
 			timeStop.releaseTargetFromOtherStandStops(target, event::isProtectedOwner);

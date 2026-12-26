@@ -78,7 +78,8 @@ import net.neoforged.neoforge.common.NeoForge;
  * <p>{@link #postStandTarget} posts only {@link Others}. In this mode the affected body is one exact living entity,
  * and states owned by either that entity or the caster are protected. An answer concerning shared state releases only
  * the target's participation. Use {@link #getTarget()} or {@link #isInRange(Entity)} to confirm the affected body, and
- * use ownership and attachment links to resolve other objects that affect it.</p>
+ * use ownership and attachment links to resolve other objects that affect it.
+ * For {@link #postStandHarm}, answers must leave effects that help the selected body when {@link #sparesHelp()} is true.</p>
  */
 public abstract class StandNullificationEvent extends Event {
 	public static final TagKey<MobEffect> CONTACT_STAND_CONTROL = TagKey.create(Registries.MOB_EFFECT,
@@ -93,7 +94,8 @@ public abstract class StandNullificationEvent extends Event {
 	@Nullable private final Contact contact;
 	private final Set<LivingEntity> landings;
 
-	private record Contact(List<LivingEntity> bodies, List<AABB> regions, AABB bounds, @Nullable LivingEntity target) {}
+	private record Contact(List<LivingEntity> bodies, List<AABB> regions, AABB bounds, @Nullable LivingEntity target,
+			boolean sparesHelp) {}
 
 	protected StandNullificationEvent(LivingEntity caster, ServerLevel level, Vec3 centre, double radius,
 			ResourceLocation source) {
@@ -167,7 +169,7 @@ public abstract class StandNullificationEvent extends Event {
 			}
 		}
 		List<AABB> regions = included.stream().map(Entity::getBoundingBox).toList();
-		Contact contact = new Contact(List.copyOf(included), regions, regions.stream().reduce(AABB::minmax).orElseThrow(), null);
+		Contact contact = new Contact(List.copyOf(included), regions, regions.stream().reduce(AABB::minmax).orElseThrow(), null, false);
 		Set<LivingEntity> landings = new LinkedHashSet<>();
 		Others others = new Others(holder, level, source, landings, contact);
 		postGuarded(others);
@@ -177,6 +179,18 @@ public abstract class StandNullificationEvent extends Event {
 
 	/** Ends ongoing external Stand effects on a single living entity in the caster's server level. */
 	public static void postStandTarget(LivingEntity caster, LivingEntity target, ResourceLocation source) {
+		postTarget(caster, target, source, false);
+	}
+
+	/**
+	 * Ends external Stand harm on one living body while preserving help. Like {@link #postStandTarget}, posts only
+	 * {@link Others} in the caster's server level. All arguments are required. The source identifies the ability.
+	 */
+	public static void postStandHarm(LivingEntity caster, LivingEntity target, ResourceLocation source) {
+		postTarget(caster, target, source, true);
+	}
+
+	private static void postTarget(LivingEntity caster, LivingEntity target, ResourceLocation source, boolean sparesHelp) {
 		if (!(caster.level() instanceof ServerLevel level)) {
 			throw new IllegalArgumentException("Stand target nullification runs on the server: " + caster);
 		}
@@ -184,7 +198,7 @@ public abstract class StandNullificationEvent extends Event {
 			return;
 		}
 		AABB bounds = target.getBoundingBox();
-		Contact contact = new Contact(List.of(target), List.of(bounds), bounds, target);
+		Contact contact = new Contact(List.of(target), List.of(bounds), bounds, target, sparesHelp);
 		Others others = new Others(caster, level, source, new LinkedHashSet<>(), contact);
 		postGuarded(others);
 		StandNullificationAnswers.answerTarget(others);
@@ -237,6 +251,11 @@ public abstract class StandNullificationEvent extends Event {
 	/** Whether this post addresses one exact body and only external Stand effects. */
 	public boolean isTargetMode() {
 		return getTarget() != null;
+	}
+
+	/** True only for a server post through {@link #postStandHarm}. Leave what helps the affected body in place. */
+	public boolean sparesHelp() {
+		return contact != null && contact.sparesHelp();
 	}
 
 	/** The sole affected body in target mode. */

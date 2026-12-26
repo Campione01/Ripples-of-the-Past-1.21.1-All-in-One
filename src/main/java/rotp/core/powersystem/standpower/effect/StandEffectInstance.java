@@ -59,6 +59,11 @@ public abstract class StandEffectInstance extends EntityCustomEffect {
 		return true;
 	}
 
+	/** Whether the affected body benefits from keeping this effect. */
+	public boolean helpsTarget() {
+		return false;
+	}
+
 	public boolean isFromStandAction = false;
 	public EntityActionInstance standAction;
 	public boolean isFromUserAction = false;
