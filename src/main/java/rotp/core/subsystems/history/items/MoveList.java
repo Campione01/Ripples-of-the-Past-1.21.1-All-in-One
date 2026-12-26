@@ -59,7 +59,7 @@ public final class MoveList {
 		}
 	}
 
-	sealed interface Entry permits Move, Change, Box, TurnedBack, Born, Poured {}
+	sealed interface Entry permits Move, Change, Box, TurnedBack, Born, Poured, Crafted {}
 
 	enum How { TRANSFER, SET, DROP, BARTER }
 
@@ -73,6 +73,7 @@ public final class MoveList {
 	/** Extra origins are read only by a square that asks for them. */
 	record Born(Move move) implements Entry {}
 	record Poured(Side who, Fluid emptied, Fluid filled) implements Entry {}
+	record Crafted(Side who, ItemForm result, long count, Map<ItemForm, Long> used) implements Entry {}
 
 	/** Things in somebody's hands became another form: worn, enchanted, renamed. */
 	record Change(Side who, ItemForm from, ItemForm to, long count) implements Entry {}
@@ -156,6 +157,7 @@ public final class MoveList {
 	}
 
 	private static long bytesOf(Entry entry) {
+		if (entry instanceof Crafted craft) return BYTES_PER_ENTRY * (1 + craft.used().size());
 		return entry instanceof Box ? BYTES_PER_BOX : BYTES_PER_ENTRY;
 	}
 
@@ -276,6 +278,7 @@ public final class MoveList {
 			case Box box -> ifNone;
 			case Born born -> ifNone;
 			case Poured poured -> ifNone;
+			case Crafted craft -> ifNone;
 		};
 	}
 
@@ -328,6 +331,10 @@ public final class MoveList {
 				&& more.getKey().item() instanceof BucketItem filled && emptied.content != filled.content) {
 			add(new Poured(sideOf(player), emptied.content, filled.content));
 		}
+	}
+
+	void crafted(Holder player, ItemForm result, long count, Map<ItemForm, Long> used) {
+		add(new Crafted(sideOf(player), result, count, used));
 	}
 
 	void born(Holder from, Holder to, ItemForm form, long count, How how) {

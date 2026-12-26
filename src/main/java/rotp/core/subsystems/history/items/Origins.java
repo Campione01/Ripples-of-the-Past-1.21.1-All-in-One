@@ -35,6 +35,7 @@ import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.subsystems.history.image.TagBytes;
 import rotp.core.subsystems.history.items.MoveList.Born;
 import rotp.core.subsystems.history.items.MoveList.Change;
+import rotp.core.subsystems.history.items.MoveList.Crafted;
 import rotp.core.subsystems.history.items.MoveList.Entry;
 import rotp.core.subsystems.history.items.MoveList.How;
 import rotp.core.subsystems.history.items.MoveList.Move;
@@ -200,6 +201,17 @@ public final class Origins {
 						trace(move.from(), form, part, index, at);
 					}
 				}
+			}
+			else if (entry instanceof Crafted craft && craft.who().equals(holder) && craft.result().equals(form)) {
+				// Split gifts from one result still cost just one set of ingredients.
+				if (spent[index] == 0L) {
+					for (var used : craft.used().entrySet()) {
+						trace(holder, used.getKey(), used.getValue(), index, at);
+					}
+				}
+				long part = Math.min(left, craft.count() - spent[index]);
+				spent[index] += part;
+				left -= part;
 			}
 			else if (entry instanceof Change change && change.who().equals(holder) && change.to().equals(form)) {
 				long part = Math.min(left, change.count() - spent[index]);

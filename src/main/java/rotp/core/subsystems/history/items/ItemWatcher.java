@@ -43,6 +43,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.Container;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.decoration.ArmorStand;
@@ -408,6 +409,20 @@ public final class ItemWatcher {
 	/** @param before what it was until the player took from it; one that is followed is known better than that */
 	void pickedUp(ItemEntity item, ItemStack before) {
 		things.computeIfAbsent(item.getUUID(), uuid -> new Thing(item, before));
+	}
+
+	/** One result per take, even when a quick move repeats the recipe. The grid still holds the ingredients. */
+	void crafted(ServerPlayer player, Container grid, ItemStack result) {
+		Map<ItemForm, Long> used = new HashMap<>();
+		for (int slot = 0; slot < grid.getContainerSize(); slot++) {
+			ItemForm.forEach(grid.getItem(slot).copyWithCount(1), server.registryAccess(),
+					(form, count) -> HeldItems.add(used, form, count));
+		}
+		Map<ItemForm, Long> made = new LinkedHashMap<>();
+		ItemForm.forEach(result, server.registryAccess(), made::put);
+		if (!made.isEmpty()) {
+			moves.crafted(holderOf(player), made.keySet().iterator().next(), result.getCount(), used);
+		}
 	}
 
 	void used(ServerPlayer player, Entity being) {

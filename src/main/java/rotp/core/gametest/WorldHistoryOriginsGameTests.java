@@ -260,6 +260,44 @@ public final class WorldHistoryOriginsGameTests {
 		});
 	}
 
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "crafted")
+	public static void aGiftOfPlanksSpendsTheFriendsLogs(GameTestHelper helper) {
+		new WorldHistoryOriginsGameTests(helper, true).crafted();
+	}
+
+	private void crafted() {
+		ServerPlayer friend = player(1.5, 1.5);
+		friend.getInventory().setItem(0, new ItemStack(Items.OAK_LOG, 3));
+		WholeWorldSession session = mark("crafted");
+		helper.runAfterDelay(1, () -> {
+			friend.inventoryMenu.getCraftSlots().setItem(0, friend.getInventory().removeItem(0, 2));
+			friend.inventoryMenu.clicked(0, 0, ClickType.QUICK_MOVE, friend);
+			count(friend.getInventory(), Items.OAK_PLANKS, 8);
+			count(friend.getInventory(), Items.OAK_LOG, 1);
+		});
+		for (int part : List.of(0, 1)) {
+			helper.runAfterDelay(2 + 2 * part, () -> {
+				Slot planks = friend.inventoryMenu.slots.stream().filter(slot -> slot.getItem().is(Items.OAK_PLANKS))
+						.findFirst().orElseThrow();
+				friend.inventoryMenu.clicked(planks.index, part, ClickType.THROW, friend);
+				lying(Items.OAK_PLANKS).setDeltaMovement(Vec3.ZERO);
+			});
+			helper.runAfterDelay(3 + 2 * part, () -> {
+				ItemEntity gift = lying(Items.OAK_PLANKS);
+				gift.setNoPickUpDelay();
+				helper.assertTrue(take(user, gift).getCount() == (part == 0 ? 1 : 7), "wrong share of the planks");
+			});
+		}
+		helper.runAfterDelay(6, () -> rewind(session, () -> {
+			Container bag = scene.online(friend.getUUID()).getInventory();
+			count(bag, Items.OAK_LOG, 1);
+			count(bag, Items.OAK_PLANKS, 0);
+			count(user.getInventory(), Items.OAK_PLANKS, 8);
+			count(user.getInventory(), Items.OAK_LOG, 0);
+			helper.assertTrue(lying().isEmpty(), "a second gift was left on the ground");
+		}));
+	}
+
 	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "cows_ordinary")
 	public static void ordinaryCows(GameTestHelper helper) {
 		new WorldHistoryOriginsGameTests(helper, false).cows();

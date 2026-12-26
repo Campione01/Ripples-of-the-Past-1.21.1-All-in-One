@@ -12,6 +12,7 @@ import rotp.core.api.history.ItemForm;
 import rotp.core.subsystems.history.items.MoveList.Born;
 import rotp.core.subsystems.history.items.MoveList.Box;
 import rotp.core.subsystems.history.items.MoveList.Change;
+import rotp.core.subsystems.history.items.MoveList.Crafted;
 import rotp.core.subsystems.history.items.MoveList.Entry;
 import rotp.core.subsystems.history.items.MoveList.Move;
 import rotp.core.subsystems.history.items.MoveList.Parted;
@@ -147,6 +148,7 @@ final class Settlement {
 				case TurnedBack turned -> read(turned);
 				case Born born -> {}
 				case Poured poured -> {}
+				case Crafted craft -> {}
 			}
 			index++;
 		}
