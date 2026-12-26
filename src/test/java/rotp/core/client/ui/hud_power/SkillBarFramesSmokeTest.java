@@ -44,6 +44,7 @@ public final class SkillBarFramesSmokeTest {
 		verifyLayoutByLook();
 		verifyBarDrawsBothLooks();
 		verifyWarnings();
+		RunningRimSmokeTest.run();
 		ClassicHotbarSmokeTest.run();
 		SkillFramesSmokeTest.run();
 	}

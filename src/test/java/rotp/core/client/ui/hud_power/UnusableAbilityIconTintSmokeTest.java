@@ -67,6 +67,20 @@ public final class UnusableAbilityIconTintSmokeTest {
 		givenAway.givenToItem = false;
 		assertEquals(opaque, PowerHudControlsElement.slotColor(opaque, givenAway), "a row the Stand keeps must keep its own tint");
 
+		// owner 12-24: a skill whose time runs stays lit the whole time, whatever refuses its press meanwhile
+		PowerHudControlsElement.AbilityBindUI running = new PowerHudControlsElement.AbilityBindUI();
+		running.ability = refused;
+		running.givenToItem = true;
+		check(!PowerHudControlsElement.slotUsable(running), "a refused slot must be drawn unusable while no time runs");
+		running.timeLeft = 0.01F;
+		check(PowerHudControlsElement.slotUsable(running), "a slot must be drawn usable while its skill's time runs");
+		for (boolean classic : new boolean[] { false, true }) {
+			assertEquals(opaque, PowerHudControlsElement.slotColor(opaque, running, classic),
+					"an icon must keep its full colour while its skill's time runs, classic=" + classic);
+			assertEquals(dimmedControls, PowerHudControlsElement.slotColor(dimmedControls, running, classic),
+					"a running skill's icon must fade with the disabled controls, classic=" + classic);
+		}
+
 		Path root = Path.of(System.getProperty("user.dir"));
 		String wheel = read(root.resolve("src/main/java/rotp/core/client/ui/AbilitySelectionWheel.java"));
 		int icon = wheel.indexOf("int iconColor = ");

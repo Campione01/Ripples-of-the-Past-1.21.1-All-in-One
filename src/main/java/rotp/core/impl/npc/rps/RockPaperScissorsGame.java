@@ -20,6 +20,7 @@ import rotp.core.api.power.PowerEffectImmunity.Intent;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
 import rotp.core.api.power.PowerEffectImmunity.Query;
 import rotp.core.api.power.PowerEffectImmunity.Verdict;
+import rotp.core.api.stand.SaintCorpseHolders;
 import rotp.core.impl.stands.boyiiman.BoyIIManStandPartTakenEffect;
 import rotp.core.subsystems.uniqueness.StandUniqueness;
 
@@ -291,7 +292,8 @@ public class RockPaperScissorsGame {
         }
         // a player's Boy II Man steals as its own Stand does (BoyIIManMatches); this is the kid's route
         if (loserStand.hasPower() && winnerStand.getPowerType() == ModStands.BOY_II_MAN.get() && !(roundWinner instanceof Player)) {
-            if (PowerEffectImmunity.resolve(partTheft(roundLoser, roundWinner)) != Verdict.PASS) {
+            if (SaintCorpseHolders.isStandUserWithAll(roundLoser)
+                    || PowerEffectImmunity.resolve(partTheft(roundLoser, roundWinner)) != Verdict.PASS) {
                 return;
             }
             if (winnerScore < WINS_NEEDED) {

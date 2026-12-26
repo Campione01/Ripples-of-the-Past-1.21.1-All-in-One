@@ -6,6 +6,7 @@ import java.util.function.Predicate;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.client.gui.ConfigurationScreen.ConfigurationSectionScreen;
@@ -20,7 +21,6 @@ import rotp.core.mixin.client.gui.ConfigSectionScreenAccessor;
  */
 public final class ConfigResetGuard {
 	public static final String TITLE = "jojo_ripples.config.neoforge_reset.title";
-	public static final String MESSAGE = "jojo_ripples.config.neoforge_reset.confirm";
 
 	private static final Map<String, Boolean> KNOWN = new ConcurrentHashMap<>();
 
@@ -35,7 +35,7 @@ public final class ConfigResetGuard {
 		}
 		access.rotp$setResetButton(Button.builder(original.getMessage(), button -> ResetConfirmation.ask(
 				answer -> Minecraft.getInstance().setScreen(new ResetConfirmScreen(screen,
-						Component.translatable(TITLE), Component.translatable(MESSAGE), answer)),
+						Component.translatable(TITLE), CommonComponents.EMPTY, answer)),
 				original::onPress)).tooltip(original.getTooltip()).width(original.getWidth()).build());
 	}
 

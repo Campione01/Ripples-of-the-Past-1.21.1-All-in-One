@@ -42,8 +42,8 @@ public final class ConfigScreenGameTests {
 					"reset_all", "reset_all_title", "confirm_reset", "default", "range", "range_from", "range_above_zero", "needs",
 					"flag.restart_world", "flag.restart_game", "list.empty", "list.values",
 					"list.add", "list.remove", "list.keep", "list.discard", "list.discard_question", "preset_read_only",
-					"preview.title", "preview.changes", "preview.none", "preview.apply", "preview.restart", "status.saved", "status.reset",
-					"status.preset_applied", "status.waiting", "status.no_answer", "status.forbidden", "status.invalid_value",
+					"preview.title", "preview.none", "preview.apply", "preview.restart",
+					"status.waiting", "status.no_answer", "status.forbidden", "status.invalid_value",
 					"status.unavailable", "status.unknown_key", "status.unknown_group", "status.unknown_preset", "status.save_failed",
 					"unit.seconds", "unit.per_second", "unit.per_second_squared", "unit.per_block_per_second", "advanced", "resolve_bgm.open_folder", "resolve_bgm.preview", "resolve_bgm.stop",
 					"resolve_bgm.cannot_play", "resolve_bgm.muted")
@@ -58,10 +58,9 @@ public final class ConfigScreenGameTests {
 			Stream.of("defaults", "defaults_title").map(key -> "jojo_ripples.config.preset." + key),
 			// the one chat line of a Resolve music file that cannot play
 			Stream.of("jojo_ripples.resolve_bgm.cannot_play"),
-			// the classic look's own: the official screen's words, and the question before its Reset
+			// the classic look's own: the official screen's words
 			Stream.of("jojo_ripples.config", "jojo_ripples.config.apply", "jojo_ripples.config.reset", "jojo_ripples.config.title",
-					"jojo_ripples.stand_config.stand_stats",
-					SCREEN + "reset_tab.confirm"),
+					"jojo_ripples.stand_config.stand_stats"),
 					// the Stand skin presets page and its button
 					Stream.of("title", "preset", "none", "other_stands", "search").map(key -> "jojo_ripples.skin_presets." + key),
 			// the Stand Info page's eject button, its dialog and its refusals

@@ -807,7 +807,7 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         }
     }
 
-    // "Life points 7 / 12" at the bar's left, "Selected: Wolf" at its right; the bar: the points held, and what the one
+    // "Life points 7 / 12" at the bar's left, "Wolf", the chosen one, at its right; the bar: the points held, and what the one
     // under the cursor would add when it fits
     private void renderTopLine(GuiGraphics graphics) {
         LifeformBudgetView budget = data.budget();

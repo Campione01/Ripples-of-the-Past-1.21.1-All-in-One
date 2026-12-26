@@ -269,7 +269,7 @@ public final class ConfigEditSession implements ConfigStore {
 				job.pendingKeys().forEach(refusals::remove);
 			}
 			if (!job.silent()) {
-				notice = new Notice(Severity.OK, TEXT + "status.saved", List.of(), job.key());
+				notice = new Notice(Severity.OK, null, List.of(), job.key());
 			}
 		}
 		else {

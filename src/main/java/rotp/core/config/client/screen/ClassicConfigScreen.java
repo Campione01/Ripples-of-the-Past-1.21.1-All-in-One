@@ -366,7 +366,7 @@ public final class ClassicConfigScreen extends Screen implements ConfigDialogPar
 		ConfigStore store = tabStore();
 		Predicate<ConfigEntry> inView = inView();
 		ResetConfirmation.ask(answer -> minecraft.setScreen(new ResetConfirmScreen(this, Component.translatable(ConfigResetGuard.TITLE),
-				Component.translatable(TEXT + "reset_tab.confirm"), answer)), () -> {
+				CommonComponents.EMPTY, answer)), () -> {
 					edits.cancel();
 					store.resetAll(inView, null);
 				});

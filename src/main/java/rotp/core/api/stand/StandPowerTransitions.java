@@ -420,7 +420,8 @@ public final class StandPowerTransitions {
 		if (context == null || !power.isContextValid(context)) {
 			return Result.failed(Status.INVALID_CONTEXT);
 		}
-		if (refusesPowerEffect(power.getUser(), context, Intent.HARMFUL)) {
+		if (refusesPowerEffect(power.getUser(), context, Intent.HARMFUL)
+				|| SaintCorpseHolders.keepsStandFrom(power.getUser(), context.actor())) {
 			return Result.failed(Status.VETOED);
 		}
 		if (power.hasTemporaryLoan()) {
@@ -506,7 +507,8 @@ public final class StandPowerTransitions {
 		if (context == null || !power.isContextValid(context)) {
 			return Result.failed(Status.INVALID_CONTEXT);
 		}
-		if (refusesPowerEffect(power.getUser(), context, Intent.HARMFUL)) {
+		if (refusesPowerEffect(power.getUser(), context, Intent.HARMFUL)
+				|| SaintCorpseHolders.keepsStandFrom(power.getUser(), context.actor())) {
 			return Result.failed(Status.VETOED);
 		}
 		if (power.hasTemporaryLoan()) {
@@ -558,6 +560,25 @@ public final class StandPowerTransitions {
 				: actor instanceof StandEntity ? PowerClass.STAND : null;
 		return PowerEffectImmunity.resolve(new Query(target, source, powerClass, context.source(),
 				Kind.POWER, intent, false, actor)) != Verdict.PASS;
+	}
+
+	/**
+	 * Who takes or replaces a Stand, for a veto that asks whose hand it is ({@link SaintCorpseHolders#keepsStandFrom}). The
+	 * actor the change names; for one made without a context, which names neither an actor nor a source, the user of the
+	 * ability that is running.
+	 *
+	 * <p>A change with a source of its own and no actor has nobody behind it, also while an ability runs: a user who dies of
+	 * one can lose their Stand to a rule of the world in the middle of it.</p>
+	 *
+	 * @return null when nobody does it. Server thread
+	 */
+	@Nullable
+	public static Entity takerOf(TransitionContext context) {
+		if (context.actor() != null || context != LEGACY_CONTEXT) {
+			return context.actor();
+		}
+		PowerAbilityScope.Scope running = PowerAbilityScope.current();
+		return running != null ? running.user() : null;
 	}
 
 	private static Status evaluateVetoes(TransitionQuery query) {
@@ -631,6 +652,13 @@ public final class StandPowerTransitions {
 		return true;
 	}
 
+	/**
+	 * @param source what changes the Stand
+	 * @param actor  who does it, null when nobody does (a command, a world rule). Somebody other than the Stand's user, or
+	 *               the owner of the creature that has it, cannot take or replace the Stand of a user with the whole Saint's
+	 *               Corpse ({@link SaintCorpseHolders}): the result is {@link Status#VETOED}. A caller that takes a Stand for
+	 *               somebody without naming them here has to ask there itself.
+	 */
 	public record TransitionContext(
 			ResourceLocation source,
 			@Nullable Entity actor) {

@@ -2,6 +2,7 @@ package rotp.core.item;
 
 import java.util.List;
 
+import rotp.core.api.stand.SaintCorpseHolders;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.stand.StandPowerTransitions.Result;
 import rotp.core.api.stand.StandPowerTransitions.TransitionContext;
@@ -54,7 +55,8 @@ public class StandRemoverItem extends Item {
 								new AABB(targetPos),
 								EntitySelector.NO_SPECTATORS);
 				for (LivingEntity target : targets) {
-					if (useOn(target, null)) {
+					// nobody can tell whose hand a dispenser is, so the whole Saint's Corpse keeps the Stand
+					if (!SaintCorpseHolders.isStandUserWithAll(target) && useOn(target, null)) {
 						if (oneTimeUse) {
 							stack.shrink(1);
 						}

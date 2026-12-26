@@ -380,12 +380,10 @@ public final class HudLayoutScreen extends Screen implements IJojoMenuScreen {
 		}
 	}
 
-	/** A paper card over the dimmed page: what Reset all does, and the two answers. */
+	/** A paper card over the dimmed page: the question before Reset all, and the two answers. */
 	private void renderConfirm(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
 		int cardWidth = Math.min(CONFIRM_WIDTH, windowWidth - 24);
-		List<FormattedCharSequence> lines = PaperUi.fit(font, Component.translatable(TEXT + "reset_all.confirm").getString(),
-				cardWidth - 24, 3);
-		int cardHeight = 12 + 10 + 6 + lines.size() * 10 + 10 + PaperUi.CONTROL_HEIGHT + 10;
+		int cardHeight = 12 + 10 + 10 + PaperUi.CONTROL_HEIGHT + 10;
 		int cardX = (width - cardWidth) / 2;
 		int cardY = (height - cardHeight) / 2;
 		graphics.pose().pushPose();
@@ -395,11 +393,6 @@ public final class HudLayoutScreen extends Screen implements IJojoMenuScreen {
 		String title = PaperUi.oneLine(font, Component.translatable(TEXT + "reset_all.title").getString(), cardWidth - 24);
 		Component bold = Component.literal(title).withStyle(ChatFormatting.BOLD);
 		PaperUi.text(graphics, font, bold, cardX + (cardWidth - font.width(bold)) / 2, cardY + 12, PaperUi.INK);
-		int textY = cardY + 12 + 10 + 6;
-		for (FormattedCharSequence line : lines) {
-			PaperUi.text(graphics, font, line, cardX + (cardWidth - font.width(line)) / 2, textY, PaperUi.INK_SOFT);
-			textY += 10;
-		}
 		int buttonsWidth = confirmReset.getWidth() + 6 + confirmCancel.getWidth();
 		int buttonX = cardX + (cardWidth - buttonsWidth) / 2;
 		int buttonY = cardY + cardHeight - 10 - PaperUi.CONTROL_HEIGHT;
