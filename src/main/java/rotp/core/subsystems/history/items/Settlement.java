@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.function.Predicate;
 
 import rotp.core.api.history.ItemForm;
+import rotp.core.api.history.ItemWatch.Kind;
 import rotp.core.subsystems.history.items.MoveList.Born;
 import rotp.core.subsystems.history.items.MoveList.Box;
 import rotp.core.subsystems.history.items.MoveList.Change;
@@ -22,6 +23,7 @@ import rotp.core.subsystems.history.items.MoveList.TurnedBack;
 
 import net.minecraft.core.GlobalPos;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.world.item.Item;
 
 /**
  * Reads the end of a {@link MoveList} through once it is known who stays, and finds what is theirs among what goes
@@ -165,13 +167,22 @@ final class Settlement {
 		if (count > 0L) lent.takeGivenBy(place, form, count, Long.MIN_VALUE);
 	}
 
-	/** Pay for a kept product with what was lent to its maker first. Only the remainder still needs tracing. */
-	long usedToCraft(Side maker, ItemForm form, long count, int before) {
-		return count - total(lent.take(maker, form, count, piece -> piece.entry() < before));
+	/** Spend what was lent before tracing a maker's or builder's own materials. */
+	long afterLoans(Side holder, ItemForm form, long count, int before) {
+		return count - total(lent.take(holder, form, count, piece -> piece.entry() < before));
 	}
 
 	long takeLent(Predicate<Side> holder, Predicate<ItemForm> form, long most) {
 		return total(lent.takeAnywhere(holder, most, piece -> form.test(piece.form())));
+	}
+
+	void takePlaced(List<Entry> entries, Item item, long count) {
+		lent.takeAnywhere(side -> side.kind() == Kind.PLACE, count, piece -> piece.form().item() == item
+				&& entries.get(piece.entry()) instanceof Move move && move.how() == MoveList.How.SET);
+	}
+
+	void takePlaced(Move move, int entry) {
+		lent.take(move.to(), move.form(), 1L, piece -> piece.entry() == entry);
 	}
 
 	List<Parted> parted() {

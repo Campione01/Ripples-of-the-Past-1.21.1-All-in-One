@@ -47,17 +47,21 @@ import net.minecraft.world.Container;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.piglin.Piglin;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.CrafterBlock;
+import net.minecraft.world.level.block.DispenserBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BrushableBlockEntity;
 import net.minecraft.world.level.block.entity.TrialSpawnerBlockEntity;
 import net.minecraft.world.level.block.entity.vault.VaultBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
@@ -370,14 +374,23 @@ public final class ItemWatcher {
 			return holderOf(piglin);
 		}
 		ServerLevel level = (ServerLevel) item.level();
+		for (ItemFrame frame : level.getEntitiesOfClass(ItemFrame.class, new AABB(item.blockPosition()))) {
+			return holderOf(frame);
+		}
 		for (BlockPos pos : BlockPos.withinManhattan(item.blockPosition(), 1, 1, 1)) {
 			BlockEntity block = level.isLoaded(pos) ? level.getBlockEntity(pos) : null;
 			if (block != null && (pos.equals(item.blockPosition()) || block instanceof VaultBlockEntity
-					|| block instanceof TrialSpawnerBlockEntity || block instanceof BrushableBlockEntity)) {
+					|| block instanceof TrialSpawnerBlockEntity || block instanceof BrushableBlockEntity
+					|| ejectsInto(block.getBlockState(), pos, item.blockPosition()))) {
 				return place(level, pos);
 			}
 		}
 		return null;
+	}
+
+	private static boolean ejectsInto(BlockState state, BlockPos pos, BlockPos landing) {
+		return state.getBlock() instanceof DispenserBlock && pos.relative(state.getValue(DispenserBlock.FACING)).equals(landing)
+				|| state.getBlock() instanceof CrafterBlock && pos.relative(state.getValue(BlockStateProperties.ORIENTATION).front()).equals(landing);
 	}
 
 	/** It left its level and did not end, and not with its chunk. */
@@ -882,8 +895,8 @@ public final class ItemWatcher {
 	private void noteOrigin(Party party, Holder place) {
 		Holder from = party.thing().bornOf;
 		if (party.thing().cameJustNow && from != null) {
-			party.counts(true).forEach((form, count) -> moves.born(from, party.holder(), form, count,
-					from.kind() == Kind.BEING ? How.BARTER : How.TRANSFER));
+			boolean barter = party.thing().entity instanceof ItemEntity item && item.getOwner() instanceof Piglin;
+			party.counts(true).forEach((form, count) -> moves.born(from, party.holder(), form, count, barter ? How.BARTER : How.TRANSFER));
 		}
 		// A dropped ingot goes into a piglin's hand. Other rewinds still see just the move to this place.
 		party.counts(false).forEach((form, count) -> {

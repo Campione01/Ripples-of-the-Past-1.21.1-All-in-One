@@ -16,6 +16,8 @@ public final class LevelImage {
 	public final LongOpenHashSet seen = new LongOpenHashSet();
 	/** Seen chunks that differed from the mark when they unloaded and have not loaded again. */
 	public final LongOpenHashSet unloadedChanged = new LongOpenHashSet();
+	/** Only for changed chunks of a square, until they load again. No inventories are retained here. */
+	public final Long2ObjectOpenHashMap<long[]> storedContainers = new Long2ObjectOpenHashMap<>(0);
 	/** Only for seen chunks that hold a block entity or an attachment. */
 	public final Long2ObjectOpenHashMap<ChunkImage> chunks = new Long2ObjectOpenHashMap<>();
 	/**

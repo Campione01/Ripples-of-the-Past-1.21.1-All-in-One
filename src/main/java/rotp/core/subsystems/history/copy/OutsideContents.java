@@ -377,7 +377,7 @@ public final class OutsideContents {
 	}
 
 	/** Whether there was anywhere to look for items, be it empty. */
-	static boolean showsItems(CompoundTag parts) {
+	public static boolean showsItems(CompoundTag parts) {
 		return parts.contains(ITEMS, Tag.TAG_LIST);
 	}
 

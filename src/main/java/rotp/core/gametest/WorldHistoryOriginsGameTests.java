@@ -10,6 +10,7 @@ import java.util.UUID;
 
 import rotp.core.JojoModConfig;
 import rotp.core.api.history.RewindRequest;
+import rotp.core.api.history.WholeWorldRequest;
 import rotp.core.api.history.WholeWorldSession;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.stand.StandUniquenessApi.MultiplayerMode;
@@ -21,12 +22,14 @@ import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.subsystems.ServerDuplicateCounter.StandHolders;
 import rotp.core.subsystems.history.image.StandProofHistory;
+import rotp.core.subsystems.history.world.LoadedChunks;
 import rotp.core.subsystems.uniqueness.StandUniqueness;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
@@ -41,6 +44,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.piglin.Piglin;
@@ -50,18 +54,21 @@ import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.DispenserBlock;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.block.entity.FurnaceBlockEntity;
 import net.minecraft.world.level.block.entity.HopperBlockEntity;
 import net.minecraft.world.level.block.entity.SignBlockEntity;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.ChestType;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.storage.loot.BuiltInLootTables;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
@@ -830,6 +837,403 @@ public final class WorldHistoryOriginsGameTests {
 						&& ModStands.HIEROPHANT_GREEN.getId().equals(holders.standsByDisc().get(id))
 						&& holders.discRecords().size() == old.size() + 1 && lying().isEmpty(), "the disc record differs");
 			}));
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 80, batch = BATCH + "rebuilt")
+	public static void aCellCanPayForSeveralPlacementsAndForAnotherPlayersBlock(GameTestHelper helper) {
+		new WorldHistoryOriginsGameTests(helper, true).rebuilt();
+	}
+
+	private void rebuilt() {
+		BlockPos reused = set(1, 0, Blocks.AIR);
+		BlockPos replaced = set(2, 1, Blocks.SPRUCE_PLANKS);
+		BlockPos lent = scene.at(3, 2, 1);
+		BlockPos wall = set(1, 3, Blocks.STONE);
+		ServerPlayer other = player(4.5, 3.5);
+		other.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BIRCH_PLANKS));
+		user.getInventory().setItem(0, new ItemStack(Items.OAK_PLANKS));
+		user.getInventory().setItem(1, new ItemStack(Items.TORCH));
+		WholeWorldSession session = mark("rebuilt");
+		helper.runAfterDelay(1, () -> {
+			use(other, lent.below());
+			user.getInventory().selected = 1;
+			helper.assertTrue(user.gameMode.useItemOn(user, scene.level, user.getMainHandItem(), InteractionHand.MAIN_HAND,
+					new BlockHitResult(wall.getCenter().add(0.5, 0, 0), Direction.EAST, wall, false)).consumesAction()
+					&& scene.level.getBlockState(wall.east()).is(Blocks.WALL_TORCH), "the torch must be on the wall");
+		});
+		helper.runAfterDelay(2, () -> {
+			helper.assertTrue(user.gameMode.destroyBlock(lent) && user.gameMode.destroyBlock(replaced), "both blocks must break");
+		});
+		helper.runAfterDelay(3, () -> {
+			pickUp(Items.BIRCH_PLANKS);
+			pickUp(Items.SPRUCE_PLANKS);
+		});
+		helper.runAfterDelay(4, () -> place(replaced, Items.SPRUCE_PLANKS));
+		for (int step = 5; step <= 11; step += 3) {
+			helper.runAfterDelay(step, () -> place(reused, Items.OAK_PLANKS));
+			helper.runAfterDelay(step + 1, () -> helper.assertTrue(user.gameMode.destroyBlock(reused), "the planks must break"));
+			helper.runAfterDelay(step + 2, () -> pickUp(Items.OAK_PLANKS));
+		}
+		helper.runAfterDelay(14, () -> rewind(session, () -> {
+			count(user.getInventory(), Items.OAK_PLANKS, 1);
+			count(user.getInventory(), Items.SPRUCE_PLANKS, 0);
+			count(user.getInventory(), Items.BIRCH_PLANKS, 1);
+			count(scene.online(other.getUUID()).getInventory(), Items.BIRCH_PLANKS, 0);
+			count(user.getInventory(), Items.TORCH, 0);
+			helper.assertTrue(scene.level.getBlockState(replaced).is(Blocks.SPRUCE_PLANKS)
+					&& scene.level.getBlockState(reused).isAir() && scene.level.getBlockState(lent).isAir()
+					&& scene.level.getBlockState(wall.east()).is(Blocks.WALL_TORCH) && lying().isEmpty(), "wrong blocks after rewind");
+		}));
+	}
+
+	private void place(BlockPos pos, Item item) {
+		user.getInventory().selected = user.getInventory().findSlotMatchingItem(new ItemStack(item));
+		helper.assertTrue(user.getMainHandItem().is(item), "missing block to place " + item);
+		use(user, pos.below());
+	}
+
+	private void pickUp(Item item) {
+		ItemEntity drop = lying(item);
+		drop.setNoPickUpDelay();
+		take(user, drop);
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 80, batch = BATCH + "fixtures")
+	public static void knockingOutAFrameAndTakingDownAnArmorStand(GameTestHelper helper) {
+		new WorldHistoryOriginsGameTests(helper, true).displays();
+	}
+
+	private void displays() {
+		ItemFrame frame = new ItemFrame(scene.level, scene.at(1, 2, 1), Direction.UP);
+		frame.setItem(new ItemStack(Items.EMERALD));
+		helper.assertTrue(scene.level.addFreshEntity(frame), "missing frame");
+		ArmorStand stand = helper.spawn(EntityType.ARMOR_STAND, new BlockPos(3, 2, 1));
+		WholeWorldSession session = mark("displays");
+		helper.runAfterDelay(1, () -> {
+			user.attack(frame);
+			helper.assertTrue(frame.isAlive() && frame.getItem().isEmpty(), "the hit must empty the frame");
+		});
+		helper.runAfterDelay(2, () -> pickUp(Items.EMERALD));
+		helper.runAfterDelay(3, () -> {
+			user.attack(stand);
+			if (stand.isAlive()) user.attack(stand);
+			helper.assertTrue(stand.isRemoved(), "the stand was not taken down");
+		});
+		helper.runAfterDelay(4, () -> {
+			pickUp(Items.ARMOR_STAND);
+			rewind(session, () -> {
+				count(user.getInventory(), Items.EMERALD, 1);
+				count(user.getInventory(), Items.ARMOR_STAND, 1);
+				helper.assertTrue(scene.level.getEntity(frame.getUUID()) instanceof ItemFrame back && back.getItem().isEmpty()
+						&& scene.level.getEntity(stand.getUUID()) == null && lying().isEmpty(), "a display returned with the item");
+			});
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "ejected")
+	public static void aDropperDispenserAndCrafterPayForTheirOutput(GameTestHelper helper) {
+		new WorldHistoryOriginsGameTests(helper, true).ejected();
+	}
+
+	private void ejected() {
+		BlockPos dropper = set(0, 2, Blocks.DROPPER);
+		BlockPos dispenser = set(2, 2, Blocks.DISPENSER);
+		BlockPos crafter = set(4, 2, Blocks.CRAFTER);
+		for (BlockPos pos : List.of(dropper, dispenser)) {
+			scene.level.setBlockAndUpdate(pos, scene.level.getBlockState(pos).setValue(DispenserBlock.FACING, Direction.NORTH));
+		}
+		stored(dropper).setItem(0, new ItemStack(Items.EMERALD));
+		stored(dispenser).setItem(0, new ItemStack(Items.DIAMOND));
+		stored(crafter).setItem(0, new ItemStack(Items.OAK_LOG));
+		WholeWorldSession session = mark("ejected");
+		helper.runAfterDelay(1, () -> {
+			for (BlockPos pos : List.of(dropper, dispenser, crafter)) {
+				scene.level.getBlockState(pos).tick(scene.level, pos, scene.level.getRandom());
+				helper.assertTrue(stored(pos).isEmpty(), "no output from " + pos);
+			}
+		});
+		helper.runAfterDelay(2, () -> {
+			pickUp(Items.EMERALD);
+			pickUp(Items.DIAMOND);
+			pickUp(Items.OAK_PLANKS);
+			rewind(session, () -> {
+				count(user.getInventory(), Items.EMERALD, 1);
+				count(user.getInventory(), Items.DIAMOND, 1);
+				count(user.getInventory(), Items.OAK_PLANKS, 4);
+				helper.assertTrue(stored(dropper).isEmpty() && stored(dispenser).isEmpty() && stored(crafter).isEmpty()
+						&& lying().isEmpty(), "an output was refunded");
+			});
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 100, batch = BATCH + "doors")
+	public static void twoDoorsInOneStackSpendBothPairsOfHalves(GameTestHelper helper) {
+		new WorldHistoryOriginsGameTests(helper, true).doors();
+	}
+
+	private void doors() {
+		List<BlockPos> doors = List.of(scene.at(2, 2, 3), scene.at(2, 2, 0));
+		for (BlockPos door : doors) {
+			scene.level.setBlock(door, Blocks.OAK_DOOR.defaultBlockState(), Block.UPDATE_CLIENTS);
+			scene.level.setBlock(door.above(), Blocks.OAK_DOOR.defaultBlockState()
+					.setValue(BlockStateProperties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.UPPER), Block.UPDATE_CLIENTS);
+		}
+		WholeWorldSession session = mark("door_pairs");
+		helper.runAfterDelay(1, () -> {
+			doors.forEach(pos -> helper.assertTrue(user.gameMode.destroyBlock(pos), "door was not mined"));
+			List<ItemEntity> drops = lying();
+			helper.assertTrue(drops.size() == 2, "each door should give one item");
+			for (ItemEntity door : drops) {
+				door.setNoGravity(true);
+				door.setDeltaMovement(Vec3.ZERO);
+				door.setPos(scene.at(2, 5, 2).getCenter());
+			}
+			scene.when(() -> lying().size() == 1 && lying(Items.OAK_DOOR).getItem().getCount() == 2, 60, "doors merge", () -> {
+				pickUp(Items.OAK_DOOR);
+				rewind(session, () -> {
+					count(user.getInventory(), Items.OAK_DOOR, 2);
+					for (BlockPos door : doors) {
+						helper.assertTrue(scene.level.getBlockState(door).isAir() && scene.level.getBlockState(door.above()).isAir(),
+								"one door paid twice and the other came back");
+					}
+				});
+			});
+		});
+	}
+
+	private BlockPos chute(BlockPos end) {
+		scene.level.setBlockAndUpdate(end.above(), Blocks.HOPPER.defaultBlockState());
+		((HopperBlockEntity) stored(end.above())).setCooldown(8);
+		BlockPos source = end.above(2);
+		scene.level.setBlockAndUpdate(source, Blocks.BARREL.defaultBlockState());
+		return source;
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 160, batch = BATCH + "refills")
+	public static void unchangedEndsOfHopperChainsKeepTheirTransfers(GameTestHelper helper) {
+		new WorldHistoryOriginsGameTests(helper, true).refills();
+	}
+
+	private void refills() {
+		BlockPos out = set(1, 1, Blocks.BARREL);
+		BlockPos in = chute(out);
+		BlockPos refilled = set(3, 1, Blocks.BARREL);
+		BlockPos supply = chute(refilled);
+		stored(refilled).setItem(0, new ItemStack(Items.EMERALD, 10));
+		stored(supply).setItem(0, new ItemStack(Items.EMERALD, 10));
+		ServerPlayer other = player(3.5, 3.5);
+		user.getInventory().setItem(0, new ItemStack(Items.IRON_INGOT, 10));
+		WholeWorldSession session = mark("refills");
+		helper.runAfterDelay(1, () -> {
+			carry(user, in, Items.IRON_INGOT);
+			carry(other, refilled, Items.EMERALD);
+			count(other.getInventory(), Items.EMERALD, 10);
+			scene.when(() -> stored(out).countItem(Items.IRON_INGOT) == 10
+					&& stored(refilled).countItem(Items.EMERALD) == 10, 120, "both hoppers finish", () -> {
+				carry(user, out, Items.IRON_INGOT);
+				rewind(session, () -> {
+					count(user.getInventory(), Items.IRON_INGOT, 10);
+					count(scene.online(other.getUUID()).getInventory(), Items.EMERALD, 0);
+					count(stored(refilled), Items.EMERALD, 20);
+					for (BlockPos empty : List.of(in, out, supply, out.above(), refilled.above())) {
+						helper.assertTrue(stored(empty).isEmpty(), "extra stock at " + empty);
+					}
+					helper.assertTrue(lying().isEmpty(), "loose stock from a hopper");
+				});
+			});
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "new_hopper")
+	public static void aNewHopperKeepsWhatItDrewFromTheOldChest(GameTestHelper helper) {
+		new WorldHistoryOriginsGameTests(helper, true).newHopper();
+	}
+
+	private void newHopper() {
+		BlockPos pos = scene.at(2, 2, 1);
+		scene.level.setBlockAndUpdate(pos.above(), Blocks.CHEST.defaultBlockState());
+		stored(pos.above()).setItem(0, new ItemStack(Items.REDSTONE, 3));
+		user.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.HOPPER));
+		WholeWorldSession session = mark("new_hopper");
+		helper.runAfterDelay(1, () -> {
+			use(user, pos.below());
+			scene.when(() -> stored(pos).countItem(Items.REDSTONE) == 3, 40, "the new hopper empties the chest", () ->
+					rewind(session, () -> {
+						count(stored(pos.above()), Items.REDSTONE, 0);
+						count(stored(pos), Items.REDSTONE, 3);
+						count(user.getInventory(), Items.HOPPER, 0);
+						helper.assertTrue(lying().isEmpty(), "the chest paid twice");
+					}));
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "bows")
+	public static void aPlainBowDoesNotCostTheChestItsEnchantedBow(GameTestHelper helper) {
+		new WorldHistoryOriginsGameTests(helper, true).bows();
+	}
+
+	private void bows() {
+		BlockPos end = set(2, 1, Blocks.BARREL);
+		BlockPos source = chute(end);
+		ItemStack enchanted = new ItemStack(Items.BOW);
+		enchanted.enchant(scene.level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.POWER), 1);
+		stored(end).setItem(0, enchanted.copy());
+		stored(source).setItem(0, new ItemStack(Items.BOW));
+		WholeWorldSession session = mark("bows");
+		helper.runAfterDelay(1, () -> scene.when(() -> stored(end).countItem(Items.BOW) == 2, 40, "the plain bow arrives", () -> {
+			AbstractContainerMenu menu = open(user, end);
+			helper.assertTrue(ItemStack.matches(menu.getSlot(1).getItem(), new ItemStack(Items.BOW)), "wrong bow in the second slot");
+			menu.clicked(1, 0, ClickType.QUICK_MOVE, user);
+			user.closeContainer();
+			rewind(session, () -> {
+				count(user.getInventory(), Items.BOW, 1);
+				count(stored(end), Items.BOW, 1);
+				helper.assertTrue(ItemStack.matches(stored(end).getItem(0), enchanted) && stored(source).isEmpty()
+						&& stored(end.above()).isEmpty(), "the enchanted bow paid for the plain one");
+			});
+		}));
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 100, batch = BATCH + "gathered")
+	public static void aHopperGatheredTheStackOfTheMark(GameTestHelper helper) {
+		new WorldHistoryOriginsGameTests(helper, true).gathered();
+	}
+
+	private void gathered() {
+		BlockPos end = set(2, 2, Blocks.BARREL);
+		BlockPos hopper = end.above();
+		scene.level.setBlockAndUpdate(hopper.above(), Blocks.AIR.defaultBlockState());
+		scene.level.setBlockAndUpdate(hopper, Blocks.HOPPER.defaultBlockState());
+		((HopperBlockEntity) stored(hopper)).setCooldown(8);
+		Vec3 at = hopper.above().getCenter();
+		ItemEntity stack = new ItemEntity(scene.level, at.x, at.y, at.z, new ItemStack(Items.QUARTZ, 6), 0, 0, 0);
+		stack.setNoGravity(true);
+		helper.assertTrue(scene.level.addFreshEntity(stack), "the quartz did not enter the world");
+		WholeWorldSession session = mark("gathered");
+		helper.runAfterDelay(1, () -> {
+			helper.assertTrue(stack.isAlive(), "the stack must still be loose at the mark");
+			// After taking the stack the hopper still needs six separate eight-tick pushes.
+			scene.when(() -> stored(end).countItem(Items.QUARTZ) == 6, 80, "the hopper gathers the quartz", () -> {
+				carry(user, end, Items.QUARTZ);
+				rewind(session, () -> {
+					count(user.getInventory(), Items.QUARTZ, 6);
+					helper.assertTrue(stored(end).isEmpty() && stored(hopper).isEmpty() && lying().isEmpty()
+							&& scene.level.getEntity(stack.getUUID()) == null, "the gathered quartz came back a second time");
+				});
+			});
+		});
+	}
+
+	@NoGameTestChunkMargin
+	@GameTest(template = "empty", timeoutTicks = 700, batch = BATCH + "stored")
+	public static void aHopperFedFurnaceAndAnUnloadedChainKeepTheirStock(GameTestHelper helper) {
+		new WorldHistoryOriginsGameTests(helper, true).storedChain();
+	}
+
+	private void storedChain() {
+		ChunkPos cold = new ChunkPos(GameTestChunkTickets.offGridCell(helper, 38));
+		ChunkPos center = new ChunkPos(cold.x + 8, cold.z);
+		ChunkPos hot = new ChunkPos(center.x + 8, center.z);
+		GameTestChunkTickets tickets = new GameTestChunkTickets(helper).holdChunk(cold);
+		new GameTestChunkTickets(helper).holdChunk(hot);
+		BlockPos end = WorldHistorySquareGameTests.in(scene, cold, 6, 6);
+		BlockPos source = chuteWithBarrel(end);
+		stored(source).setItem(0, new ItemStack(Items.GOLD_INGOT));
+		BlockPos stone = end.east(4);
+		scene.level.setBlockAndUpdate(stone.below(), Blocks.STONE.defaultBlockState());
+		BlockPos furnace = WorldHistorySquareGameTests.in(scene, hot, 6, 6);
+		scene.level.setBlockAndUpdate(furnace, Blocks.FURNACE.defaultBlockState());
+		stored(furnace).setItem(1, new ItemStack(Items.COAL));
+		BlockPos input = chute(furnace);
+		scene.afterTest(() -> {
+			WorldHistoryDataGameTests.clearFarPlace(scene.level, cold, source, end.above(), end, stone, stone.below());
+			WorldHistoryDataGameTests.clearFarPlace(scene.level, hot, input, furnace.above(), furnace);
+		});
+		WorldHistorySquareGameTests.send(user, stone.south(2));
+		user.getInventory().setItem(0, new ItemStack(Items.COBBLESTONE));
+		user.getInventory().setItem(1, new ItemStack(Items.RAW_IRON));
+		WholeWorldSession session = scene.open(WholeWorldRequest.of(JojoMod.resLoc("gametest_square_stored_chain"), null,
+				new WholeWorldRequest.Square(scene.level.dimension(), center, 8)));
+		helper.runAfterDelay(1, () -> {
+			use(user, stone.below());
+			scene.when(() -> stored(end).countItem(Items.GOLD_INGOT) == 1, 50, "the cold chain finishes", () -> {
+				WorldHistorySquareGameTests.send(user, furnace.south(2));
+				// The scene has no client to acknowledge the teleport and move the player's chunk tickets.
+				scene.level.getChunkSource().move(user);
+				tickets.release();
+				carry(user, input, Items.RAW_IRON);
+				count(stored(input), Items.RAW_IRON, 1);
+				scene.when(() -> stored(furnace).countItem(Items.IRON_INGOT) == 1, 260, "the hopper feeds the furnace", () ->
+						scene.when(() -> LoadedChunks.find(scene.level, cold.toLong()) == null, 300, "the cold chunk unloads", () -> {
+					carry(user, furnace, Items.IRON_INGOT);
+					rewind(session, () -> {
+						helper.assertTrue(LoadedChunks.find(scene.level, cold.toLong()) == null, "the rewind loaded the cold chunk");
+						count(user.getInventory(), Items.COBBLESTONE, 0);
+						count(user.getInventory(), Items.IRON_INGOT, 1);
+						count(user.getInventory(), Items.RAW_IRON, 0);
+						count(stored(furnace), Items.RAW_IRON, 0);
+						helper.assertTrue(stored(input).isEmpty() && stored(furnace.above()).isEmpty(), "ore returned to the feed");
+						tickets.holdChunk(cold);
+						helper.assertTrue(scene.level.getBlockState(stone).is(Blocks.COBBLESTONE), "the stored block was removed");
+						count(stored(source), Items.GOLD_INGOT, 0);
+						count(stored(end), Items.GOLD_INGOT, 1);
+					});
+				}));
+			});
+		});
+	}
+
+	private BlockPos chuteWithBarrel(BlockPos end) {
+		scene.level.setBlockAndUpdate(end, Blocks.BARREL.defaultBlockState());
+		return chute(end);
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 100, batch = BATCH + "many_pickups")
+	public static void fiveHundredPickupsAmongTwentyThousandChanges(GameTestHelper helper) {
+		new WorldHistoryOriginsGameTests(helper, true).manyPickups();
+	}
+
+	private void manyPickups() {
+		ChunkPos chunk = WorldHistorySquareGameTests.farChunk(scene);
+		BlockPos first = chunk.getBlockAt(3, scene.level.getMinBuildHeight() + 30, 3);
+		BlockPos last = first.offset(9, 199, 9);
+		WorldHistorySquareGameTests.send(user, first.offset(-1, 2, 5));
+		scene.afterTest(() -> {
+			for (BlockPos pos : BlockPos.betweenClosed(first, last)) {
+				scene.level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+			}
+			WorldHistoryDataGameTests.clearFarPlace(scene.level, chunk);
+		});
+		for (BlockPos pos : BlockPos.betweenClosed(first, last)) {
+			Block block = pos.getY() < first.getY() + 5 ? Blocks.OAK_PLANKS : Blocks.STONE;
+			scene.level.setBlock(pos, block.defaultBlockState(), Block.UPDATE_CLIENTS);
+		}
+		WholeWorldSession session = scene.open(WholeWorldRequest.of(JojoMod.resLoc("gametest_square_many_pickups"), null,
+				new WholeWorldRequest.Square(scene.level.dimension(), chunk, 0)));
+		helper.runAfterDelay(1, () -> {
+			for (BlockPos pos : BlockPos.betweenClosed(first, last)) {
+				if (pos.getY() < first.getY() + 5) scene.level.destroyBlock(pos.immutable(), true);
+				else scene.level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+			}
+			List<ItemEntity> drops = scene.level.getEntitiesOfClass(ItemEntity.class, AABB.encapsulatingFullBlocks(first, last).inflate(2),
+					item -> item.getItem().is(Items.OAK_PLANKS));
+			helper.assertTrue(drops.size() == 500 && session.usage().journalledBlocks() == 20_000,
+					"expected 500 separate drops and 20,000 changes, got " + drops.size() + " and " + session.usage());
+			drops.forEach(ItemEntity::setNeverPickUp);
+			helper.runAfterDelay(1, () -> {
+				for (ItemEntity drop : drops) {
+					drop.setNoPickUpDelay();
+					take(user, drop);
+				}
+				count(user.getInventory(), Items.OAK_PLANKS, 500);
+				rewind(session, () -> {
+					count(user.getInventory(), Items.OAK_PLANKS, 500);
+					helper.assertTrue(scene.summary.blocksRestored() == 19_500, "wrong number restored " + scene.summary);
+					JojoMod.LOGGER.info("Square rewind of 500 pickups and 20000 cells staged in {} ms",
+							scene.summary.stageNanos() / 1_000_000.0);
+				});
+			});
 		});
 	}
 

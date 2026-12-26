@@ -53,12 +53,14 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.Container;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.CampfireBlockEntity;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.storage.DerivedLevelData;
@@ -542,6 +544,7 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 		long pos = chunk.getPos().toLong();
 		if (image.seen.contains(pos)) {
 			image.unloadedChanged.remove(pos);
+			image.storedContainers.remove(pos);
 		}
 		else if (!ranged() || image.nearPlayers.contains(pos)) {
 			// unloaded since the mark: what it holds now is what it held then
@@ -559,6 +562,12 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 		ChunkImage marked = image.chunks.get(pos);
 		if ((page != null && !page.isEmpty()) || Sampler.differs(chunk, marked, level.registryAccess())) {
 			image.unloadedChanged.add(pos);
+			if (ofSquare()) {
+				long[] containers = chunk.getBlockEntities().values().stream()
+						.filter(block -> block instanceof Container || block instanceof CampfireBlockEntity)
+						.mapToLong(block -> block.getBlockPos().asLong()).toArray();
+				if (containers.length > 0) image.storedContainers.put(pos, containers);
+			}
 			if (marked != null) {
 				marked.chunkUnloaded();
 			}
