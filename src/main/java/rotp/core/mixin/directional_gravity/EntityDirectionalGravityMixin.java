@@ -449,11 +449,12 @@ public abstract class EntityDirectionalGravityMixin
 		Vec3 local = DirectionalGravityTransforms.toLocal(
 				jojo_ripples$moveGravity,
 				jojo_ripples$actualMovement);
-		BlockState state = entity.level().getBlockState(
-				entity.getOnPos());
+		BlockPos pos = entity.getOnPos();
+		var chunk = entity.level().getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+		BlockState state = chunk == null ? null : chunk.getBlockState(pos);
 		double localVertical =
-				state.is(BlockTags.CLIMBABLE)
-						|| state.is(Blocks.POWDER_SNOW)
+				state != null && (state.is(BlockTags.CLIMBABLE)
+						|| state.is(Blocks.POWDER_SNOW))
 				? local.y : 0.0;
 		return Math.sqrt(local.x * local.x
 				+ localVertical * localVertical

@@ -24,7 +24,13 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.CollisionContext;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -33,6 +39,39 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public final class AimInAbsentChunkGameTests {
 	private AimInAbsentChunkGameTests() {}
+
+	@NoGameTestChunkMargin
+	@GameTest(template = "empty", batch = "aim_loaded_edge")
+	public static void aimEndsAtTheLastLoadedBlockAndStillHitsItsOutline(GameTestHelper helper) {
+		ServerLevel level = helper.getLevel();
+		ServerChunkCache chunks = level.getChunkSource();
+		ChunkPos home = new ChunkPos(helper.absolutePos(BlockPos.ZERO));
+		int coldX = home.x;
+		while (coldX < home.x + 40 && chunks.getChunkNow(coldX, home.z) != null) coldX++;
+		var chunk = chunks.getChunkNow(coldX - 1, home.z);
+		helper.assertTrue(chunk != null && chunks.getChunkNow(coldX, home.z) == null, "No unloaded edge");
+		BlockPos edge = chunk.getPos().getBlockAt(15, level.getMaxBuildHeight() - 16, 8);
+		Vec3 from = Vec3.atCenterOf(edge.west(2));
+		Vec3 to = from.add(32, 0, 0);
+		ClipContext ray = new ClipContext(from, to, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, CollisionContext.empty());
+		int before = chunks.getLoadedChunksCount();
+		var miss = HitResultUtil.clipBlocks(ray, level);
+		helper.assertTrue(miss.getType() == HitResult.Type.MISS && miss.getBlockPos().equals(edge)
+				&& Math.abs(miss.getLocation().x - edge.getX() - 1) < 1.0E-6, "Aim did not stop at the edge: " + miss);
+		var section = chunk.getSection(chunk.getSectionIndex(edge.getY()));
+		var original = section.setBlockState(15, edge.getY() & 15, 8, Blocks.STONE.defaultBlockState());
+		try {
+			var hit = HitResultUtil.clipBlocks(ray, level);
+			helper.assertTrue(hit.getType() == HitResult.Type.BLOCK && hit.getBlockPos().equals(edge)
+					&& hit.getDirection() == Direction.WEST, "Lost the last loaded block's face");
+			helper.assertTrue(chunks.getChunkNow(coldX, home.z) == null && chunks.getLoadedChunksCount() == before,
+					"Aim loaded its missing neighbor");
+		}
+		finally {
+			section.setBlockState(15, edge.getY() & 15, 8, original);
+		}
+		helper.succeed();
+	}
 
 	// every rule that reads an aimed block, and a punch pressed at one, each at a far block of its own chunk
 	@GameTest(template = "empty", timeoutTicks = 20, batch = "aim_in_absent_chunk")

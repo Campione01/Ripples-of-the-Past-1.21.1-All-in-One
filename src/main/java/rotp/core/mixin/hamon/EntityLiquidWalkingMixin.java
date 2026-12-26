@@ -12,6 +12,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.AABB;
@@ -57,9 +58,14 @@ public class EntityLiquidWalkingMixin {
 
 		double fluidStepHeight = entity.onGround() ? Math.max(1.0D, entity.maxUpStep()) : 0.0D;
 		for (Vec3 point : points) {
+			BlockGetter column = entity.level().isClientSide() ? entity.level() : entity.level().getChunkSource()
+					.getChunkNow(Mth.floor(point.x) >> 4, Mth.floor(point.z) >> 4);
+			if (column == null) {
+				continue;
+			}
 			for (int i = 0; ; --i) {
 				BlockPos landingPos = BlockPos.containing(point.x, point.y + i + fluidStepHeight, point.z);
-				FluidState landingState = entity.level().getFluidState(landingPos);
+				FluidState landingState = column.getFluidState(landingPos);
 				double distanceToFluidSurface = landingPos.getY() + landingState.getOwnHeight() - entity.getY();
 				double limitingVelocity = originalDisplacement.y;
 
@@ -94,11 +100,15 @@ public class EntityLiquidWalkingMixin {
 			for (int x = minX; x < maxX; ++x) {
 				for (int y = minY; y < maxY; ++y) {
 					for (int z = minZ; z < maxZ; ++z) {
+						BlockGetter column = world.isClientSide() ? world : world.getChunkSource().getChunkNow(x >> 4, z >> 4);
+						if (column == null) {
+							continue;
+						}
 						mutable.set(x, y, z);
-						FluidState fluidState = world.getFluidState(mutable);
+						FluidState fluidState = column.getFluidState(mutable);
 
 						if (!fluidState.isEmpty()) {
-							double surfaceY = fluidState.getHeight(world, mutable) + y;
+							double surfaceY = fluidState.getHeight(column, mutable) + y;
 							if (surfaceY >= box.minY) {
 								return true;
 							}

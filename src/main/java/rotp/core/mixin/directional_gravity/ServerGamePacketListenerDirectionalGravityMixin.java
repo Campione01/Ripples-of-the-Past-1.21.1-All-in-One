@@ -13,6 +13,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import rotp.core.api.gravity.DirectionalGravityApi;
 import rotp.core.api.gravity.DirectionalGravityTransforms;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.server.level.ServerPlayer;
@@ -111,8 +112,11 @@ public abstract class ServerGamePacketListenerDirectionalGravityMixin {
 						direction.getNormal()).scale(0.55);
 		AABB box = entity.getBoundingBox()
 				.inflate(0.0625).expandTowards(probe);
-		boolean noBlocks = entity.level().getBlockStates(box)
-				.allMatch(state -> state.isAir());
+		var chunks = entity.level().getChunkSource();
+		boolean noBlocks = BlockPos.betweenClosedStream(box).allMatch(pos -> {
+			var chunk = chunks.getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+			return chunk == null || chunk.getBlockState(pos).isAir();
+		});
 		return noBlocks && (direction == Direction.DOWN
 				|| jojo_ripples$packetResidualLocalVertical
 						>= -0.03125);

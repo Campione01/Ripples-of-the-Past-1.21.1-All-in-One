@@ -235,7 +235,7 @@ public final class StandPrecisionRay {
 		BlockHitResult wall = HitResultUtil.clipBlocks(new ClipContext(from, to,
 				ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, CollisionContext.of(aiming)), aiming.level());
 		if (wall.getType() == HitResult.Type.MISS) {
-			return Double.MAX_VALUE;
+			return wall.getLocation().equals(to) ? Double.MAX_VALUE : from.distanceToSqr(wall.getLocation());
 		}
 		Vec3 wallPos = new AABB(wall.getBlockPos()).clip(from, to).orElse(wall.getLocation());
 		return from.distanceToSqr(wallPos);
