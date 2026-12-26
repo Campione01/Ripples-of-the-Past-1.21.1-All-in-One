@@ -250,6 +250,40 @@ public final class StandNullificationGameTests {
 		}
 	}
 
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void onlyStandHarmReleasesOneSealedPlayerAlive(GameTestHelper helper) {
+		Scene scene = new Scene(helper);
+		try {
+			var user = scene.place(new AngeloRockPossessionGameTests.RecordingPlayer(scene.level, "RockZero"), CENTRE);
+			Vec3 besideUser = new Vec3(2.5D, 2.0D, 2.5D);
+			var other = scene.place(new AngeloRockPossessionGameTests.RecordingPlayer(scene.level, "RockBeside"), besideUser);
+			user.setGameMode(GameType.SURVIVAL);
+			other.setGameMode(GameType.SURVIVAL);
+			var power = PowerClass.STAND.attachGet(user);
+			power.setStand(JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc("gold_experience")));
+			var stand = power.getStandInstance().orElseThrow();
+			var rock = scene.place(new AngeloRockEntity(ModEntityTypes.ANGELO_ROCK.get(), scene.level), CENTRE);
+			var beside = scene.place(new AngeloRockEntity(ModEntityTypes.ANGELO_ROCK.get(), scene.level), besideUser);
+			LivingComponentPossession.setPossessionTarget(user, rock, LivingComponentPossession.ANGELO_ROCK);
+			LivingComponentPossession.setPossessionTarget(other, beside, LivingComponentPossession.ANGELO_ROCK);
+			StandNullificationEvent.postStandTarget(other, user, SOURCE);
+			helper.assertTrue(user.isSpectator() && LivingComponentPossession.getEntityPossessedBy(user) == rock,
+					"Ordinary target nullification opened the rock");
+			StandNullificationEvent.postStandHarm(user, user, SOURCE);
+			helper.assertTrue(user.isAlive() && user.hurtSources.isEmpty() && !user.noPhysics
+							&& user.gameMode.getGameModeForPlayer() == GameType.SURVIVAL
+							&& !LivingComponentPossession.isHeldByPossession(user)
+							&& StandPower.get(user).getStandInstance().orElseThrow() == stand,
+					"Undoing the seal did not return the living player and Stand");
+			helper.assertTrue(other.isSpectator() && LivingComponentPossession.getEntityPossessedBy(other) == beside,
+					"Releasing one player opened the other rock");
+			helper.succeed();
+		}
+		finally {
+			scene.close();
+		}
+	}
+
 	/*
 	 * Status effects (owner decisions 1 and 3): a player in range loses every effect, a hostile creature its beneficial
 	 * ones; the caster's, a passive creature's and a player's above the range stay. A creature an answer let go of high in
