@@ -248,11 +248,15 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 			for (MoveGroup group : scheme.moveGroups.values()) {
 				if (groupNames) y += 10;
 				for (Hotbar hotbar : group.hotbars) {
+					int shown = 0;
 					for (int i = 0; i < hotbar.layout.size(); i++) {
+						Ability ability = slotAbility(hotbar.layout.get(i));
+						if (ability != null && ability.isUntoldWhileUnavailable() && !ability.isAbilityAvailable(editedPower)) continue;
 						slotPositions.add(new SlotPos(group, hotbar, i,
-								EDITOR_X + (i % HOTBAR_SLOTS_IN_ROW) * SLOT_WIDTH, y + (i / HOTBAR_SLOTS_IN_ROW) * SLOT_HEIGHT));
+								EDITOR_X + (shown % HOTBAR_SLOTS_IN_ROW) * SLOT_WIDTH, y + (shown / HOTBAR_SLOTS_IN_ROW) * SLOT_HEIGHT));
+						shown++;
 					}
-					int rows = Math.max(1, (hotbar.layout.size() + HOTBAR_SLOTS_IN_ROW - 1) / HOTBAR_SLOTS_IN_ROW);
+					int rows = Math.max(1, (shown + HOTBAR_SLOTS_IN_ROW - 1) / HOTBAR_SLOTS_IN_ROW);
 					y += rows * SLOT_HEIGHT + 4;
 				}
 				for (Bind bind : group.binds) {

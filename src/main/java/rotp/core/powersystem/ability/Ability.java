@@ -153,6 +153,14 @@ public class Ability {
 	}
 
 	/**
+	 * Whether the controls screen leaves out this ability's hotbar slot while {@link #isAbilityAvailable(Power)} is
+	 * false. For an ability the player is not told of before it can be used; every other slot stays there to be ordered.
+	 */
+	public boolean isUntoldWhileUnavailable() {
+		return false;
+	}
+
+	/**
 	 * Marks this ability as a passive skill: it acts by itself and no key uses it. The Stand skills screen lists it
 	 * under its passive skills with its description ({@code <namespace>.ability.<name>.desc}), whether its Resolve level
 	 * is reached and its cooldown; it is not offered on the controls screen. In a moveset:
