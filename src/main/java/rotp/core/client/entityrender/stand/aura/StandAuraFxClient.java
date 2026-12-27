@@ -34,7 +34,11 @@ public final class StandAuraFxClient {
     }
 
     public static void queue(Entity entity, Integer color, StandAuraFx.Style style) {
-        StandAuraRenderRequests.queue(entity, color, style);
+        queue(entity, color, style, 1.0F);
+    }
+
+    public static void queue(Entity entity, Integer color, StandAuraFx.Style style, float strength) {
+        StandAuraRenderRequests.queue(entity, color, style, strength);
     }
 
     private static ResourceLocation id(String path) {

@@ -20,6 +20,7 @@ public final class StandAuraFxIntegrationSmokeTest {
         verifyPersistence();
         verifyIdentityQueue();
         verifyMistRequests();
+        verifyStrength();
         verifySkinOptOut();
         verifyMistParameters();
         verifyMistPuffParity();
@@ -163,6 +164,26 @@ public final class StandAuraFxIntegrationSmokeTest {
                 "a skin with no aura still got a mist");
         check(!new StandAuraRenderRequests.Decision(true, 0x123456).mist(),
                 "the two-value decision is not the normal aura");
+    }
+
+    /** Who asks without a strength gets the whole aura; a strength is held to 0 to 1 and goes with its request. */
+    private static void verifyStrength() {
+        FrameRequestQueue<EqualTarget> queue = new FrameRequestQueue<>();
+        EqualTarget body = new EqualTarget("body");
+        queue.queue(body, 0x123456);
+        check(queue.consume(body).strength() == 1.0F, "a request without a strength is not the whole aura");
+        queue.queue(body, null);
+        check(queue.consume(body).strength() == 1.0F, "a default request is not the whole aura");
+        check(new StandAuraRenderRequests.Decision(true, 0x123456).strength() == 1.0F
+                        && new StandAuraRenderRequests.Decision(true, 0x123456, StandAuraFx.Style.MIST).strength() == 1.0F,
+                "a decision without a strength is not the whole aura");
+        queue.queue(body, 0x123456, StandAuraFx.Style.NORMAL, 0.25F);
+        queue.queue(body, null);
+        check(queue.consume(body).strength() == 0.25F, "a default request changed the strength that was asked for");
+        for (float[] asked : new float[][] {{-1.0F, 0.0F}, {0.0F, 0.0F}, {1.0F, 1.0F}, {3.0F, 1.0F}, {Float.NaN, 0.0F}}) {
+            queue.queue(body, 0x123456, StandAuraFx.Style.NORMAL, asked[0]);
+            check(queue.consume(body).strength() == asked[1], "the strength " + asked[0] + " was not held to 0 to 1");
+        }
     }
 
     private static void verifySkinOptOut() {
@@ -430,7 +451,10 @@ public final class StandAuraFxIntegrationSmokeTest {
         require(api, "public static void renderAura(Entity entity, int auraColor, Style style)");
         require(api, "StandAuraFxClient.queue(entity, auraColor & 0xFFFFFF, Objects.requireNonNull(style, \"style\"));");
         require(api, "StandAuraFxClient.queue(entity, null, Style.NORMAL);");
-        require(requests, "return new Decision(true, request.color(), request.style());");
+        require(api, "public static void renderAura(Entity entity, int auraColor, Style style, float strength)");
+        require(requests, "return new Decision(true, request.color(), request.style(), request.strength());");
+        requireOrder(layer, "alpha *= decision.strength();", "if (alpha <= 0.0F) {", "StandAuraMaskCompositor.queue(");
+        requireOrder(livingLayer, "float strength = decision.strength();", "strength <= 0.0F", "StandAuraMaskCompositor.queue(");
         require(requests, "StandAuraMist.endFrame();");
         require(requests, "StandAuraMist.clear();");
         requireOrder(compositor, "boolean mist = style == StandAuraFx.Style.MIST;",
@@ -443,11 +467,11 @@ public final class StandAuraFxIntegrationSmokeTest {
                 + "group.color(),group.alpha());}else{StandAuraShaders.applyCompositeUniforms(");
         require(compact(compositor), "ShaderInstanceshader=mist?StandAuraShaders.mist():StandAuraShaders.composite();"
                 + "if(shader==null){return;}");
-        require(shell, "StandAuraMaskCompositor.queue(entity, color, 1.0F, decision.style());");
+        require(shell, "StandAuraMaskCompositor.queue(entity, color, decision.strength(), decision.style());");
         requireOrder(layer, "entity, color, alpha, decision.style())) {", "if (decision.mist()) {",
                 "StandAuraMist.render(");
         requireOrder(layer, "StandAuraMist.render(", "return;", "ModRenderTypes.standTranslucent(texture, false)");
-        requireOrder(livingLayer, "entity, color, 1.0F, decision.style())) {", "if (decision.mist()) {",
+        requireOrder(livingLayer, "entity, color, strength, decision.style())) {", "if (decision.mist()) {",
                 "StandAuraMist.render(");
         requireOrder(livingLayer, "StandAuraMist.render(", "return;", "ModRenderTypes.standTranslucent(texture(entity))");
         requireOrder(mist, "if (EntityMaskPostEffect.isCapturePass()", "|| ClientRenderCompatibility.isIrisShadowPass()",

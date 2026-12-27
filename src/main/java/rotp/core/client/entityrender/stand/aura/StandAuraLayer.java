@@ -68,6 +68,7 @@ public final class StandAuraLayer<
         float alpha = state.visualContext != null
                 ? state.visualContext.effectiveAlpha()
                 : state.alpha;
+        alpha *= decision.strength();
         if (alpha <= 0.0F) {
             return;
         }
