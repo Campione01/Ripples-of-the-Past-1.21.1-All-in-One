@@ -7,6 +7,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -61,6 +62,7 @@ import rotp.core.client.entityrender.parsemodel.ParseModEntityModel.ModelFormat;
 import rotp.core.client.entityrender.stand.StandWeaponHold.InHand;
 import rotp.core.client.entityrender.stand.StandWeaponHold.Place;
 import rotp.core.client.entityrender.stand.StandWeaponHold.Stands;
+import rotp.core.client.rendertype.AlphaMultiBufferSource;
 import rotp.core.compat.v1_21_4.missingmethods.Model_1_21_2plus;
 import rotp.core.compat.v1_21_4.renderstate.RenderStateCrutches;
 import rotp.core.config.client.BarrageAfterimageStyle;
@@ -71,9 +73,13 @@ import rotp.core.subsystems.entity_useitem.VanillaItemUseAsAction;
 
 import net.minecraft.SharedConstants;
 import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.Sheets;
 import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.renderer.block.model.ItemOverrides;
 import net.minecraft.client.renderer.block.model.ItemTransform;
+import net.minecraft.client.renderer.entity.ItemRenderer;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.core.Direction;
@@ -93,8 +99,9 @@ import net.neoforged.fml.loading.LoadingModList;
 
 /**
  * A Stand's weapon as it is drawn: Silver Chariot's rapier in the left hand, where an item sits in a hand by the resource
- * files, how large it is in the hand of a small Stand, a SlashBlade sword against a vanilla one, and the weapon in the barrage's afterimages. The rigs and clips are the
- * core's files. What the picture looks like stays with the in-game pass.
+ * files, how large it is in the hand of a small Stand, a SlashBlade sword against a vanilla one, an item's glint, and the
+ * weapon in the barrage's afterimages. The rigs and clips are the core's files. What the picture looks like stays with the
+ * in-game pass.
  */
 public final class StandWeaponDrawingSmokeTest {
 	private static final Path SKINS = Path.of("src/main/resources/assets/jojo_ripples/stand_skins");
@@ -118,6 +125,7 @@ public final class StandWeaponDrawingSmokeTest {
 		verifyASlashBladeSwordLiesAsAVanillaOne();
 		verifyWeaponsInAfterimages();
 		verifyFaintSwingsHaveNoLine();
+		verifyAGlintFollowsItsItem();
 		verifyAnItemClipAimsWhatIsHeld();
 		verifyTheRotatedCubesOfTheTrunk();
 		System.out.println("Stand weapon drawing checks passed; the picture itself is for the in-game pass");
@@ -577,6 +585,99 @@ public final class StandWeaponDrawingSmokeTest {
 			int before = line.drawn.size();
 			rig("star_platinum").render(new PoseStack(), both, 0, 0, -1);
 			check(line.drawn.size() > before, "the Stand's own arms leave the line after a swing at " + completion);
+		}
+	}
+
+	/** A glint shows only at the exact depth of its item, so where the item goes to the Stand queue it has to follow it there. */
+	private static void verifyAGlintFollowsItsItem() throws ReflectiveOperationException {
+		RenderType sheet = Sheets.cutoutBlockSheet();
+		RenderType ownTexture = RenderType.entitySolid(ResourceLocation.withDefaultNamespace("textures/entity/trident.png"));
+		StandEntityRenderState state = new StandEntityRenderState();
+		state.surfaceDrawGroup = new Object();
+		RenderStateCrutches.Snapshot before = RenderStateCrutches.pushStand(state);
+		try {
+			for (boolean noEntity : new boolean[] {true, false}) {
+				OneBuffer faded = new OneBuffer();
+				faded.drawItem(0.75F, sheet, noEntity, true);
+				RenderType vanillas = noEntity ? RenderType.glint() : RenderType.entityGlintDirect();
+				check(faded.types.size() == 3 && faded.types.get(0) == vanillas && faded.buffers.get(0).drawn.isEmpty(),
+						"a glint on an item in the Stand queue is drawn before it all the same: " + faded.types);
+				RenderType item = faded.types.get(1);
+				RenderType glint = faded.types.get(2);
+				check(item.getClass() == glint.getClass() && queued(item, "groupKey") == state.surfaceDrawGroup
+								&& queued(glint, "groupKey") == state.surfaceDrawGroup && (int) queued(item, "emissionOrder") < (int) queued(glint, "emissionOrder")
+								&& glint.toString().contains(noEntity ? "queued_layer_glint" : "queued_layer_entity_glint_direct"),
+						"the glint does not follow its item in the Stand queue: " + faded.types);
+				List<Corner> ofItem = faded.buffers.get(1).drawn;
+				List<Corner> ofGlint = faded.buffers.get(2).drawn;
+				check(ofItem.size() == 4 && ofGlint.size() == 4, "of 4 corners the item has " + ofItem.size() + ", its glint " + ofGlint.size());
+				for (int i = 0; i < 4; i++) {
+					check(ofItem.get(i).pos.equals(ofGlint.get(i).pos) && ofItem.get(i).u == ofGlint.get(i).u && ofItem.get(i).v == ofGlint.get(i).v,
+							"corner " + i + " of the glint is not that of the item");
+				}
+				check(Math.abs(Math.pow(faded.light / 255.0, 2) - 0.75) < 0.01, "at an opacity of 0.75 the glint has the light " + faded.light);
+
+				OneBuffer whole = new OneBuffer();
+				whole.drawItem(1, sheet, noEntity, true);
+				check(whole.types.equals(List.of(vanillas, sheet)) && whole.buffers.get(0).drawn.size() == 4, "at full opacity a glint is not vanilla's: " + whole.types);
+				OneBuffer own = new OneBuffer();
+				own.drawItem(0.75F, ownTexture, noEntity, true);
+				check(own.types.equals(List.of(vanillas, ownTexture)) && own.buffers.get(0).drawn.size() == 4,
+						"the glint of an item outside the queue is not vanilla's: " + own.types);
+			}
+			OneBuffer plain = new OneBuffer();
+			plain.drawItem(0.75F, sheet, true, false);
+			check(plain.types.size() == 1 && plain.buffers.getFirst().drawn.size() == 4, "an item without a glint is drawn in " + plain.types);
+		}
+		finally {
+			RenderStateCrutches.restore(before);
+		}
+	}
+
+	private static Object queued(RenderType type, String field) throws ReflectiveOperationException {
+		Field queued = type.getClass().getDeclaredField(field);
+		queued.setAccessible(true);
+		return queued.get(type);
+	}
+
+	/** As the game's buffer source has it: glints have a buffer of their own, the other types share one, and the next of them ends the last. */
+	private static final class OneBuffer implements MultiBufferSource {
+		final List<RenderType> types = new ArrayList<>();
+		final List<Recorder> buffers = new ArrayList<>();
+		int light;
+		@Nullable private Recorder shared;
+
+		@Override
+		public VertexConsumer getBuffer(RenderType type) {
+			Recorder buffer = new Recorder();
+			types.add(type);
+			buffers.add(buffer);
+			if (type == RenderType.glint() || type == RenderType.entityGlintDirect()) {
+				return buffer;
+			}
+			shared = buffer;
+			return new VertexConsumer() {
+				private VertexConsumer open() {
+					check(shared == buffer, "written into a buffer that had ended: " + type);
+					return buffer;
+				}
+				@Override public VertexConsumer addVertex(float x, float y, float z) { open().addVertex(x, y, z); return this; }
+				@Override public VertexConsumer setColor(int red, int green, int blue, int alpha) { light = red; return this; }
+				@Override public VertexConsumer setUv(float u, float v) { open().setUv(u, v); return this; }
+				@Override public VertexConsumer setUv1(int u, int v) { return this; }
+				@Override public VertexConsumer setUv2(int u, int v) { return this; }
+				@Override public VertexConsumer setNormal(float x, float y, float z) { open().setNormal(x, y, z); return this; }
+			};
+		}
+
+		/** One face, through what vanilla draws an item in. */
+		void drawItem(float opacity, RenderType type, boolean noEntity, boolean glint) {
+			AlphaMultiBufferSource items = AlphaMultiBufferSource.wrapItems(this, opacity);
+			VertexConsumer vertices = ItemRenderer.getFoilBufferDirect(items, type, noEntity, glint);
+			for (int i = 0; i < 4; i++) {
+				vertices.addVertex(i, 2, 3, -1, i / 4.0F, 0.5F, 0, 0, 0, 1, 0);
+			}
+			items.endItem();
 		}
 	}
 
