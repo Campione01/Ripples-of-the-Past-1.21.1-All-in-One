@@ -234,7 +234,7 @@ public final class TimeFlowBudgetGameTests {
 		ChunkPos pos = chunk.getPos();
 		int cost = 1;
 		for (var section : chunk.getSections()) if (section.isRandomlyTicking()) cost++;
-		int quota = 1024 / cost;
+		int quota = LevelTickRateState.MAX_EXTRA_REGIONAL_RANDOM_TICKS / cost;
 		int speed = quota + 4;
 		long before = LevelTickRateState.randomPhase(level, pos.x, pos.z).totalExecuted();
 		UUID field = addField(level, pos, 2, List.of());
@@ -262,6 +262,33 @@ public final class TimeFlowBudgetGameTests {
 			var phase = LevelTickRateState.randomPhase(level, pos.x, pos.z);
 			helper.assertTrue(applied == 3 + next.owed() && phase.totalExecuted() - before == speed && phase.owed() == 0,
 					"Field removal lost or duplicated pending random work " + phase);
+			helper.succeed();
+		});
+	}
+
+	@GameTest(template = "empty", batch = "time_flow_budget_random_debt")
+	public static void afterALongFieldAChunkIsPaidNoMoreThanAMinute(GameTestHelper helper) {
+		ServerLevel level = helper.getLevel();
+		var chunk = level.getChunkAt(helper.absolutePos(new BlockPos(1, 1, 1)));
+		ChunkPos pos = chunk.getPos();
+		int speed = 3;
+		long minute = (long) LevelTickRateState.RANDOM_DEBT_TICKS * speed;
+		UUID field = addField(level, pos, 64, List.of());
+		try {
+			// far more than the budget of this tick and the minute together
+			for (int visit = 0; visit < 200; visit++) LevelTickRateState.randomTickSpeed(level, chunk, speed);
+		}
+		finally {
+			TimeFlowFields.remove(level.getServer(), field);
+		}
+		helper.assertTrue(LevelTickRateState.randomPhase(level, pos.x, pos.z).owed() >= minute, "Setup: the field left no long debt");
+		long[] paid = {0};
+		for (int tick = 1; tick <= 10; tick++) {
+			helper.runAfterDelay(tick, () -> paid[0] += LevelTickRateState.randomTickSpeed(level, chunk, speed) - speed);
+		}
+		helper.runAfterDelay(11, () -> {
+			helper.assertTrue(paid[0] == minute && LevelTickRateState.randomPhase(level, pos.x, pos.z).owed() == 0,
+					"The chunk was paid " + paid[0] + " extra random ticks after the field, a minute has " + minute);
 			helper.succeed();
 		});
 	}

@@ -176,14 +176,16 @@ public final class TimeFlowFieldGameTests {
 		}
 		UUID id = TimeFlowFields.add(level.getServer(), field(Scope.universe(), 64, entity -> true));
 		try {
+			int budget = LevelTickRateState.MAX_EXTRA_REGIONAL_RANDOM_TICKS;
 			int extra = 0;
-			for (int x = 0; x < 10; x++) {
+			// at 64 times a chunk asks for 189 extra passes each time: often enough to use the budget up
+			for (int asked = 0; asked <= budget; asked += 189 * passes) {
 				int speed = LevelTickRateState.randomTickSpeed(level, chunk, 3);
 				helper.assertTrue(speed >= 3 && speed <= 192, "The random tick budget broke the baseline or field rate");
 				extra += (speed - 3) * passes;
 			}
-			helper.assertTrue(extra <= 1024 && 1024 - extra < passes,
-					"Expected up to one chunk pass short of 1024 attempts, got " + extra);
+			helper.assertTrue(extra <= budget && budget - extra < passes,
+					"Expected up to one chunk pass short of " + budget + " attempts, got " + extra);
 			helper.assertTrue(LevelTickRateState.randomTickSpeed(level, chunk, 0) == 0,
 					"A field ignored the zero random tick gamerule");
 		}

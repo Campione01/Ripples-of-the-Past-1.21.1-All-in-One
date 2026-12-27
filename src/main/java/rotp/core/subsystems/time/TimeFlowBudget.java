@@ -97,6 +97,12 @@ public final class TimeFlowBudget<T extends IAttachmentHolder> {
 		return clock != null && clock.owed(motion) > 0;
 	}
 
+	/** Writes off the owner's unpaid steps above this many. For work nobody can count; call it before {@link #offer}. */
+	void keepAtMost(T owner, long steps) {
+		Clock<T> clock = find(owner);
+		if (clock != null && clock.regular > steps) clock.regular = steps;
+	}
+
 	/** Request once per native visit. Do not count an offer as executed until the caller actually takes it. */
 	int offer(T owner, int wanted, int cost, boolean motion) {
 		Clock<T> clock = find(owner);
