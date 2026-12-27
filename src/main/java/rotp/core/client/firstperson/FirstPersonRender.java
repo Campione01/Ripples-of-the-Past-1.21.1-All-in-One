@@ -5,6 +5,7 @@ import javax.annotation.Nullable;
 import org.joml.Matrix4f;
 
 import rotp.core.api.client.render.BodyPartLayers;
+import rotp.core.api.client.render.ClothesLookPolicies;
 import rotp.core.api.client.render.FirstPersonStandRenderPolicies;
 import rotp.core.api.client.render.FirstPersonPostArmLayers;
 import rotp.core.client.entityanim.IHumanoidAnimModel;
@@ -18,6 +19,7 @@ import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.item.GlovesItem;
 import rotp.core.mechanics.clothes.client.layer.BodyPartClothes;
 import rotp.core.mechanics.clothes.client.layer.HumanoidClothesLayer;
+import rotp.core.mechanics.clothes.itemdata.ClothesSlotType;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entity_possessionv2.LivingComponentPossession;
@@ -653,6 +655,8 @@ public class FirstPersonRender {
 				enterArmSpace(poseStack, arm, handSide);
 				PartPose armPose = arm.storePose();
 				renderLayers(renderer, entity, poseStack, buffer, light, handSide, partialTick, () -> {
+					// a suit is one of these layers and lies on the arm as on the first-person hand
+					if (ClothesLookPolicies.covered(entity, true).contains(ClothesSlotType.CHEST)) return;
 					poseStack.pushPose();
 					arm.loadPose(armPose);
 					arm.translateAndRotate(poseStack);

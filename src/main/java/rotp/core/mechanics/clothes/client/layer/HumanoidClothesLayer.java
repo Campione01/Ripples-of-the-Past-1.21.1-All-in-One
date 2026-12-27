@@ -1,8 +1,11 @@
 package rotp.core.mechanics.clothes.client.layer;
 
+import java.util.Set;
+
 import javax.annotation.Nullable;
 
 import rotp.core.UglyCrutchesClient;
+import rotp.core.api.client.render.ClothesLookPolicies;
 import rotp.core.client.firstperson.FirstPersonModelLayer;
 import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.core.JojoMod;
@@ -68,8 +71,8 @@ public class HumanoidClothesLayer<T extends LivingEntity, M extends HumanoidMode
 	}
 
 	/**
-	 * @param wearer if given, a piece its armor covers is left out when the player has armor shown over clothes,
-	 * and a player's coat hem swings with its movement
+	 * @param wearer if given, a piece its armor covers is left out when the player has armor shown over clothes, one under
+	 * a suit always, and a player's coat hem swings with its movement
 	 */
 	@SuppressWarnings("unchecked")
 	public static <T extends LivingEntity, M extends HumanoidModel<T>> void render(M parentModel, @Nullable LivingEntity wearer,
@@ -80,7 +83,9 @@ public class HumanoidClothesLayer<T extends LivingEntity, M extends HumanoidMode
 		if (clothesModels == null) return;
 		ClothesArmorPriority priority = ClothesArmorPriority.current();
 		float partialTick = wearer != null ? ClientUtil.partialTick(wearer) : 0;
+		Set<ClothesSlotType> covered = wearer != null ? ClothesLookPolicies.covered(wearer, false) : Set.of();
 		for (ClothesSlotType piece : RENDER_ORDER) {
+			if (covered.contains(piece)) continue;
 			if (wearer != null && !priority.showsClothes(wearer, piece)) continue;
 			ItemStack clothesItem = clothesRS.items.get(piece); if (clothesItem.isEmpty()) continue;
 			var clothesComponent = clothesItem.get(ModItemDataComponents.CLOTHES_PIECE.get()); if (clothesComponent == null) continue;
@@ -148,7 +153,9 @@ public class HumanoidClothesLayer<T extends LivingEntity, M extends HumanoidMode
 		M parentModel = getParentModel();
 		boolean preserveCurrentPose = FirstPersonModelLayer.isRipplesAnimPlaying(parentModel);
 		ClothesArmorPriority priority = ClothesArmorPriority.current();
+		Set<ClothesSlotType> covered = ClothesLookPolicies.covered(entity, true);
 		for (ClothesSlotType piece : RENDER_ORDER) {
+			if (covered.contains(piece)) continue;
 			if (!priority.showsClothes(entity, piece)) continue;
 			ItemStack clothesItem = clothes.items.get(piece); if (clothesItem.isEmpty()) continue;
 			var clothesComponent = clothesItem.get(ModItemDataComponents.CLOTHES_PIECE.get()); if (clothesComponent == null) continue;

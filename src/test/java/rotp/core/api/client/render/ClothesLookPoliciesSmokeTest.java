@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import rotp.core.compat.v1_21_4.renderstate.ExtractRSExtensionManually;
 import rotp.core.mechanics.clothes.client.layer.HumanoidClothesRSExtension;
@@ -59,6 +60,19 @@ public final class ClothesLookPoliciesSmokeTest {
 			}
 			sleeve.close();
 			check(ClothesLookPolicies.resolve(null, true) == null, "a closed policy no longer answers");
+		}
+
+		check(ClothesLookPolicies.covered(null, false).isEmpty(), "without a suit nothing covers the clothes");
+		ClothesLookPolicies.registerCover(id("failing"), (wearer, firstPerson) -> {
+			throw new IllegalStateException("expected smoke failure");
+		});
+		ClothesLookPolicies.registerCover(id("boots"), (wearer, firstPerson) -> firstPerson ? Set.of() : Set.of(ClothesSlotType.FEET));
+		ClothesLookPolicies.registerCover(id("shirt"), (wearer, firstPerson) -> Set.of(ClothesSlotType.CHEST));
+		check(ClothesLookPolicies.covered(null, false).equals(Set.of(ClothesSlotType.FEET, ClothesSlotType.CHEST))
+				&& ClothesLookPolicies.covered(null, true).equals(Set.of(ClothesSlotType.CHEST)),
+				"every suit covers its own slots, after a failing policy too, and the first-person arm is asked as such");
+		try (var disguised = ClothesLookPolicies.register(id("disguised"), (wearer, firstPerson) -> others)) {
+			check(ClothesLookPolicies.covered(null, false).isEmpty(), "a disguise keeps the clothes it wears");
 		}
 
 		clothes.items.put(ClothesSlotType.CHEST, new ItemStack(Items.STICK));

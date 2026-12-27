@@ -1,9 +1,12 @@
 package rotp.core.api.client.render;
 
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import javax.annotation.Nullable;
 
@@ -12,6 +15,7 @@ import org.jetbrains.annotations.ApiStatus;
 import rotp.core.core.JojoMod;
 import rotp.core.mechanics.clothes.client.layer.HumanoidClothesLayer;
 import rotp.core.mechanics.clothes.client.layer.HumanoidClothesRSExtension;
+import rotp.core.mechanics.clothes.itemdata.ClothesSlotType;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.PlayerModel;
@@ -30,8 +34,37 @@ public final class ClothesLookPolicies {
 	private static final Object LOCK = new Object();
 	private static final Map<ResourceLocation, Entry> REGISTERED = new LinkedHashMap<>();
 	private static volatile List<Entry> snapshot = List.of();
+	private static final Map<ResourceLocation, ClothesCoverPolicy> COVERS = new ConcurrentHashMap<>();
 
 	private ClothesLookPolicies() {}
+
+	/**
+	 * Client setup. Registers what lies over the clothes of a wearer who is drawn as himself. The clothes under it are not
+	 * drawn, on the body and on the first-person arm, and no longer hide the armor worn in their slot.
+	 *
+	 * @throws IllegalStateException if the owner has registered one already
+	 */
+	public static void registerCover(ResourceLocation owner, ClothesCoverPolicy policy) {
+		if (COVERS.putIfAbsent(Objects.requireNonNull(owner, "owner"), Objects.requireNonNull(policy, "policy")) != null) {
+			throw new IllegalStateException("A clothes cover policy is already registered as " + owner);
+		}
+	}
+
+	/** The slots whose clothes are not drawn because something covers them; none on a disguise, which wears its own. */
+	@ApiStatus.Internal
+	public static Set<ClothesSlotType> covered(LivingEntity wearer, boolean firstPerson) {
+		if (COVERS.isEmpty() || resolve(wearer, firstPerson) != null) return Set.of();
+		Set<ClothesSlotType> covered = EnumSet.noneOf(ClothesSlotType.class);
+		COVERS.forEach((owner, policy) -> {
+			try {
+				covered.addAll(policy.covered(wearer, firstPerson));
+			}
+			catch (RuntimeException | LinkageError error) {
+				JojoMod.getLogger().error("Clothes cover policy {} failed; asking the others.", owner, error);
+			}
+		});
+		return covered;
+	}
 
 	/** @throws IllegalStateException if the owner is already registered */
 	public static Registration register(ResourceLocation owner, ClothesLookPolicy policy) {
@@ -107,6 +140,7 @@ public final class ClothesLookPolicies {
 			REGISTERED.clear();
 			snapshot = List.of();
 		}
+		COVERS.clear();
 	}
 
 	public static final class Registration implements AutoCloseable {
