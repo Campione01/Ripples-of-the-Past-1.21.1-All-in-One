@@ -2,6 +2,11 @@ package rotp.core.subsystems.soul.client;
 
 import javax.annotation.Nullable;
 
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
+
+import rotp.core.api.gravity.DirectionalGravityApi;
+import rotp.core.api.gravity.DirectionalGravityTransforms;
 import rotp.core.client.ClientPowerCache;
 import rotp.core.client.ClientProxy;
 import rotp.core.client.ui.UiLook;
@@ -12,6 +17,7 @@ import rotp.core.client.ui.hud_layout.Placement;
 import rotp.core.client.ui.hud_misc.LongGauge;
 import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.client.util.functions.ClientUtil;
+import rotp.core.compat.v1_21_4.renderstate.LivingEntityRenderState;
 import rotp.core.core.JojoMod;
 import rotp.core.network.c2s.ClSoulRotationPacket;
 import rotp.core.powersystem.PowerClass;
@@ -19,6 +25,7 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.subsystems.soul.SoulAscensionClientState;
 import rotp.core.subsystems.soul.SoulEntity;
 
+import net.minecraft.client.Camera;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -26,6 +33,8 @@ import net.minecraft.client.gui.screens.DeathScreen;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -35,6 +44,7 @@ import net.neoforged.neoforge.client.event.InputEvent.InteractionKeyMappingTrigg
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.client.event.RenderHandEvent;
 import net.neoforged.neoforge.client.event.RenderGuiLayerEvent;
+import net.neoforged.neoforge.client.event.RenderPlayerEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -156,6 +166,42 @@ public final class ControllerSoul {
 
 	public static boolean isCameraEntityPlayerSoul() {
 		return ownSoulOnCamera(Minecraft.getInstance()) != null;
+	}
+
+	@SubscribeEvent(priority = EventPriority.HIGHEST)
+	public static void hideBodyInsideHead(RenderPlayerEvent.Pre event) {
+		Minecraft mc = Minecraft.getInstance();
+		if (event.getEntity() != mc.player || !mc.options.getCameraType().isFirstPerson()) {
+			return;
+		}
+		SoulEntity soul = ownSoulOnCamera(mc);
+		Camera camera = mc.gameRenderer.getMainCamera();
+		if (soul != null && camera.getEntity() == soul && !camera.isDetached()
+				&& mc.getEntityRenderDispatcher().camera == camera && insideHead(event)) {
+			event.setCanceled(true);
+		}
+	}
+
+	private static boolean insideHead(RenderPlayerEvent.Pre event) {
+		Player player = event.getEntity();
+		float partial = event.getPartialTick();
+		// The dispatcher has already placed the interpolated feet, including the render offset, relative to the camera.
+		Vector3f fromFeet = new Matrix4f(event.getPoseStack().last().pose()).invert().getTranslation(new Vector3f());
+		Vector3f eye = DirectionalGravityTransforms.toLocal(DirectionalGravityApi.getEffectiveDirection(player),
+				new Vec3(fromFeet)).toVector3f();
+		float headYaw = Mth.rotLerp(partial, player.yHeadRotO, player.yHeadRot);
+		float bodyYaw = LivingEntityRenderState.solveBodyRot(player, headYaw, partial);
+		float pitch = Mth.lerp(partial, player.xRotO, player.getXRot());
+		eye.rotateY((bodyYaw - 180.0F) * Mth.DEG_TO_RAD);
+		if (player.deathTime > 0) {
+			float fall = Mth.sqrt((player.deathTime + partial - 1.0F) / 20.0F * 1.6F);
+			eye.rotateZ(-Mth.HALF_PI * Math.min(fall, 1.0F));
+		}
+		// Undo the player model's flip and scale, then the neck pivot and head turns, in model pixels.
+		eye.mul(-1.0F, -1.0F, 1.0F).mul(16.0F / (player.getScale() * ClientUtil.PLAYER_RENDER_SCALE))
+				.add(0.0F, 1.501F * 16.0F - (player.isCrouching() ? 4.2F : 0.0F), 0.0F)
+				.rotateY((bodyYaw - headYaw) * Mth.DEG_TO_RAD).rotateX(-pitch * Mth.DEG_TO_RAD);
+		return Math.abs(eye.x) < 4.0F && Math.abs(eye.y + 4.0F) < 4.0F && Math.abs(eye.z) < 4.0F;
 	}
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
