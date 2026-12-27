@@ -11,6 +11,7 @@ import java.util.Set;
 
 import javax.annotation.Nullable;
 
+import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
 import rotp.core.client.entityanim.RotpAnimDefinition;
@@ -71,6 +72,21 @@ public class StandEntityModel<T extends StandEntity, S extends StandEntityRender
 	private final List<ModelPart> swayingHair;
 	private final Map<String, ModelPart> addedItemPoints = new HashMap<>();
 	private final Set<String> unknownHoldBones = new HashSet<>();
+	private static final float MAN_HEIGHT_PIXELS = 32;
+	/** From the shoulder's pivot to the end of the hand. */
+	private static final float MAN_ARM_PIXELS = 10;
+	private static final int SIZE_STEPS = 20;
+	/** So many steps from a man's size a Stand still holds a man's things. */
+	private static final int ORDINARY_WITHIN_STEPS = 2;
+	/** A height that the arm contradicts by more than this is no measure: a tail, a hat, a figure on all fours. */
+	private static final float ARM_AGREES_WITHIN = 1.2F;
+	/** Where a man's fist has the handle of a sword. */
+	private static final float MAN_FIST_OVER_ARM_END_PIXELS = 1.75F;
+	/** On a man they are 3 apart. */
+	private static final float ITEM_POINT_AT_HAND_WITHIN_PIXELS = 6;
+	private final float heldSize;
+	@Nullable private final Vector3f leftHandEnd;
+	@Nullable private final Vector3f rightHandEnd;
 	private static final ArmorPartVisibility[] SILVER_CHARIOT_ARMOR_PARTS = {
 			new ArmorPartVisibility("head_armor", HumanoidPart.HEAD),
 			new ArmorPartVisibility("torso_armornt", HumanoidPart.BODY),
@@ -111,8 +127,11 @@ public class StandEntityModel<T extends StandEntity, S extends StandEntityRender
 		right_leg = _this.jojo_ripples$getAnyDescendantWithName("right_leg").orElse(null);
 		right_leg_bend = _this.jojo_ripples$getAnyDescendantWithName("right_leg_bend").orElse(null);
 		swayingHair = StandHairSway.collect(_this::jojo_ripples$getAnyDescendantWithName);
-		
+
+		heldSize = measureHeldSize(root);
 		addMissingItemHoldPoints();
+		leftHandEnd = handEnd(left_arm_bend, "left_item");
+		rightHandEnd = handEnd(right_arm_bend, "right_item");
 		HiddenModelPartsUtil.initHiddenParts(this);
 	}
 	
@@ -130,11 +149,125 @@ public class StandEntityModel<T extends StandEntity, S extends StandEntityRender
 	private void addMissingItemHoldPoint(@Nullable ModelPart armBend, String pointName) {
 		if (armBend != null && !armBend.hasChild(pointName)) {
 			ModelPart itemPoint = new ModelPart(new ArrayList<>(), new HashMap<>());
-			itemPoint.setInitialPose(PartPose.offset(0, 3.75f, -2.0f));
+			float down = 3.75f;
+			ModelPart.Cube forearm = heldSize != 1 ? largestBox(armBend) : null;
+			if (forearm != null) {
+				// as far from the fist as on a man; scaleRoundHand brings it nearer
+				down = forearm.maxY - MAN_FIST_OVER_ARM_END_PIXELS * heldSize - 0.5f;
+			}
+			itemPoint.setInitialPose(PartPose.offset(0, down, -2.0f));
 			itemPoint.resetPose();
 			armBend.children.put(pointName, itemPoint);
 			addedItemPoints.put(pointName, itemPoint);
 		}
+	}
+
+	/**
+	 * How large what this body holds is drawn, against the same thing in a man's hand: its height at rest over a man's, in
+	 * twentieths, and exactly 1 for a body of about a man's size. The scale of the skin and of the user is not in it, it already
+	 * lies on the whole Stand. Also 1 for a body it cannot read: one without the core's names for the head, the legs and the left
+	 * arm, or whose arm says something else than its height. {@code held_size} in {@link StandWeaponHolds} is for those.
+	 */
+	final float heldSize() {
+		return heldSize;
+	}
+
+	private float measureHeldSize(ModelPart root) {
+		float heightPixels = heightPixels(root);
+		float armPixels = armPixels();
+		if (heightPixels <= 0 || armPixels <= 0) {
+			return 1;
+		}
+		float height = heightPixels / MAN_HEIGHT_PIXELS;
+		float armOverHeight = armPixels / MAN_ARM_PIXELS / height;
+		if (armOverHeight > ARM_AGREES_WITHIN || armOverHeight < 1 / ARM_AGREES_WITHIN) {
+			return 1;
+		}
+		// half a step goes towards a man
+		float steps = height * SIZE_STEPS;
+		int rounded = steps > SIZE_STEPS ? Mth.ceil(steps - 0.5F) : Mth.floor(steps + 0.5F);
+		return Math.abs(rounded - SIZE_STEPS) <= ORDINARY_WITHIN_STEPS ? 1 : (float) rounded / SIZE_STEPS;
+	}
+
+	/** From the soles to the crown, 0 if there is no head or no pair of legs. A box counts without its inflation. */
+	private static float heightPixels(ModelPart root) {
+		List<float[]> headBoxes = new ArrayList<>();
+		float[] soles = {Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY};
+		root.visit(new PoseStack(), (pose, path, index, box) -> {
+			List<String> bones = List.of(path.split("/"));
+			// what hangs on the head as a bone of its own is hair, a helmet or a horn
+			if (bones.getLast().equals("head") || bones.getLast().equals("head_rot")) {
+				headBoxes.add(new float[] {volume(box), extremeY(pose, box, false)});
+			}
+			for (int leg = 0; leg < 2; leg++) {
+				if (bones.contains(leg == 0 ? "left_leg" : "right_leg")) {
+					soles[leg] = Math.max(soles[leg], extremeY(pose, box, true));
+				}
+			}
+		});
+		float skull = 0;
+		for (float[] box : headBoxes) {
+			skull = Math.max(skull, box[0]);
+		}
+		if (skull == 0 || Float.isInfinite(soles[0]) || Float.isInfinite(soles[1])) {
+			return 0;
+		}
+		float crown = Float.POSITIVE_INFINITY;
+		for (float[] box : headBoxes) {
+			if (box[0] >= skull / 2) {
+				crown = Math.min(crown, box[1]);
+			}
+		}
+		return Math.max(soles[0], soles[1]) - crown;
+	}
+
+	/** From the left shoulder to the end of the forearm's largest box, 0 without the core's arm bones. */
+	private float armPixels() {
+		if (left_arm == null || left_arm_bend == null || !left_arm.children.containsValue(left_arm_bend)) {
+			return 0;
+		}
+		ModelPart.Cube forearm = largestBox(left_arm_bend);
+		return forearm == null ? 0 : new Vector3f(left_arm_bend.x, left_arm_bend.y, left_arm_bend.z).length() + forearm.maxY;
+	}
+
+	/** The end of the arm in pixels on its forearm bone, null where the point for held items is elsewhere: on a leg, on a bone of its own. */
+	@Nullable
+	private static Vector3f handEnd(@Nullable ModelPart forearm, String itemPoint) {
+		ModelPart.Cube box = forearm != null && forearm.hasChild(itemPoint) ? largestBox(forearm) : null;
+		if (box == null) {
+			return null;
+		}
+		Vector3f end = new Vector3f((box.minX + box.maxX) / 2, box.maxY, (box.minZ + box.maxZ) / 2);
+		PartPose item = forearm.getChild(itemPoint).getInitialPose();
+		return end.distance(item.x, item.y, item.z) <= ITEM_POINT_AT_HAND_WITHIN_PIXELS ? end : null;
+	}
+
+	@Nullable
+	private static ModelPart.Cube largestBox(ModelPart part) {
+		ModelPart.Cube largest = null;
+		for (ModelPart.Cube box : part.cubes) {
+			if (largest == null || volume(box) > volume(largest)) {
+				largest = box;
+			}
+		}
+		return largest;
+	}
+
+	private static float volume(ModelPart.Cube box) {
+		return (box.maxX - box.minX) * (box.maxY - box.minY) * (box.maxZ - box.minZ);
+	}
+
+	/** In pixels, down is up: the box's lowest corner has the largest y. */
+	private static float extremeY(PoseStack.Pose pose, ModelPart.Cube box, boolean lowest) {
+		float extreme = lowest ? Float.NEGATIVE_INFINITY : Float.POSITIVE_INFINITY;
+		for (int corner = 0; corner < 8; corner++) {
+			float y = 16 * pose.pose().transformPosition(new Vector3f(
+					((corner & 1) == 0 ? box.minX : box.maxX) / 16,
+					((corner & 2) == 0 ? box.minY : box.maxY) / 16,
+					((corner & 4) == 0 ? box.minZ : box.maxZ) / 16)).y;
+			extreme = lowest ? Math.max(extreme, y) : Math.min(extreme, y);
+		}
+		return extreme;
 	}
 
 	// they are not among the parts the clips move, and an ordinary item stays where it is; a weapon's clips may turn it,
@@ -412,12 +545,22 @@ public class StandEntityModel<T extends StandEntity, S extends StandEntityRender
 		}
 	}
 
-	/** As above for an item the Stand holds in a way of its own, null for no such way. */
-	void translateToHand(HumanoidArm side, @Nullable StandWeaponHold.InHand way, PoseStack poseStack) {
+	/**
+	 * As above for what the Stand holds, in the size it is to be drawn in; the one above is the bare hand.
+	 *
+	 * @param way of its own, null for no such way
+	 * @param sizeOfFiles {@code held_size} of the resource files, null for {@link #heldSize()}
+	 */
+	void translateToHand(HumanoidArm side, @Nullable StandWeaponHold.InHand way, @Nullable Float sizeOfFiles, PoseStack poseStack) {
+		float size = sizeOfFiles != null ? sizeOfFiles : heldSize;
 		if (way == null) {
-			translateToHand(side, poseStack);
-			return;
+			if (size == 1) {
+				translateToHand(side, poseStack);
+				return;
+			}
+			way = StandWeaponHold.InHand.AT_ITEM_BONE;
 		}
+		Matrix4f body = size != 1 ? new Matrix4f(poseStack.last().pose()) : null;
 		ModelPartWithName[] bone = way.hold().bone().map(this::holdBone).orElse(null);
 		float counterX = (side == HumanoidArm.LEFT ? -1 : 1) / 16.0F;
 		if (bone != null) {
@@ -429,8 +572,38 @@ public class StandEntityModel<T extends StandEntity, S extends StandEntityRender
 			translateToHand(side, poseStack);
 			poseStack.translate(-counterX, 0.5F, -0.125F);
 		}
-		way.apply(poseStack);
+		way.hold().apply(poseStack);
+		if (body != null) {
+			scaleRoundHand(side, size, body, poseStack);
+		}
+		way.grip().apply(poseStack);
 		poseStack.translate(counterX, -0.5F, 0.125F);
+	}
+
+	/**
+	 * What is held gets its size and stays as it lies to the hand, wherever a clip or a hold has put it. Where the model does not
+	 * say where its hand is, it gets it at its own place.
+	 *
+	 * @param body the pose the whole model is drawn in
+	 */
+	private void scaleRoundHand(HumanoidArm side, float size, Matrix4f body, PoseStack poseStack) {
+		Vector3f handEnd = side == HumanoidArm.LEFT ? leftHandEnd : rightHandEnd;
+		ModelPartWithName[] forearm = handEnd != null ? ((ModelWithExtraFeatures) this).jojo_ripples$getPathToModelPart(
+				side == HumanoidArm.LEFT ? "left_arm_bend" : "right_arm_bend") : null;
+		Vector3f fist = new Vector3f();
+		if (forearm != null) {
+			PoseStack hand = new PoseStack();
+			hand.last().pose().set(body);
+			for (ModelPartWithName part : forearm) {
+				part.part().translateAndRotate(hand);
+			}
+			fist.set(handEnd).sub(0, MAN_FIST_OVER_ARM_END_PIXELS * size, 0).div(16);
+			hand.last().pose().transformPosition(fist);
+			poseStack.last().pose().invert(new Matrix4f()).transformPosition(fist);
+		}
+		poseStack.translate(fist.x, fist.y, fist.z);
+		poseStack.scale(size, size, size);
+		poseStack.translate(-fist.x, -fist.y, -fist.z);
 	}
 
 	@Nullable

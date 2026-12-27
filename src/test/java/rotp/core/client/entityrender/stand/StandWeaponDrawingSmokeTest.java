@@ -36,8 +36,11 @@ import org.apache.logging.log4j.core.config.Property;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
@@ -90,7 +93,7 @@ import net.neoforged.fml.loading.LoadingModList;
 
 /**
  * A Stand's weapon as it is drawn: Silver Chariot's rapier in the left hand, where an item sits in a hand by the resource
- * files, a SlashBlade sword against a vanilla one, and the weapon in the barrage's afterimages. The rigs and clips are the
+ * files, how large it is in the hand of a small Stand, a SlashBlade sword against a vanilla one, and the weapon in the barrage's afterimages. The rigs and clips are the
  * core's files. What the picture looks like stays with the in-game pass.
  */
 public final class StandWeaponDrawingSmokeTest {
@@ -111,6 +114,7 @@ public final class StandWeaponDrawingSmokeTest {
 		verifyBrokenFiles();
 		verifyAVanillaSwordsPlace();
 		verifyHoldBones();
+		verifyWhatIsHeldIsAsLargeAsTheStand();
 		verifyASlashBladeSwordLiesAsAVanillaOne();
 		verifyWeaponsInAfterimages();
 		verifyFaintSwingsHaveNoLine();
@@ -284,16 +288,16 @@ public final class StandWeaponDrawingSmokeTest {
 		TestModel model = new TestModel(rig("silver_chariot"));
 		for (HumanoidArm arm : HumanoidArm.values()) {
 			PoseStack vanilla = new PoseStack();
-			model.translateToHand(arm, null, vanilla);
+			model.translateToHand(arm, null, null, vanilla);
 			asTheLayerTurns(arm, vanilla);
 			handheld(arm).apply(arm == LEFT, vanilla);
 			PoseStack ours = new PoseStack();
-			model.translateToHand(arm, new InHand(Place.AT_ITEM_BONE, Place.AS_VANILLA_SWORD), ours);
+			model.translateToHand(arm, new InHand(Place.AT_ITEM_BONE, Place.AS_VANILLA_SWORD), null, ours);
 			asTheLayerTurns(arm, ours);
 			check(ours.last().pose().equals(vanilla.last().pose(), 1.0E-3F), "in the " + arm + " hand a weapon without a place of its own is held at\n"
 					+ ours.last().pose() + "a vanilla sword at\n" + vanilla.last().pose());
 			PoseStack bare = new PoseStack();
-			model.translateToHand(arm, new InHand(Place.AT_ITEM_BONE, Place.AT_ITEM_BONE), bare);
+			model.translateToHand(arm, new InHand(Place.AT_ITEM_BONE, Place.AT_ITEM_BONE), null, bare);
 			PoseStack usual = new PoseStack();
 			model.translateToHand(arm, usual);
 			check(bare.last().pose().equals(usual.last().pose(), EPS), "a weapon nobody wrote about does not lie where any item does in the " + arm + " hand");
@@ -324,7 +328,7 @@ public final class StandWeaponDrawingSmokeTest {
 	private static void verifyHoldBones() throws IOException {
 		TestModel model = new TestModel(rig("star_platinum"));
 		PoseStack atBone = new PoseStack();
-		model.translateToHand(RIGHT, new InHand(place(0, 0, 0).withBone(Optional.of("left_arm")), Place.AT_ITEM_BONE), atBone);
+		model.translateToHand(RIGHT, new InHand(place(0, 0, 0).withBone(Optional.of("left_arm")), Place.AT_ITEM_BONE), null, atBone);
 		PoseStack bone = new PoseStack();
 		for (ModelPartWithName part : model.jojo_ripples$getPathToModelPart("left_arm")) {
 			part.part().translateAndRotate(bone);
@@ -333,7 +337,7 @@ public final class StandWeaponDrawingSmokeTest {
 		check(atBone.last().pose().equals(bone.last().pose(), EPS), "a hold does not hang the weapon on the bone it names");
 		for (int frame = 0; frame < 2; frame++) {
 			PoseStack unknown = new PoseStack();
-			model.translateToHand(RIGHT, new InHand(place(0, 0, 0).withBone(Optional.of("no_such_bone")), Place.AT_ITEM_BONE), unknown);
+			model.translateToHand(RIGHT, new InHand(place(0, 0, 0).withBone(Optional.of("no_such_bone")), Place.AT_ITEM_BONE), null, unknown);
 			PoseStack usual = new PoseStack();
 			model.translateToHand(RIGHT, usual);
 			check(unknown.last().pose().equals(usual.last().pose(), EPS), "with an unknown bone the weapon leaves the hand");
@@ -341,6 +345,119 @@ public final class StandWeaponDrawingSmokeTest {
 		check(lines().size() == 1 && lines().getFirst().startsWith("WARN") && lines().getFirst().contains("no_such_bone"),
 				"an unknown bone is not told once: " + lines());
 		LOG.clear();
+	}
+
+	private static final ResourceLocation ECHOES_ACT1 = ResourceLocation.fromNamespaceAndPath("rotp_echoes", "echoes_act1");
+
+	private static void verifyWhatIsHeldIsAsLargeAsTheStand() throws IOException {
+		for (String stand : List.of("boy_ii_man", "crazy_diamond", "gold_experience", "hierophant_green", "magicians_red", "silver_chariot", "star_platinum", "the_world")) {
+			float size = new TestModel(rig(stand)).heldSize();
+			check(size == 1, "an ordinary Stand, " + stand + ", holds things of the size " + size);
+		}
+		TestModel man = new TestModel(rig("crazy_diamond"));
+		TestModel half = new TestModel(bake(inHalf(json("crazy_diamond", "geo", "geo"), true)));
+		check(half.heldSize() == 0.5F, "a Stand of half a man's size holds things of the size " + half.heldSize());
+		check(new TestModel(bake(inHalf(json("crazy_diamond", "geo", "geo"), false))).heldSize() == 1, "a body without legs is measured all the same");
+
+		StandWeaponHolds holds = load(Map.of(
+				"rotp_anubis:stand_weapon_holds.json", List.of("{\"stands\": {\"rotp_echoes:echoes_act1\": {\"position\": [1, 2, 3]}}}"),
+				"rotp_echoes:stand_weapon_holds.json", List.of("{\"stands\": {\"rotp_echoes:echoes_act1\": {\"held_size\": 0.35}}}"),
+				"other_mod:stand_weapon_holds.json", List.of("{\"skins\": {\"other_mod:skin\": {\"held_size\": 2}}}")));
+		check(Float.valueOf(0.35F).equals(holds.stands().heldSize(ECHOES_ACT1, null)), "the size of the Stand's own file is not found: " + holds.stands());
+		check(Float.valueOf(2).equals(holds.stands().heldSize(ECHOES_ACT1, SKIN)), "the skin's size does not count before the Stand's");
+		check(holds.stands().heldSize(STAR_PLATINUM, null) == null, "a Stand nobody wrote about has a size from the files");
+		for (ResourceLocation skin : new ResourceLocation[] {null, SKIN}) {
+			check(holds.inHand(new ItemStack(Items.DIAMOND_SWORD), RIGHT, true, ECHOES_ACT1, skin, () -> false).hold().equals(place(1, 2, 3)),
+					"a size alone hides the place that another file gives the Stand's weapons");
+		}
+		holds.editStands(stands -> stands.withStand(ECHOES_ACT1, StandWeaponHold.edited(stands.hold(ECHOES_ACT1, null), RIGHT, place -> place.withPosition(new Vector3f(4, 0, 0)))));
+		check(Float.valueOf(0.35F).equals(holds.stands().heldSize(ECHOES_ACT1, null)), "an edit of the place loses the size");
+		check(Stands.CODEC.parse(JsonOps.INSTANCE, holds.stands().toJson()).getOrThrow().equals(holds.stands()), "a size is lost on the way through the file");
+		check(LOG.isEmpty(), "files with a size left a line in the log: " + lines());
+
+		for (HumanoidArm arm : HumanoidArm.values()) {
+			// a plain thing, by what the model says: the whole of the man's hand in half, seen from the ground
+			Matrix4f large = held(man, arm, null, null);
+			Matrix4f small = held(half, arm, null, null);
+			Vector3f origin = small.transformPosition(vanillaOrigin(arm));
+			Vector3f expected = large.transformPosition(vanillaOrigin(arm)).sub(0, 1.5F, 0).mul(0.5F).add(0, 1.5F, 0);
+			check(origin.distance(expected) < EPS, "a Stand of half the size has a thing at " + origin + " in its " + arm + " hand, not at " + expected);
+			check(Math.abs(small.transformDirection(new Vector3f(1, 0, 0)).length() - 0.5F) < EPS, "a small Stand's thing is not small");
+			// by the file: whatever holds the thing off the hand, a weapon's own place or a clip's keys, it is as much nearer as it is smaller
+			PoseStack forearm = new PoseStack();
+			for (ModelPartWithName part : man.jojo_ripples$getPathToModelPart(arm == LEFT ? "left_arm_bend" : "right_arm_bend")) {
+				part.part().translateAndRotate(forearm);
+			}
+			Vector3f fist = forearm.last().pose().transformPosition(new Vector3f(0, (6 - 1.75F * 0.35F) / 16, 0));
+			for (InHand way : new InHand[] {null, new InHand(place(1, 2, 3).withRotation(new Vector3f(10, 20, 30)), Place.AT_ITEM_BONE)}) {
+				Vector3f usual = held(man, arm, way, null).transformPosition(vanillaOrigin(arm));
+				Matrix4f byFile = held(man, arm, way, 0.35F);
+				Vector3f nearer = byFile.transformPosition(vanillaOrigin(arm));
+				check(nearer.sub(fist).distance(usual.sub(fist).mul(0.35F)) < EPS, "the thing does not get smaller round the " + arm + " hand");
+				check(Math.abs(byFile.transformDirection(new Vector3f(1, 0, 0)).length() - 0.35F) < EPS, "the file's size does not stand above the model's");
+			}
+		}
+
+		StandEntityRenderState state = new StandEntityRenderState();
+		RenderStateCrutches.Snapshot before = RenderStateCrutches.pushStand(state);
+		try {
+			state.weaponInRightHand = true;
+			state.heldSizeOfFiles = 0.35F;
+			AfterimageWeapons.beginFrame();
+			state.afterimageWeapons.begin();
+			AfterimageWeapons.note(man, RIGHT, new PoseStack(), 1);
+			Matrix4f copy = state.afterimageWeapons.take().getFirst().pose;
+			check(copy.equals(held(man, RIGHT, null, 0.35F), EPS), "a weapon in an afterimage has another size than the one in the hand");
+		}
+		finally {
+			RenderStateCrutches.restore(before);
+		}
+	}
+
+	private static Matrix4f held(TestModel model, HumanoidArm arm, @Nullable InHand way, @Nullable Float sizeOfFiles) {
+		PoseStack hand = new PoseStack();
+		model.translateToHand(arm, way, sizeOfFiles, hand);
+		return hand.last().pose();
+	}
+
+	/** The item bone from where translateToHand ends, which has moved on against vanilla's own way. */
+	private static Vector3f vanillaOrigin(HumanoidArm arm) {
+		return new Vector3f((arm == LEFT ? 1 : -1) / 16.0F, 0.5F, -0.125F);
+	}
+
+	private static ModelPart bake(JsonElement geo) {
+		return ParseModEntityModel.parse(geo, ModelFormat.GECKO).bakeRoot();
+	}
+
+	/** The same body half as large, on the ground. */
+	private static JsonElement inHalf(JsonElement geo, boolean legs) {
+		for (JsonElement element : geo.getAsJsonObject().getAsJsonArray("minecraft:geometry").get(0).getAsJsonObject().getAsJsonArray("bones")) {
+			JsonObject bone = element.getAsJsonObject();
+			halve(bone, "pivot");
+			if (!legs && bone.get("name").getAsString().contains("_leg")) {
+				bone.remove("cubes");
+			}
+			if (bone.has("cubes")) {
+				for (JsonElement cube : bone.getAsJsonArray("cubes")) {
+					for (String field : List.of("origin", "size", "pivot", "inflate")) {
+						halve(cube.getAsJsonObject(), field);
+					}
+				}
+			}
+		}
+		return geo;
+	}
+
+	private static void halve(JsonObject of, String field) {
+		JsonElement value = of.get(field);
+		if (value instanceof JsonArray numbers) {
+			for (int i = 0; i < numbers.size(); i++) {
+				numbers.set(i, new JsonPrimitive(numbers.get(i).getAsFloat() / 2));
+			}
+		}
+		else if (value != null) {
+			of.addProperty(field, value.getAsFloat() / 2);
+		}
 	}
 
 	private static void verifyASlashBladeSwordLiesAsAVanillaOne() throws IOException {

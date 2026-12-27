@@ -61,6 +61,8 @@ public class StandEntityRenderState extends HumanoidRenderState {
 	// where each hand has its item, null for right at its item bone
 	@Nullable private StandWeaponHold.InHand leftHold;
 	@Nullable private StandWeaponHold.InHand rightHold;
+	/** {@code held_size} of the resource files, null for what the model says ({@link StandEntityModel#heldSize}). */
+	@Nullable Float heldSizeOfFiles;
 	final AfterimageWeapons afterimageWeapons = new AfterimageWeapons();
 	public boolean visibleForSpectator;
 
@@ -94,6 +96,8 @@ public class StandEntityRenderState extends HumanoidRenderState {
 	void extractHolds(StandEntity entity) {
 		rightHold = extractHold(entity, rightHandItem, HumanoidArm.RIGHT);
 		leftHold = extractHold(entity, leftHandItem, HumanoidArm.LEFT);
+		heldSizeOfFiles = StandWeaponHolds.getInstance().stands().heldSize(
+				skin != null ? skin.standTypeId : entity.getStandType(), skin != null ? skin.skinId : null);
 	}
 
 	@Nullable
@@ -109,6 +113,7 @@ public class StandEntityRenderState extends HumanoidRenderState {
 		weaponInLeftHand = false;
 		rightHold = null;
 		leftHold = null;
+		heldSizeOfFiles = null;
 	}
 
 	boolean holdsWeapon(HumanoidArm arm) {
