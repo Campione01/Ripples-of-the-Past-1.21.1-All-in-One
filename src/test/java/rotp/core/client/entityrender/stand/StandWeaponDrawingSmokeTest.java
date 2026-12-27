@@ -42,6 +42,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
@@ -590,6 +591,7 @@ public final class StandWeaponDrawingSmokeTest {
 
 	/** A glint shows only at the exact depth of its item, so where the item goes to the Stand queue it has to follow it there. */
 	private static void verifyAGlintFollowsItsItem() throws ReflectiveOperationException {
+		RenderSystem.initRenderThread();
 		RenderType sheet = Sheets.cutoutBlockSheet();
 		RenderType ownTexture = RenderType.entitySolid(ResourceLocation.withDefaultNamespace("textures/entity/trident.png"));
 		StandEntityRenderState state = new StandEntityRenderState();
