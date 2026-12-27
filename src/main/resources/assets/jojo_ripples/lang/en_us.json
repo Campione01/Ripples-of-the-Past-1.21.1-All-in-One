@@ -2414,6 +2414,8 @@
   "jojo.config.cocoJumboTurtleChance.tooltip": "Chance per turtle that spawns.",
   "jojo.config.endermenBeyondTimeSpace": "Endermen beyond time and space",
   "jojo.config.endermenBeyondTimeSpace.tooltip": "Endermen do not freeze in stopped time.",
+  "jojo.config.plantSpread": "Plant Spread",
+  "jojo.config.plantSpreadRate": "Plant Spread Rate",
   "jojo.config.bannedStands": "Banned Stands",
   "jojo.config.bannedStands.tooltip": "List of Stands excluded from the pool used by Arrows, \"/stand random\" and \"/standdisc random\".",
   "jojo.config.uniquePlayerStands": "One holder per Stand",

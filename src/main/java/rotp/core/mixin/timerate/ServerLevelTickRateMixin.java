@@ -15,6 +15,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import rotp.core.api.time.LevelTimeRates;
 import rotp.core.api.time.EntityTimeRates;
 import rotp.core.subsystems.time.LevelTickRateState;
+import rotp.core.subsystems.time.NaturalFlora;
 
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
@@ -54,7 +55,15 @@ public abstract class ServerLevelTickRateMixin implements LevelTickRateState.Hol
 			target = "Lnet/minecraft/server/level/ServerLevel;getProfiler()Lnet/minecraft/util/profiling/ProfilerFiller;"),
 			argsOnly = true, index = 2, require = 1)
 	private int jojo_ripples$scaleRandomTickSpeed(int randomTickSpeed, LevelChunk chunk) {
-		return LevelTickRateState.randomTickSpeed((ServerLevel) (Object) this, chunk, randomTickSpeed);
+		ServerLevel level = (ServerLevel) (Object) this;
+		int scaled = LevelTickRateState.randomTickSpeed(level, chunk, randomTickSpeed);
+		NaturalFlora.randomTicksBegin(LevelTickRateState.isLastChunkFaster(level));
+		return scaled;
+	}
+
+	@Inject(method = "tickChunk", at = @At("RETURN"), require = 1)
+	private void jojo_ripples$randomTicksDone(LevelChunk chunk, int randomTickSpeed, CallbackInfo ci) {
+		NaturalFlora.randomTicksEnd();
 	}
 
 	@Inject(method = "tickNonPassenger", at = @At("TAIL"), require = 1)

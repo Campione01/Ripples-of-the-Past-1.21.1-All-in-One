@@ -2715,6 +2715,8 @@
   "jojo.config.saveDestroyedBlocks": "Сохранять разрушенные блоки",
   "jojo.config.endermenBeyondTimeSpace": "Эндермены вне времени и пространства",
   "jojo.config.endermenBeyondTimeSpace.tooltip": "Эндермены не замирают в остановленном времени.",
+  "jojo.config.plantSpread": "Распространение растений",
+  "jojo.config.plantSpreadRate": "Скорость распространения растений",
   "jojo.crazy_diamond.block_checkpoint.tooltip": "(%s, %s, %s)",
   "jojo.ge_item_marked": "Наполнено жизнью",
   "jojo.ge_item_marked.2": "(Вы можете отслеживать положение этого предмета и превратить его в форму жизни удалённо)",

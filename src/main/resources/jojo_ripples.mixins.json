@@ -84,7 +84,9 @@
 	"motiontime.LivingEntityFluidTimeMixin",
 	"timerate.BlockEntityTickRateMixin",
 	"timerate.LevelTicksRateMixin",
+	"timerate.SaplingBlockAccessor",
 	"timerate.ServerLevelTickRateMixin",
+	"timerate.TreeGrowerFloraMixin",
 	"vampirism.NearestAttackableTargetGoalAccessor",
 	"vampirism.TargetingConditionsAccessor",
 

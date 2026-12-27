@@ -59,6 +59,7 @@ public final class LevelTickRateState {
 	private int blockEntitySteps = -1;
 	private int randomTickSpeedIn = -1;
 	private int randomTickSpeedOut;
+	private boolean chunkFaster;
 	@Nullable private Entity pendingEntity;
 	private int pendingExtraTicks;
 	@Nullable private Entity pendingTimeSubject;
@@ -236,14 +237,16 @@ public final class LevelTickRateState {
 
 	/** Uses the chunk's field rate and budgets only the extra work it adds to existing providers. */
 	public static int randomTickSpeed(ServerLevel level, LevelChunk chunk, int randomTickSpeed) {
+		LevelTickRateState state = of(level);
+		state.chunkFaster = false;
 		if (TimeFlowFields.isStill(level, chunk.getPos())) return 0;
 		int baseline = randomTickSpeed(level, randomTickSpeed);
 		if (randomTickSpeed <= 0) return baseline;
-		LevelTickRateState state = of(level);
 		state.roll(level);
 		int scoped = TimeFlowFields.hasFields(level.getServer())
 				? stepsAt(state.tick, LevelTimeRates.rateAt(LevelTimeRates.Channel.RANDOM_TICKS, level,
 						chunk.getPos().x, chunk.getPos().z), randomTickSpeed) : baseline;
+		state.chunkFaster = scoped > randomTickSpeed;
 		int extra = Math.max(0, scoped - baseline);
 		if (extra == 0 && !state.random.owes(chunk, false)) return scoped;
 		int passes = 1; // Precipitation also makes one attempt per point of random tick speed.
@@ -251,7 +254,15 @@ public final class LevelTickRateState {
 			if (section.isRandomlyTicking()) passes++;
 		}
 		int granted = state.random.offer(chunk, extra, passes, false);
-		return Math.min(scoped, baseline) + state.random.take(chunk, granted, false);
+		int given = Math.min(scoped, baseline) + state.random.take(chunk, granted, false);
+		// what a field that has gone still owes comes at the world's own pace
+		state.chunkFaster |= given > randomTickSpeed;
+		return given;
+	}
+
+	/** Whether the chunk asked about last is due, granted or not, or gets more random ticks this tick than the game gives it. */
+	public static boolean isLastChunkFaster(ServerLevel level) {
+		return of(level).chunkFaster;
 	}
 
 	/** How many times the level's ticking block entities run this tick: 1 at rate 1, 0 while they wait. */

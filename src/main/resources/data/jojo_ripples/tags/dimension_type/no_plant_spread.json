@@ -1,0 +1,14 @@
+{
+  "replace": false,
+  "values": [
+    "jojo_ripples:mr_president",
+    {
+      "id": "rotp_twoh:over_heaven",
+      "required": false
+    },
+    {
+      "id": "burningdownthehouse:ghost_room",
+      "required": false
+    }
+  ]
+}

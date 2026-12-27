@@ -1,0 +1,26 @@
+{
+  "replace": false,
+  "values": [
+    "#minecraft:dirt",
+    "#minecraft:sand",
+    "#c:gravels",
+    "minecraft:suspicious_gravel",
+    "#minecraft:base_stone_overworld",
+    "#minecraft:base_stone_nether",
+    "minecraft:clay",
+    "#minecraft:ice",
+    "#minecraft:snow",
+    "#c:ores",
+    "minecraft:bedrock",
+    { "id": "#terrain_slabs:dirt_slabs", "required": false },
+    { "id": "terrain_slabs:sand_slab", "required": false },
+    { "id": "terrain_slabs:red_sand_slab", "required": false },
+    { "id": "terrain_slabs:gravel_slab", "required": false },
+    { "id": "terrain_slabs:terrain_stone_slab", "required": false },
+    { "id": "terrain_slabs:terrain_granite_slab", "required": false },
+    { "id": "terrain_slabs:terrain_diorite_slab", "required": false },
+    { "id": "terrain_slabs:terrain_andesite_slab", "required": false },
+    { "id": "terrain_slabs:terrain_tuff_slab", "required": false },
+    { "id": "terrain_slabs:deepslate_slab", "required": false }
+  ]
+}
