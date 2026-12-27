@@ -1153,6 +1153,14 @@ tasks.named('addonApiSmokeTest', JavaExec) { JavaExec task ->
     task.doFirst { dir.mkdirs() }
 }
 
+// A type of the Stand queue asks RenderSystem, which loads the LWJGL natives.
+tasks.named('standWeaponDrawingSmokeTest', JavaExec) { JavaExec task ->
+    task.classpath = task.classpath + configurations.bootstrapSmokeNatives
+    def dir = layout.buildDirectory.dir('bootstrap-smoke/standWeaponDrawingSmokeTest').get().asFile
+    task.systemProperty 'org.lwjgl.system.SharedLibraryExtractPath', dir.path
+    task.doFirst { dir.mkdirs() }
+}
+
 // Compiled code drops a reference at its last use and the interpreter keeps it, so the test's push is compiled from its
 // first call here: only then does a buffer let go too early show.
 tasks.register('sodiumWriterOwnershipSmokeTest', JavaExec) {
