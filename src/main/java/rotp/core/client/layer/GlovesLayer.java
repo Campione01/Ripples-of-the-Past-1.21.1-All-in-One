@@ -1,5 +1,6 @@
 package rotp.core.client.layer;
 
+import rotp.core.api.client.render.WornPose;
 import rotp.core.client.firstperson.FirstPersonModelLayer;
 import rotp.core.client.rendertype.ModRenderTypes;
 import rotp.core.item.GlovesItem;
@@ -46,9 +47,7 @@ public class GlovesLayer<T extends LivingEntity, M extends HumanoidModel<T>>
 			return;
 		}
 
-		glovesModel.prepareMobModel(entity, limbSwing, limbSwingAmount, partialTick);
-		getParentModel().copyPropertiesTo(glovesModel);
-		glovesModel.setupAnim(entity, limbSwing, limbSwingAmount, ageInTicks, netHeadYaw, headPitch);
+		WornPose.copy(getParentModel(), glovesModel);
 		syncArmVisibility();
 
 		VertexConsumer vertexBuilder = ItemRenderer.getArmorFoilBuffer(bufferSource,

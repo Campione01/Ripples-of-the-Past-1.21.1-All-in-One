@@ -211,10 +211,13 @@ public class RotpAnimDefinition {
 			ModelPart modelPart = getModelPart(modelPartName, model, humanoidModelCast, backportModelCast);
 			if (modelPart != null) {
 				HiddenModelPartsUtil.onAnimate(rotpModelCast, modelPart);
-				modelPartEntry.getValue().apply(modelPart, frame.blendWeight, "head".equals(modelPartName));
+				// a hidden limb of a wearer still carries its armor, its clothes, the held item and the disguise drawn in its place
+				if (modelPart.visible || humanoidModelCast != null) {
+					modelPartEntry.getValue().apply(modelPart, frame.blendWeight, "head".equals(modelPartName));
+				}
 			}
 		}
-		
+
 		if (humanoidModelCast != null) {
 			OldPlayerModelJank._onAnimate(humanoidModelCast);
 		}

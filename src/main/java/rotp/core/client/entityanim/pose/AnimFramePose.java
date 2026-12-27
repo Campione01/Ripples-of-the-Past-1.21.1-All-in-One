@@ -126,8 +126,6 @@ public class AnimFramePose {
 		}
 		
 		public void apply(ModelPart modelPart) {
-			if (!modelPart.visible) return;
-			
 			PartPose initialPose = modelPart.getInitialPose();
 			modelPart.xRot = initialPose.xRot;
 			modelPart.yRot = initialPose.yRot;
@@ -145,7 +143,7 @@ public class AnimFramePose {
 		}
 		
 		public void apply(ModelPart modelPart, float blendWeight, boolean normalizeHeadYaw) {
-			if (!modelPart.visible || blendWeight <= 0) return;
+			if (blendWeight <= 0) return;
 			if (blendWeight >= 1) {
 				apply(modelPart);
 				return;

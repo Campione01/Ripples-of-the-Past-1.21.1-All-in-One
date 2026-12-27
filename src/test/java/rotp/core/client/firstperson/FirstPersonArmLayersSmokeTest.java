@@ -359,6 +359,14 @@ public final class FirstPersonArmLayersSmokeTest {
 		MultiBufferSource buffers = type -> new OverlayRecorder(vertices);
 		gloves.render(new PoseStack(), buffers, 0, player, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F);
 		int whole = vertices.size();
+		// as a clip leaves the arm, which the core lays on the body's model after setupAnim
+		body.rightArm.xRot = 1.0F;
+		gloves.render(new PoseStack(), buffers, 0, player, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F);
+		Field worn = GlovesLayer.class.getDeclaredField("glovesModel");
+		worn.setAccessible(true);
+		PlayerModel<?> glove = (PlayerModel<?>) worn.get(gloves);
+		check(faults, glove.rightArm.xRot == 1.0F && glove.rightSleeve.xRot == 1.0F,
+				"[glove] the glove must lie on the arm as it is drawn: " + glove.rightArm.xRot + ", " + glove.rightSleeve.xRot);
 		body.rightArm.visible = false;
 		vertices.clear();
 		gloves.render(new PoseStack(), buffers, 0, player, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F);

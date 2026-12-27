@@ -2,6 +2,7 @@ package rotp.core.impl.powers.hamon.client;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.client.render.WornPose;
 import rotp.core.client.firstperson.FirstPersonModelLayer;
 import rotp.core.client.rendertype.CustomRenderType;
 import rotp.core.client.util.functions.ClientUtil;
@@ -44,9 +45,7 @@ public class HamonProtectionLayer<T extends LivingEntity, M extends HumanoidMode
 		}
 
 		float tick = livingEntity.tickCount + partialTick;
-		layerModel.prepareMobModel(livingEntity, limbSwing, limbSwingAmount, partialTick);
-		getParentModel().copyPropertiesTo(layerModel);
-		layerModel.setupAnim(livingEntity, limbSwing, limbSwingAmount, ageInTicks, netHeadYaw, headPitch);
+		WornPose.copy(getParentModel(), layerModel);
 		VertexConsumer vertexBuilder = bufferSource.getBuffer(RenderType.energySwirl(TEXTURE, xOffset(tick), tick * 0.002F));
 		layerModel.renderToBuffer(poseStack, vertexBuilder, ClientUtil.MAX_LIGHT, OverlayTexture.NO_OVERLAY, THIRD_PERSON_COLOR);
 	}
