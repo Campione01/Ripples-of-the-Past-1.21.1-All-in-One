@@ -61,6 +61,9 @@ public final class ClientRenderCompatibility {
 	private static final IrisLookup<PipelineFlag> DEPTH_ACCESS = new IrisLookup<>(WEATHER_DEPTH, () -> PipelineFlag.resolve(DEPTH_WRITE));
 	private static final IrisLookup<PipelineFlag> PARTICLE_ACCESS = new IrisLookup<>(WEATHER_PARTICLE_STATUS,
 			() -> PipelineFlag.resolve(WEATHER_PARTICLES));
+	private static final Member RENDER_SUN = new Member(INSTANCE_METHOD, PIPELINE, "shouldRenderSun", "()Z");
+	private static final RenderHook SUN_KEPT = new RenderHook("iris-sun-kept", RENDER_SUN);
+	private static final IrisLookup<PipelineFlag> SUN_KEPT_ACCESS = new IrisLookup<>(SUN_KEPT, () -> PipelineFlag.resolve(RENDER_SUN));
 	private static final RenderHook PACK_PROGRAMS = new RenderHook("iris-pack-programs", PackPrograms.GET_CURRENT_PACK);
 	private static final IrisLookup<PackPrograms> PROGRAM_ACCESS = new IrisLookup<>(PACK_PROGRAMS, PackPrograms::resolve);
 	private static final Map<Object, Object> PACK_KEYS = Collections.synchronizedMap(new WeakHashMap<>());
@@ -174,6 +177,14 @@ public final class ClientRenderCompatibility {
 	 */
 	public static boolean shaderWeatherParticles() {
 		return readPipelineFlag(WEATHER_PARTICLE_STATUS, WEATHER_PARTICLES, PARTICLE_ACCESS, true);
+	}
+
+	/**
+	 * False only while the running pack turns vanilla's sun off ({@code sun=false}) because it draws its own. True without a pack,
+	 * without Iris, or when it cannot be read. A pack that leaves it on may still throw it away in its program.
+	 */
+	public static boolean shaderKeepsSun() {
+		return readPipelineFlag(SUN_KEPT, RENDER_SUN, SUN_KEPT_ACCESS, true);
 	}
 
 	private static boolean readPipelineFlag(RenderHook hook, Member member, IrisLookup<PipelineFlag> lookup, boolean fallback) {

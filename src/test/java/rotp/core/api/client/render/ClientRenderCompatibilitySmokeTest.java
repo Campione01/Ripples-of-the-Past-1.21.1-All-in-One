@@ -35,6 +35,7 @@ public final class ClientRenderCompatibilitySmokeTest {
 		for (int call = 0; call < 2; call++) {
 			check(!ClientRenderCompatibility.shaderWeatherDepthWrite(), "without a shader pack weather writes no depth");
 			check(ClientRenderCompatibility.shaderWeatherParticles(), "without a shader pack weather particles stay on");
+			check(ClientRenderCompatibility.shaderKeepsSun(), "without a shader pack the sun is vanilla's");
 			check(ClientRenderCompatibility.shaderPackPrograms(OVERWORLD).isEmpty(), "without a shader pack there are no programs");
 		}
 		try {
@@ -80,6 +81,7 @@ public final class ClientRenderCompatibilitySmokeTest {
 		check((float) sunPath.invoke(null) == 23.5F, "early miss prevented Iris sun-path lookup after Iris became visible");
 		check((boolean) depthWrite.invoke(null), "the pack's rain depth setting must be read after Iris became visible");
 		check(!(boolean) particles.invoke(null), "the pack's weather particle setting must be read after Iris became visible");
+		check(!(boolean) compatibility.getMethod("shaderKeepsSun").invoke(null), "a pack that turns vanilla's sun off must be known");
 
 		Class<?> iris = loader.loadClass(IRIS + "Iris");
 		iris.getField("current").set(null, loader.loadClass(IRIS + "shaderpack.ShaderPack").getConstructor().newInstance());
@@ -255,6 +257,7 @@ public final class ClientRenderCompatibilitySmokeTest {
 		public float getSunPathRotation() { return 23.5F; }
 		public boolean shouldWriteRainAndSnowToDepthBuffer() { return true; }
 		public boolean shouldRenderWeatherParticles() { return false; }
+		public boolean shouldRenderSun() { return false; }
 	}
 
 	public static final class ShaderPackFixture {
