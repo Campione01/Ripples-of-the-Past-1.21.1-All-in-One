@@ -17,8 +17,8 @@ final class StandAuraRenderRequests {
 
     private StandAuraRenderRequests() {}
 
-    static void queue(Entity entity, Integer color, StandAuraFx.Style style) {
-        REQUESTS.queue(entity, color, style);
+    static void queue(Entity entity, Integer color, StandAuraFx.Style style, float strength) {
+        REQUESTS.queue(entity, color, style, strength);
     }
 
     static Decision decisionFor(Entity entity) {
@@ -41,7 +41,7 @@ final class StandAuraRenderRequests {
             return new Decision(false, null);
         }
         if (request != null) {
-            return new Decision(true, request.color(), request.style());
+            return new Decision(true, request.color(), request.style(), request.strength());
         }
 
         LivingEntity owner = entity instanceof StandEntity stand
@@ -79,7 +79,12 @@ final class StandAuraRenderRequests {
         return ClientModSettings.getSettingsReadOnly().standAura;
     }
 
-    record Decision(boolean render, Integer color, StandAuraFx.Style style) {
+    /** {@code strength}: the share of the aura's usual opacity, 0 to 1. */
+    record Decision(boolean render, Integer color, StandAuraFx.Style style, float strength) {
+        Decision(boolean render, Integer color, StandAuraFx.Style style) {
+            this(render, color, style, 1.0F);
+        }
+
         Decision(boolean render, Integer color) {
             this(render, color, StandAuraFx.Style.NORMAL);
         }

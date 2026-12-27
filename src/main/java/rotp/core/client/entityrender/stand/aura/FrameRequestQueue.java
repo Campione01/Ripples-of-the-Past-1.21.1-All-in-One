@@ -12,16 +12,20 @@ final class FrameRequestQueue<T> {
         queue(target, color, StandAuraFx.Style.NORMAL);
     }
 
-    /** An explicit colour replaces this frame's request with its style; a default request never replaces one. */
     synchronized void queue(T target, Integer color, StandAuraFx.Style style) {
+        queue(target, color, style, 1.0F);
+    }
+
+    /** An explicit colour replaces this frame's request with its style and strength; a default request never replaces one. */
+    synchronized void queue(T target, Integer color, StandAuraFx.Style style, float strength) {
         if (target == null) {
             return;
         }
         if (color != null) {
-            requests.put(target, new Request(color & 0xFFFFFF, style));
+            requests.put(target, new Request(color & 0xFFFFFF, style, strength));
         }
         else {
-            requests.putIfAbsent(target, new Request(null, style));
+            requests.putIfAbsent(target, new Request(null, style, strength));
         }
     }
 
@@ -37,9 +41,10 @@ final class FrameRequestQueue<T> {
         return requests.size();
     }
 
-    record Request(Integer color, StandAuraFx.Style style) {
-        Request(Integer color) {
-            this(color, StandAuraFx.Style.NORMAL);
+    /** {@code strength}: the share of the aura's usual opacity, held to 0 to 1; what is no number is 0. */
+    record Request(Integer color, StandAuraFx.Style style, float strength) {
+        Request {
+            strength = strength > 0.0F ? Math.min(strength, 1.0F) : 0.0F;
         }
     }
 }

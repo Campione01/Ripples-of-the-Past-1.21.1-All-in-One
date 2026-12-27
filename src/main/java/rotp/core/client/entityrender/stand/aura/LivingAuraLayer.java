@@ -32,21 +32,22 @@ final class LivingAuraLayer
         }
         StandAuraRenderRequests.Decision decision =
                 StandAuraRenderRequests.decisionFor(entity);
-        if (!decision.render()) {
+        float strength = decision.strength();
+        if (!decision.render() || strength <= 0.0F) {
             return;
         }
 
         int color = StandAuraColors.forLiving(
                 entity, decision.color());
         if (StandAuraMaskCompositor.queue(
-                entity, color, 1.0F, decision.style())) {
+                entity, color, strength, decision.style())) {
             return;
         }
         if (decision.mist()) {
             StandAuraMist.render(
                     entity,
                     color,
-                    1.0F,
+                    strength,
                     context::getBuffer,
                     context.partialTick(),
                     vertices -> context.renderModel(
@@ -67,7 +68,7 @@ final class LivingAuraLayer
                 ModRenderTypes.standTranslucent(texture(entity)));
         int fallbackAlpha = Math.round(
                 Math.min(settings.globalAlpha, 1.0F)
-                        * 72.0F / passes);
+                        * 72.0F / passes * strength);
         for (int pass = 0; pass < passes; pass++) {
             float shellScale = StandAuraShellStyle.scale(
                     pass, passes, width);
