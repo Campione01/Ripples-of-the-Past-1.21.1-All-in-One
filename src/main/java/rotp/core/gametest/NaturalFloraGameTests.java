@@ -352,7 +352,7 @@ public final class NaturalFloraGameTests {
 		kept = pos -> pos.getX() < line;
 	}
 
-	@GameTest(template = "empty", batch = BATCH + "pace")
+	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
 	public static void nothingSpreadsUnlessTimeRunsFaster(GameTestHelper helper) {
 		Meadow meadow = new Meadow(helper, 66);
 		meadow.grass();
