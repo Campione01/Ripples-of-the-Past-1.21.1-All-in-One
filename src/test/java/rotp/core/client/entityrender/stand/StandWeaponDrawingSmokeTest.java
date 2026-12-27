@@ -110,7 +110,7 @@ public final class StandWeaponDrawingSmokeTest {
 
 	private StandWeaponDrawingSmokeTest() {}
 
-	public static void main(String[] args) throws IOException {
+	public static void main(String[] args) throws IOException, ReflectiveOperationException {
 		LoadingModList.of(List.of(), List.of(), List.of(), List.of(), Map.of());
 		SharedConstants.tryDetectVersion();
 		Bootstrap.bootStrap();
