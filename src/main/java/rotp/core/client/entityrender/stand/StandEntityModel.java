@@ -560,7 +560,7 @@ public class StandEntityModel<T extends StandEntity, S extends StandEntityRender
 			}
 			way = StandWeaponHold.InHand.AT_ITEM_BONE;
 		}
-		Matrix4f body = new Matrix4f(poseStack.last().pose());
+		Matrix4f body = size != 1 ? new Matrix4f(poseStack.last().pose()) : null;
 		ModelPartWithName[] bone = way.hold().bone().map(this::holdBone).orElse(null);
 		float counterX = (side == HumanoidArm.LEFT ? -1 : 1) / 16.0F;
 		if (bone != null) {
@@ -573,7 +573,7 @@ public class StandEntityModel<T extends StandEntity, S extends StandEntityRender
 			poseStack.translate(-counterX, 0.5F, -0.125F);
 		}
 		way.hold().apply(poseStack);
-		if (size != 1) {
+		if (body != null) {
 			scaleRoundHand(side, size, body, poseStack);
 		}
 		way.grip().apply(poseStack);
