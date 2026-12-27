@@ -4,6 +4,8 @@ import javax.annotation.Nullable;
 
 import com.mojang.blaze3d.vertex.VertexConsumer;
 
+import rotp.core.impl.stands.goldexperience.client.GEImbuedGlint;
+
 import it.unimi.dsi.fastutil.floats.FloatArrayList;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -57,10 +59,11 @@ public final class AlphaMultiBufferSource implements MultiBufferSource {
 	@Override
 	public VertexConsumer getBuffer(RenderType renderType) {
 		// vanilla asks for the glint first and then for what it lies on
-		if (keepsGlint && ItemGlint.is(renderType)) {
+		RenderType inQueue = keepsGlint ? ItemGlint.inQueue(renderType) : null;
+		if (inQueue != null) {
 			drawGlint();
 			lastType = renderType;
-			glint = new ItemGlint(new AlphaVertexConsumer(source.getBuffer(renderType), alphaMultiplier), ItemGlint.isOfModel(renderType));
+			glint = new ItemGlint(new AlphaVertexConsumer(source.getBuffer(renderType), alphaMultiplier), inQueue);
 			return glint;
 		}
 		if (glint != null && (glint.item != null || !isItemSheet(renderType))) {
@@ -79,7 +82,7 @@ public final class AlphaMultiBufferSource implements MultiBufferSource {
 		glint = null;
 		if (drawn != null && drawn.item != null) {
 			ModRenderTypes.drawLayersOver(drawn.item, () -> drawn.draw(
-					source.getBuffer(ModRenderTypes.itemGlint(drawn.ofModel)), ModRenderTypes.layerGlintColor(this)));
+					source.getBuffer(ModRenderTypes.itemGlint(drawn.inQueue)), ModRenderTypes.layerGlintColor(this)));
 		}
 	}
 
@@ -90,22 +93,26 @@ public final class AlphaMultiBufferSource implements MultiBufferSource {
 	private static final class ItemGlint implements VertexConsumer {
 		private static final int FLOATS_PER_CORNER = 5;
 		private final VertexConsumer vanilla;
-		private final boolean ofModel;
+		private final RenderType inQueue;
 		private final FloatArrayList corners = new FloatArrayList();
 		/** The queue's type of the piece; null while the glint is vanilla's. */
 		@Nullable private RenderType item;
 
-		private ItemGlint(VertexConsumer vanilla, boolean ofModel) {
+		private ItemGlint(VertexConsumer vanilla, RenderType inQueue) {
 			this.vanilla = vanilla;
-			this.ofModel = ofModel;
+			this.inQueue = inQueue;
 		}
 
-		private static boolean is(RenderType type) {
-			return type == RenderType.glint() || type == RenderType.glintTranslucent() || isOfModel(type);
-		}
-
-		private static boolean isOfModel(RenderType type) {
-			return type == RenderType.entityGlint() || type == RenderType.entityGlintDirect();
+		/** What the queue draws a glint as: Fabulous graphics give some of them a target of their own. Null for a type that is none. */
+		@Nullable
+		private static RenderType inQueue(RenderType type) {
+			if (type == RenderType.glint() || type == RenderType.glintTranslucent()) {
+				return RenderType.glint();
+			}
+			if (type == RenderType.entityGlint() || type == RenderType.entityGlintDirect()) {
+				return RenderType.entityGlintDirect();
+			}
+			return GEImbuedGlint.inBoundTarget(type);
 		}
 
 		private void draw(VertexConsumer queue, int color) {

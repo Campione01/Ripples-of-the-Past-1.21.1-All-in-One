@@ -239,11 +239,8 @@ public final class ModRenderTypes extends RenderType {
 	private static final Function<RenderType, SurfaceShape> QUEUED_LAYERS = Util.memoize(ModRenderTypes::queuedLayer);
 	private static final Supplier<SurfaceShape> QUEUED_GLINT = Suppliers.memoize(() ->
 			queuedLayer(RenderType.armorEntityGlint(), QueuedLayerMaterial.Blend.GLINT, NO_SHADOW));
-	// of vanilla's item glints the two that draw into the bound target: Fabulous graphics give the others a target of their own
-	private static final Supplier<SurfaceShape> QUEUED_ITEM_GLINT = Suppliers.memoize(() ->
-			queuedLayer(RenderType.glint(), QueuedLayerMaterial.Blend.ITEM_GLINT, NO_SHADOW));
-	private static final Supplier<SurfaceShape> QUEUED_ITEM_MODEL_GLINT = Suppliers.memoize(() ->
-			queuedLayer(RenderType.entityGlintDirect(), QueuedLayerMaterial.Blend.ITEM_GLINT, NO_SHADOW));
+	private static final Function<RenderType, SurfaceShape> QUEUED_ITEM_GLINTS = Util.memoize(glint ->
+			queuedLayer(glint, QueuedLayerMaterial.Blend.ITEM_GLINT, NO_SHADOW));
 	/** A swirl moves by being a new type at every use: kept in QUEUED_LAYERS, each of them would stay for good. */
 	private static final FrameScopedPool<SwirlKind, SwirlSlot> QUEUED_SWIRLS = new FrameScopedPool<>(SwirlSlot::new);
 	/** What the layers being drawn lie on; null while a surface is a thing of its own. */
@@ -458,10 +455,10 @@ public final class ModRenderTypes extends RenderType {
 	 * The enchantment glint of an item in the Stand queue, to be asked for within {@link #drawLayersOver} that item and drawn
 	 * in {@link #layerGlintColor}.
 	 *
-	 * @param ofModel in the scale vanilla gives the glint of a model with a texture of its own
+	 * @param glint the ordinary type of it, one that draws into the bound target
 	 */
-	static RenderType itemGlint(boolean ofModel) {
-		return queuedOverPart((ofModel ? QUEUED_ITEM_MODEL_GLINT : QUEUED_ITEM_GLINT).get());
+	static RenderType itemGlint(RenderType glint) {
+		return queuedOverPart(QUEUED_ITEM_GLINTS.apply(glint));
 	}
 
 	/**

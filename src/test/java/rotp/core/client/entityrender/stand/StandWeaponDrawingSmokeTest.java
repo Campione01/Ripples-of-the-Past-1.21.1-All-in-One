@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
@@ -43,6 +44,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
@@ -68,6 +70,7 @@ import rotp.core.compat.v1_21_4.missingmethods.Model_1_21_2plus;
 import rotp.core.compat.v1_21_4.renderstate.RenderStateCrutches;
 import rotp.core.config.client.BarrageAfterimageStyle;
 import rotp.core.core.JojoMod;
+import rotp.core.impl.stands.goldexperience.client.GEImbuedGlint;
 import rotp.core.powersystem.entityaction.ActionAnimIdentifier;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entity_useitem.VanillaItemUseAsAction;
@@ -598,17 +601,22 @@ public final class StandWeaponDrawingSmokeTest {
 		state.surfaceDrawGroup = new Object();
 		RenderStateCrutches.Snapshot before = RenderStateCrutches.pushStand(state);
 		try {
-			for (boolean noEntity : new boolean[] {true, false}) {
+			ItemStack sword = new ItemStack(Items.IRON_SWORD);
+			Map<String, BiFunction<MultiBufferSource, RenderType, VertexConsumer>> foils = Map.of(
+					"glint", (buffers, type) -> ItemRenderer.getFoilBufferDirect(buffers, type, true, true),
+					"entity_glint_direct", (buffers, type) -> ItemRenderer.getFoilBufferDirect(buffers, type, false, true),
+					"jojo_ge_glint", (buffers, type) -> GEImbuedGlint.foilBufferDirect(buffers, type, sword, ItemDisplayContext.THIRD_PERSON_RIGHT_HAND, new PoseStack()));
+			for (String name : foils.keySet()) {
 				OneBuffer faded = new OneBuffer();
-				faded.drawItem(0.75F, sheet, noEntity, true);
-				RenderType vanillas = noEntity ? RenderType.glint() : RenderType.entityGlintDirect();
-				check(faded.types.size() == 3 && faded.types.get(0) == vanillas && faded.buffers.get(0).drawn.isEmpty(),
+				faded.drawItem(0.75F, sheet, foils.get(name));
+				RenderType vanillas = faded.types.get(0);
+				check(faded.types.size() == 3 && vanillas.toString().startsWith("RenderType[" + name + ":") && faded.buffers.get(0).drawn.isEmpty(),
 						"a glint on an item in the Stand queue is drawn before it all the same: " + faded.types);
 				RenderType item = faded.types.get(1);
 				RenderType glint = faded.types.get(2);
 				check(item.getClass() == glint.getClass() && queued(item, "groupKey") == state.surfaceDrawGroup
 								&& queued(glint, "groupKey") == state.surfaceDrawGroup && (int) queued(item, "emissionOrder") < (int) queued(glint, "emissionOrder")
-								&& glint.toString().contains(noEntity ? "queued_layer_glint" : "queued_layer_entity_glint_direct"),
+								&& glint.toString().contains("queued_layer_" + name),
 						"the glint does not follow its item in the Stand queue: " + faded.types);
 				List<Corner> ofItem = faded.buffers.get(1).drawn;
 				List<Corner> ofGlint = faded.buffers.get(2).drawn;
@@ -620,15 +628,15 @@ public final class StandWeaponDrawingSmokeTest {
 				check(Math.abs(Math.pow(faded.light / 255.0, 2) - 0.75) < 0.01, "at an opacity of 0.75 the glint has the light " + faded.light);
 
 				OneBuffer whole = new OneBuffer();
-				whole.drawItem(1, sheet, noEntity, true);
+				whole.drawItem(1, sheet, foils.get(name));
 				check(whole.types.equals(List.of(vanillas, sheet)) && whole.buffers.get(0).drawn.size() == 4, "at full opacity a glint is not vanilla's: " + whole.types);
 				OneBuffer own = new OneBuffer();
-				own.drawItem(0.75F, ownTexture, noEntity, true);
+				own.drawItem(0.75F, ownTexture, foils.get(name));
 				check(own.types.equals(List.of(vanillas, ownTexture)) && own.buffers.get(0).drawn.size() == 4,
 						"the glint of an item outside the queue is not vanilla's: " + own.types);
 			}
 			OneBuffer plain = new OneBuffer();
-			plain.drawItem(0.75F, sheet, true, false);
+			plain.drawItem(0.75F, sheet, (buffers, type) -> ItemRenderer.getFoilBufferDirect(buffers, type, true, false));
 			check(plain.types.size() == 1 && plain.buffers.getFirst().drawn.size() == 4, "an item without a glint is drawn in " + plain.types);
 		}
 		finally {
@@ -654,7 +662,7 @@ public final class StandWeaponDrawingSmokeTest {
 			Recorder buffer = new Recorder();
 			types.add(type);
 			buffers.add(buffer);
-			if (type == RenderType.glint() || type == RenderType.entityGlintDirect()) {
+			if (type.format() == DefaultVertexFormat.POSITION_TEX) {
 				return buffer;
 			}
 			shared = buffer;
@@ -672,10 +680,10 @@ public final class StandWeaponDrawingSmokeTest {
 			};
 		}
 
-		/** One face, through what vanilla draws an item in. */
-		void drawItem(float opacity, RenderType type, boolean noEntity, boolean glint) {
+		/** One face, through what the game draws an item in. */
+		void drawItem(float opacity, RenderType type, BiFunction<MultiBufferSource, RenderType, VertexConsumer> foil) {
 			AlphaMultiBufferSource items = AlphaMultiBufferSource.wrapItems(this, opacity);
-			VertexConsumer vertices = ItemRenderer.getFoilBufferDirect(items, type, noEntity, glint);
+			VertexConsumer vertices = foil.apply(items, type);
 			for (int i = 0; i < 4; i++) {
 				vertices.addVertex(i, 2, 3, -1, i / 4.0F, 0.5F, 0, 0, 0, 1, 0);
 			}
