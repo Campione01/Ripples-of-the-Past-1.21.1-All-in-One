@@ -37,18 +37,35 @@ import net.minecraft.world.entity.HumanoidArm;
  *
  * @param right the item in the right hand
  * @param left the item in the left hand, empty for the mirror image of the right one
+ * @param heldSize how large everything in this Stand's hands is drawn, against a man's things; empty for what its model says
+ *                 ({@link StandEntityModel#heldSize}), and always empty for an item's grip
  */
-record StandWeaponHold(Place right, Optional<Place> left) {
+record StandWeaponHold(Place right, Optional<Place> left, Optional<Float> heldSize) {
 	/** Of a Stand or a skin. */
-	static final Codec<StandWeaponHold> CODEC = codec(Place.FIELDS);
+	static final Codec<StandWeaponHold> CODEC = codec(Place.FIELDS, ExtraCodecs.POSITIVE_FLOAT.optionalFieldOf("held_size"));
 	/** Of an item, which knows no Stand's bones. */
-	static final Codec<StandWeaponHold> GRIP_CODEC = codec(Place.GRIP_FIELDS);
+	static final Codec<StandWeaponHold> GRIP_CODEC = codec(Place.GRIP_FIELDS, MapCodec.unit(Optional.empty()));
 
-	private static Codec<StandWeaponHold> codec(MapCodec<Place> place) {
+	private static Codec<StandWeaponHold> codec(MapCodec<Place> place, MapCodec<Optional<Float>> heldSize) {
 		return onlyKnown(RecordCodecBuilder.mapCodec(instance -> instance.group(
 				place.forGetter(StandWeaponHold::right),
-				onlyKnown(place).optionalFieldOf("left").forGetter(StandWeaponHold::left))
+				onlyKnown(place).optionalFieldOf("left").forGetter(StandWeaponHold::left),
+				heldSize.forGetter(StandWeaponHold::heldSize))
 				.apply(instance, StandWeaponHold::new)));
+	}
+
+	/** An entry that gives a size and says nothing about where a weapon sits. */
+	private boolean isSizeAlone() {
+		return heldSize.isPresent() && left.isEmpty() && right.equals(Place.AT_ITEM_BONE);
+	}
+
+	/** This entry above another one for the same Stand or skin: the place and the size are each taken from the upper one that says it. */
+	StandWeaponHold over(@Nullable StandWeaponHold lower) {
+		if (lower == null) {
+			return this;
+		}
+		StandWeaponHold place = isSizeAlone() ? lower : this;
+		return new StandWeaponHold(place.right, place.left, heldSize.or(lower::heldSize));
 	}
 
 	Place in(HumanoidArm arm) {
@@ -57,10 +74,10 @@ record StandWeaponHold(Place right, Optional<Place> left) {
 
 	/** With the place in one hand changed; {@code hold} null for nothing said so far. */
 	static StandWeaponHold edited(@Nullable StandWeaponHold hold, HumanoidArm arm, UnaryOperator<Place> change) {
-		StandWeaponHold before = hold != null ? hold : new StandWeaponHold(Place.AT_ITEM_BONE, Optional.empty());
+		StandWeaponHold before = hold != null ? hold : new StandWeaponHold(Place.AT_ITEM_BONE, Optional.empty(), Optional.empty());
 		Place changed = change.apply(before.in(arm));
-		return arm == HumanoidArm.RIGHT ? new StandWeaponHold(changed, before.left())
-				: new StandWeaponHold(before.right(), Optional.of(changed));
+		return arm == HumanoidArm.RIGHT ? new StandWeaponHold(changed, before.left(), before.heldSize())
+				: new StandWeaponHold(before.right(), Optional.of(changed), before.heldSize());
 	}
 
 	/**
@@ -116,10 +133,7 @@ record StandWeaponHold(Place right, Optional<Place> left) {
 
 	/** An item's way into one hand of a Stand: how the Stand holds it, and from there how the item is gripped. */
 	record InHand(Place hold, Place grip) {
-		void apply(PoseStack poseStack) {
-			hold.apply(poseStack);
-			grip.apply(poseStack);
-		}
+		static final InHand AT_ITEM_BONE = new InHand(Place.AT_ITEM_BONE, Place.AT_ITEM_BONE);
 	}
 
 	/** The Stands' file: {@code stands} by Stand type, {@code skins} by skin. */
@@ -130,19 +144,42 @@ record StandWeaponHold(Place right, Optional<Place> left) {
 				Codec.unboundedMap(ResourceLocation.CODEC, StandWeaponHold.CODEC).optionalFieldOf("skins", Map.of()).forGetter(Stands::skins))
 				.apply(instance, Stands::new)));
 
-		/** The skin's entry, else the Stand's, else null. */
+		/** The skin's entry, else the Stand's, else null; one that gives a size alone is none. */
 		@Nullable
 		StandWeaponHold hold(@Nullable ResourceLocation standType, @Nullable ResourceLocation skin) {
-			StandWeaponHold ofSkin = skin != null ? skins.get(skin) : null;
-			return ofSkin != null || standType == null ? ofSkin : stands.get(standType);
+			StandWeaponHold ofSkin = skin != null ? withPlace(skins.get(skin)) : null;
+			return ofSkin != null || standType == null ? ofSkin : withPlace(stands.get(standType));
 		}
 
+		@Nullable
+		private static StandWeaponHold withPlace(@Nullable StandWeaponHold entry) {
+			return entry == null || entry.isSizeAlone() ? null : entry;
+		}
+
+		/**
+		 * The size the files give to what the Stand holds, the skin's before the Stand's; null for what its model says.
+		 *
+		 * @param standType whose body is seen: the Stand the skin was made for
+		 */
+		@Nullable
+		Float heldSize(@Nullable ResourceLocation standType, @Nullable ResourceLocation skin) {
+			Optional<Float> ofSkin = heldSize(skins, skin);
+			return ofSkin.or(() -> heldSize(stands, standType)).orElse(null);
+		}
+
+		private static Optional<Float> heldSize(Map<ResourceLocation, StandWeaponHold> entries, @Nullable ResourceLocation id) {
+			StandWeaponHold entry = id != null ? entries.get(id) : null;
+			return entry != null ? entry.heldSize() : Optional.empty();
+		}
+
+		/** @param hold null to drop the entry; one without a size leaves the size that is there */
 		Stands withStand(ResourceLocation standType, @Nullable StandWeaponHold hold) {
-			return new Stands(with(stands, standType, hold), skins);
+			return new Stands(with(stands, standType, hold != null ? hold.over(stands.get(standType)) : null), skins);
 		}
 
+		/** @param hold as in {@link #withStand} */
 		Stands withSkin(ResourceLocation skin, @Nullable StandWeaponHold hold) {
-			return new Stands(stands, with(skins, skin, hold));
+			return new Stands(stands, with(skins, skin, hold != null ? hold.over(skins.get(skin)) : null));
 		}
 
 		JsonElement toJson() {

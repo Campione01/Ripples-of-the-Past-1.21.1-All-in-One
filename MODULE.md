@@ -195,7 +195,7 @@ Pitfalls:
 - `PowerHud`, `PowerHudControlsElement`, `AbilitySelectionWheel`: bars, skill bar, wheel.
 - `HudLayout`, `HudSpec`, `CoreHudSpecs`: where each HUD part stands. `HudFrame` is all the packing may read.
 - `UiLook`, `ClassicLook`: the two looks. `JojoMenuTabs`: the pages of the menu.
-- `StandEntityRenderer`, `PreFrameEntityAnimCalc`, `AnimationLoader`, `RotpAnimDefinition`: the Stand's body and its clips. `StandWeaponHolds`: a weapon in its hand.
+- `StandEntityRenderer`, `PreFrameEntityAnimCalc`, `AnimationLoader`, `RotpAnimDefinition`: the Stand's body and its clips. `StandWeaponHolds`: a weapon in its hand, and `held_size`, the size of all it holds, for a Stand whose shape `StandEntityModel.heldSize` cannot read.
 - `ModShaders`, `StandSurfaceDraw`, `EntityMaskPostEffect`, `PostFxGl`: shaders and passes of our own.
 - `SceneDepth`: the scene's depth, copied twice a frame for passes over the finished picture. `OpaqueScene` ("api/client/render"): when blocks and bodies are in the depth and water and glass are not, for an add-on's own copy.
 

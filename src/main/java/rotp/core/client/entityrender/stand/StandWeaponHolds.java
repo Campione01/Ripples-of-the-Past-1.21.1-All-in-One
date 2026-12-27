@@ -52,6 +52,11 @@ import net.minecraft.world.item.ItemStack;
  * anybody's third person hand. A weapon whose model has no such place is held as vanilla holds a sword.</p>
  * <pre>{"position": [0, -1, 0], "rotation": [0, 0, 5], "scale": [1, 1, 1]}</pre>
  *
+ * <p>How large: {@code held_size} of a Stand's or a skin's entry is the size of everything in its hands, plain items too,
+ * against the same thing in a man's hand. It is for a Stand whose shape {@link StandEntityModel#heldSize} cannot read, and
+ * stands above what that finds. An entry may give it alone; the place and the size are looked up each by itself.</p>
+ * <pre>{"stands": {"my_mod:my_little_stand": {"held_size": 0.35}}}</pre>
+ *
  * <p>All of it is optional. An entry is for the right hand; the left one mirrors it unless the entry has a {@code left} of
  * its own. {@link StandWeaponHold.Place} has the units, {@link StandWeaponHoldCommand} finds the numbers in the running
  * game. An item without a weapon profile and without a grip stays where a Stand always had it. Of several packs with one
@@ -165,8 +170,8 @@ public final class StandWeaponHolds extends SimplePreparableReloadListener<Stand
 		Map<ResourceLocation, StandWeaponHold> stands = new HashMap<>();
 		Map<ResourceLocation, StandWeaponHold> skins = new HashMap<>();
 		for (StandsOf file : files) {
-			stands.putAll(file.stands().stands());
-			skins.putAll(file.stands().skins());
+			file.stands().stands().forEach((id, hold) -> putOver(stands, id, hold));
+			file.stands().skins().forEach((id, hold) -> putOver(skins, id, hold));
 		}
 		// whoever made a Stand or a skin knows its hands best
 		for (StandsOf file : files) {
@@ -179,9 +184,13 @@ public final class StandWeaponHolds extends SimplePreparableReloadListener<Stand
 	private static void putOwn(String namespace, Map<ResourceLocation, StandWeaponHold> from, Map<ResourceLocation, StandWeaponHold> to) {
 		from.forEach((id, hold) -> {
 			if (id.getNamespace().equals(namespace)) {
-				to.put(id, hold);
+				putOver(to, id, hold);
 			}
 		});
+	}
+
+	private static void putOver(Map<ResourceLocation, StandWeaponHold> entries, ResourceLocation id, StandWeaponHold hold) {
+		entries.put(id, hold.over(entries.get(id)));
 	}
 
 	@Override

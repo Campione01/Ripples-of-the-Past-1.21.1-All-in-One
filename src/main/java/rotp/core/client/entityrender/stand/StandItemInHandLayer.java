@@ -67,7 +67,7 @@ public class StandItemInHandLayer<
 	private void renderArmWithItem(T entity, StandEntityRenderState renderState, ItemStack itemStack, HumanoidArm arm,
 			PoseStack poseStack, MultiBufferSource buffer, int packedLight) {
 		poseStack.pushPose();
-		getParentModel().translateToHand(arm, renderState.hold(arm), poseStack);
+		getParentModel().translateToHand(arm, renderState.hold(arm), renderState.heldSizeOfFiles, poseStack);
 		renderInHand(entity, renderState, itemStack, arm, false, poseStack, buffer, packedLight);
 		poseStack.popPose();
 	}
