@@ -29,6 +29,7 @@ import rotp.core.powersystem.entityaction.ActionAnimIdentifier;
 import rotp.core.powersystem.standpower.client_screens.StandInfoScreen;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.slots.StandSlotScope;
+import rotp.core.subsystems.soul.client.ControllerSoul;
 import rotp.core.util.functions.MathUtil;
 import rotp.core.util.objects_java.LazyNullable;
 import rotp.core.client.entityrender.stand.StandEntityRenderState.ObstructionRenderMode;
@@ -139,6 +140,25 @@ public class StandEntityRenderer<
 		else if (StandViewFade.wanted(ClientModSettings.getSettingsReadOnly())) {
 			applyViewFade(entity, renderState, partialTick);
 		}
+		if (context != null && entity.getUser() == Minecraft.getInstance().player && ControllerSoul.isCameraEntityPlayerSoul()) {
+			fadeAtSoulsEyes(entity, renderState, partialTick);
+		}
+	}
+
+	/** Whatever the player has set: a Stand on its way back to its dying user can pass through the soul that leaves them. */
+	private void fadeAtSoulsEyes(T entity, S renderState, float partialTick) {
+		if (EntityMaskPostEffect.isCapturePass() || ClientRenderCompatibility.isIrisShadowPass()) {
+			return;
+		}
+		float near = nearShare(entity, partialTick);
+		if (near < 1.0F) {
+			renderState.fadeInView(near, near, 0.0F);
+		}
+	}
+
+	private float nearShare(T entity, float partialTick) {
+		return StandViewFade.nearShare(StandViewFade.distanceBlocks(entityRenderDispatcher.camera.getPosition(),
+				entity.getPosition(partialTick), entity.getBbHeight()));
 	}
 
 	private void applyViewFade(T entity, S renderState, float partialTick) {
@@ -153,8 +173,7 @@ public class StandEntityRenderer<
 		}
 		boolean standsInTheWay = ClassicStandObstruction.resolve(entity, partialTick, visible, false) != ClassicStandObstruction.Result.NONE;
 		fade.advance(entity.tickCount + partialTick, standsInTheWay, renderState.action.armsObstructView);
-		float near = StandViewFade.nearShare(StandViewFade.distanceBlocks(entityRenderDispatcher.camera.getPosition(),
-				entity.getPosition(partialTick), entity.getBbHeight()));
+		float near = nearShare(entity, partialTick);
 		renderState.fadeInView(fade.bodyShare() * near, fade.armsShare() * near, fade.armsThroughBody());
 	}
 
