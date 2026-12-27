@@ -39,7 +39,8 @@ public final class WheelFramesSmokeTest {
 		{"ability_wheel.png", "d1d195209bc08a1d4b6b096698a634db10f6019af4b492fc381c6ba3e47cf841"},
 		{"ability_wheel_ring.png", "75d708d1f05c64d6c4f9887c2dfcd117018dfb12300b988dc7582c28bdf00b0f"},
 	};
-	private static final int[] NO_TIMES = new int[SelectionWheelRing.MAX_PLACES];
+	/** For each sector of the largest wheel here. */
+	private static final int[] NO_TIMES = new int[23];
 
 	static {
 		Arrays.fill(NO_TIMES, WheelRingArt.NO_TIME_LIMIT);
@@ -284,7 +285,7 @@ public final class WheelFramesSmokeTest {
 				- 2 * (WheelRingStyle.SEAM_PIXELS + WheelRingStyle.LINE_PIXELS) * (to - from);
 		for (float left : new float[] {1.0F, 0.75F, 0.5F, 0.3F, 0.1F, 0.0F}) {
 			int[] times = NO_TIMES.clone();
-			times[5] = WheelRingArt.timeSteps(left);
+			times[7 + 5] = WheelRingArt.timeSteps(left);
 			WheelRingArt.Ring ring = ring(new int[] {7, 0, 11}, -1, -1, 0);
 			int side = WheelRingArt.side(ring, 1);
 			int[] art = WheelRingArt.paint(ring, times, 1);
@@ -300,14 +301,30 @@ public final class WheelFramesSmokeTest {
 					"of " + left + " of the time " + bright + " of " + (bright + gone) + " pixels are bright, side " + side);
 		}
 		int[] half = NO_TIMES.clone();
-		half[5] = WheelRingArt.timeSteps(0.5F);
+		half[7 + 5] = WheelRingArt.timeSteps(0.5F);
 		require(colours(WheelRingArt.paint(ring(new int[] {7, 0, 11}, 7 + 5, -1, 0), half, 1))
 						.containsAll(Set.of(WheelRingStyle.TIME_LEFT_HOVERED_BODY, WheelRingStyle.TIME_GONE_BODY)),
 				"pointed at, a sector still shows how much of its time is gone");
-		half[5] = WheelRingArt.timeSteps(0.25F);
+		half[7 + 5] = WheelRingArt.timeSteps(0.25F);
 		require(colours(WheelRingArt.paint(ring(new int[] {7, 0, 11}, 7 + 5, -1, 0), half, 1))
 						.containsAll(Set.of(WheelRingStyle.TIME_LEFT_LOW_HOVERED_BODY, WheelRingStyle.TIME_GONE_BODY, WheelRingStyle.OUTER_GOLD.shade())),
 				"and that little is left, inside of its gold, which is out of the light down there");
+		// six abilities and four slots of a row that joined them, the first of which goes on
+		int[] joined = NO_TIMES.clone();
+		joined[6] = WheelRingArt.timeSteps(0.5F);
+		int[] ofTen = {10, 0, 0};
+		int side = WheelRingArt.side(ring(ofTen, 8, -1, 0), 1);
+		int[] art = WheelRingArt.paint(ring(ofTen, 8, -1, 0), joined, 1);
+		Set<Integer> shown = ground(WheelRingStyle.TIME_LEFT_BODY);
+		shown.addAll(ground(WheelRingStyle.TIME_GONE_BODY));
+		int lit = 0;
+		for (int i = 0; i < art.length; i++) {
+			if (shown.contains(art[i])) {
+				lit++;
+				require(pointedAt(i % side + 0.5 - side / 2, i / side + 0.5 - side / 2, ofTen, 1) == 6, "a joined slot's time is on its own sector alone");
+			}
+		}
+		require(lit > 0 && colours(art).containsAll(ground(WheelRingStyle.TIME_LEFT_BODY)), "a joined slot that goes on shows its time in the abilities' ring");
 		require(WheelRingArt.timeSteps(SelectionWheelRing.Entry.NO_TIME_LIMIT) == WheelRingArt.NO_TIME_LIMIT
 				&& WheelRingArt.timeSteps(0.001F) == 1 && WheelRingArt.timeSteps(2) == WheelRingArt.TIME_STEPS, "whole steps, the last one kept");
 	}
@@ -316,9 +333,9 @@ public final class WheelFramesSmokeTest {
 	private static void verifyPartsPaintedAnew() {
 		int none = WheelRingArt.NO_TINT;
 		int[] hit = NO_TIMES.clone();
-		hit[5] = WheelRingArt.timeSteps(0.5F);
+		hit[10 + 2 + 5] = WheelRingArt.timeSteps(0.5F);
 		int[] later = NO_TIMES.clone();
-		later[5] = WheelRingArt.timeSteps(0.2F);
+		later[10 + 2 + 5] = WheelRingArt.timeSteps(0.2F);
 		WheelRingArt.Ring[] rings = {
 				new WheelRingArt.Ring(10, 2, 11, -1, false, -1, 0, 0, 0, none),
 				new WheelRingArt.Ring(10, 2, 11, 3, false, 2, 0b100, 1L << 14, 0, none),
@@ -581,18 +598,28 @@ public final class WheelFramesSmokeTest {
 		require(wheel.contains("protectedbooleansteelLook(){return!UiLook.classic()&&DEFAULT_TEXTURE.equals(texture);}"),
 				"the wheel takes the chosen look, and a skin's own wheel texture keeps ROTP's ring");
 		require(wheel.contains("if(steel){renderSteelWheel(guiGraphics,sectors,selectable,extraRow!=null?extraRow.row():null,partialTick);}"
-						+ "else{renderClassicRing(guiGraphics,sectors,selectable,x,y,width,height,textColor,partialTick,tooltipObstacles);"
-						+ "if(extraRow!=null){renderExtraRow(guiGraphics,extraRow.row(),textColor,tooltipObstacles);}"
+						+ "else{List<SkillBarExtraRow.Slot>joined=joinedSlots();"
+						+ "renderClassicRing(guiGraphics,sectors,selectable,joined,x,y,width,height,textColor,partialTick,tooltipObstacles);"
+						+ "if(extraRow!=null&&joined.isEmpty()){renderExtraRow(guiGraphics,extraRow.row(),textColor,tooltipObstacles);}"
 						+ "if(secondRing!=null){renderSecondRing(guiGraphics,secondRing.ring(),tooltipObstacles);}}"),
 				"the ring draws by the look");
 		String classic = body(wheel, "privatevoidrenderClassicRing(");
-		require(classic.contains("BlitFloat.blitRadial(pose,Minecraft.getInstance(),texture,x,y,width,height,0,angle0,fill,sectorTint);")
-						&& classic.contains("pose.scale(1.1f,1.1f,1);") && classic.contains("WheelPlacementRules.DIGIT_RADIUS);")
-						&& classic.contains("digitPos[1]-minecraft.font.lineHeight/2,textColor);"),
-				"the classic ring is ROTP's: the translucent disc, the hovered sector grown, the labels at 90 in the skin's colour");
+		String classicSector = body(wheel, "privatevoidrenderClassicSector(");
+		String classicNumber = body(wheel, "privatevoidrenderClassicNumber(");
+		require(classicSector.contains("BlitFloat.blitRadial(pose,Minecraft.getInstance(),texture,x,y,width,height,0,angle0,fill,sectorTint);")
+						&& classicSector.contains("pose.scale(1.1f,1.1f,1);") && classicNumber.contains("WheelPlacementRules.DIGIT_RADIUS);")
+						&& classicNumber.contains("digitPos[1]-minecraft.font.lineHeight/2,textColor);")
+						&& count(classic, "renderClassicSector(pose,x,y,width,height,angle0,fill,") == 2 && count(classic, "renderClassicNumber(guiGraphics,") == 2,
+				"the classic ring is ROTP's: the translucent disc, the hovered sector grown, the labels at 90 in the skin's colour,"
+						+ " for the slots of a row that joined it too");
+		require(classic.contains("intn=sectors.size()+joined.size();")
+						&& body(wheel, "privatevoidrenderSteelExtraRow(").contains("joined?WheelRingRules.abilitySector(abilityCount+i,abilityCount+slots).middle()")
+						&& body(wheel, "protectedintextraSlotAt(").contains("if(!joinedSlots().isEmpty()){returnMath.max(-1,sectorAt(mouseX,mouseY)-shownSlots().size());}")
+						&& body(wheel, "privateintsectorAt(").contains("intsectors=ringSectors();"),
+				"a row that joined the bar is drawn and pointed at in the abilities' ring, behind them, in either look");
 		require(classic.contains("PowerHudControlsElement.renderClassicCooldownFill(guiGraphics,slotX,slotY,"
 						+ "PowerHudControlsElement.cooldownRatio(ability.ability,abilityCtx,partialTick));")
-				&& classic.contains("booleancurrent=slot.index==abilities.slotIndex&&!highlight;if(current){"
+				&& classic.contains("booleancurrent=slot.index==abilities.slotIndex&&!joinedChosen&&!highlight;if(current){"
 						+ "ClassicHotbar.drawSelection(pose,false,slotX,slotY,BlitFloat.NO_TINT);}")
 				&& classic.indexOf("popScale(pose);") > classic.indexOf("ClassicHotbar.drawSelection(")
 				&& wheel.contains("ARGB32.multiply(BlitFloat.NO_TINT,PowerHudControlsElement.unusableIconTint()));"
@@ -608,13 +635,13 @@ public final class WheelFramesSmokeTest {
 						&& steel.contains("if(locked){floatinset=distance>=WheelRingStyle.OUTER_FROM?WheelPlacementRules.outerPadlockInset(wheelScale)/scale:0;"
 								+ "renderPadlock(pose,x-inset,y-inset);}"),
 				"a locked ability has its padlock and tint");
-		require(steel.contains("if(outerNumbers){") && steel.contains("if(outerNumbers&&entry.number()!=")
+		require(steel.contains("if(joined||outerNumbers){") &&steel.contains("if(outerNumbers&&entry.number()!=")
 						&& wheel.contains("innerNumbers=placed.innerNumbers();outerNumbers=placed.outerNumbers();"),
 				"the outer numbers are drawn where they have room");
 		require(wheel.contains("Componentlocked=lockedName();if(locked!=null){abilityNames.add(locked);}")
 						&& body(wheel, "privateComponentlockedName(").contains("withColor(WheelRingStyle.LOCKED_NAME)")
 						&& steel.contains("if(sectors.get(i).index==lockedSlotIndex){closed=i;}")
-						&& steel.contains("elseif(isOnRing()&&!places.get(ringSelection.place()).isEmpty()){closed=abilityCount+arcSlots+ringSelection.place();}")
+						&& steel.contains("elseif(isOnRing()&&!places.get(ringSelection.place()).isEmpty()){closed=abilityCount+rowSlots+ringSelection.place();}")
 						&& steel.contains("closed>=0?closed:hovered,closed>=0,current,emptyPlaces,locked,growth,tint)"),
 				"a locked ability pointed at is named in grey, its sector and a closed place of an add-on's ring are the grey ones");
 		require(body(wheel, "privatestaticintnumberColor(").contains(

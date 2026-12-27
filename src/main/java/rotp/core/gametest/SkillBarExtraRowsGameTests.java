@@ -1,5 +1,6 @@
 package rotp.core.gametest;
 
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import rotp.core.api.skillbar.SkillBarExtraRow;
@@ -118,15 +119,35 @@ public final class SkillBarExtraRowsGameTests {
 		helper.succeed();
 	}
 
+	/** The four slots a lent sword has while its power is in the blade, joined to the Stand's bar; the row of a form as it was. */
 	@GameTest(template = "empty", timeoutTicks = 20)
-	public static void aRowHasOneOrTwoSlotsAndACooldownShare(GameTestHelper helper) {
+	public static void fourSlotsMayJoinTheStandsBar(GameTestHelper helper) {
+		AtomicInteger presses = new AtomicInteger();
+		SkillBarExtraRow.Slot goesOn = new SkillBarExtraRow.Slot(ICON, Component.literal("charge"), 0.0F, false, presses::incrementAndGet, 0.75F);
+		SkillBarExtraRow.Slot stroke = new SkillBarExtraRow.Slot(ICON, Component.literal("stroke"), 0.0F, true, presses::incrementAndGet);
+		SkillBarExtraRow joined = new SkillBarExtraRow(Component.literal("sword"), List.of(goesOn, stroke, stroke, stroke), true);
+		SkillBarExtraRows.Active active = new SkillBarExtraRows.Active(owner("joined"), joined);
+		helper.assertTrue(joined.joined() && joined.slots().size() == 4 && goesOn.timeLeft() == 0.75F, "four slots, joined, the first goes on");
+		helper.assertTrue(!SkillBarExtraRows.press(active, 0) && presses.get() == 0, "a press on what goes on does nothing");
+		helper.assertTrue(SkillBarExtraRows.press(active, 3) && presses.get() == 1, "the fourth slot is used like any other");
+		helper.assertTrue(new SkillBarExtraRow.Slot(ICON, Component.literal("s"), 0.0F, true, () -> {}, 3.0F).timeLeft() == 1.0F
+				&& new SkillBarExtraRow.Slot(ICON, Component.literal("s"), 0.0F, true, () -> {}, Float.NaN).timeLeft() == 0.0F,
+				"the share of the time stays between 0 and 1");
+		SkillBarExtraRow form = SkillBarExtraRow.of(Component.literal("form"), stroke, stroke);
+		helper.assertTrue(!form.joined() && !new SkillBarExtraRow(Component.literal("form"), List.of(stroke)).joined() && stroke.timeLeft() == 0.0F,
+				"a row that says nothing of it stays a row of its own, its slots do not go on");
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 20)
+	public static void aRowHasOneToFourSlotsAndACooldownShare(GameTestHelper helper) {
 		SkillBarExtraRow.Slot slot = new SkillBarExtraRow.Slot(ICON, Component.literal("s"), 0.25F, true, () -> {});
-		boolean three = false;
+		boolean five = false;
 		try {
-			SkillBarExtraRow.of(Component.literal("form"), slot, slot, slot);
+			SkillBarExtraRow.of(Component.literal("form"), slot, slot, slot, slot, slot);
 		}
 		catch (IllegalArgumentException expected) {
-			three = true;
+			five = true;
 		}
 		boolean none = false;
 		try {
@@ -135,7 +156,7 @@ public final class SkillBarExtraRowsGameTests {
 		catch (IllegalArgumentException expected) {
 			none = true;
 		}
-		helper.assertTrue(three && none, "a row has 1 or 2 slots (" + SkillBarExtraRow.MAX_SLOTS + ")");
+		helper.assertTrue(five && none, "a row has 1 to 4 slots (" + SkillBarExtraRow.MAX_SLOTS + ")");
 		helper.assertTrue(SkillBarExtraRow.of(Component.literal("form"), slot, slot).slots().size() == 2, "two slots fit");
 		helper.assertTrue(new SkillBarExtraRow.Slot(ICON, Component.literal("s"), 3.0F, true, () -> {}).cooldown() == 1.0F
 				&& new SkillBarExtraRow.Slot(ICON, Component.literal("s"), -1.0F, true, () -> {}).cooldown() == 0.0F

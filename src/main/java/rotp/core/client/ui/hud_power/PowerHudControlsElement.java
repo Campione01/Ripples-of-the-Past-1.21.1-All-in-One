@@ -465,6 +465,8 @@ public class PowerHudControlsElement extends HudElement {
 		@Nullable public Hotbar source;
 		/** The use key acts on an add-on's row picked after this one: no key beside it, its selection dimmed. */
 		public boolean yieldsUseKey;
+		/** Its last slots are an add-on's row that joined it ({@link SkillBarExtraRow#joined}). */
+		public boolean hasJoinedRow;
 		/** The compact bar hides slots on this side, marked by an arrow beside it (CompactStandHotbarWindow). */
 		public boolean hiddenBefore;
 		public boolean hiddenAfter;
@@ -520,6 +522,15 @@ public class PowerHudControlsElement extends HudElement {
 		public BindUI bind;
 		public AbilityBindUI sprite;
 		public Map<InputMethod, AbilityBindUI> abilities = new EnumMap<>(InputMethod.class);
+		/** The slot of an add-on's row that stands here, behind the bar's own ones; it has no ability. */
+		@Nullable public SkillBarExtraRow.Slot extra;
+		/** The R775 look: an add-on's slot that was just used. */
+		boolean extraPressed;
+
+		@Nullable
+		SkillSprite rim() {
+			return sprite != null ? sprite.rim : extra != null ? SkillBarFrames.extraRim(extra, extraPressed) : null;
+		}
 	}
 
 
@@ -672,6 +683,9 @@ public class PowerHudControlsElement extends HudElement {
 						}
 					}
 				}
+				if (!hotbarUI.slots.isEmpty() && shownExtraRow != null && ExtraRowControls.joins(modInput, hotbar)) {
+					addJoinedSlots(hotbarUI, hotbar, shownExtraRow.row());
+				}
 				CompactStandHotbarWindow.Range visibleRange = CompactStandHotbarWindow.visibleRange(
 						hotbarUI.slots.size(), hotbarUI.slots.indexOf(hotbarUI.selected), compactHotbarDisplay);
 				hotbarUI.slots = new ArrayList<>(hotbarUI.slots.subList(visibleRange.startInclusive(), visibleRange.endExclusive()));
@@ -744,11 +758,12 @@ public class PowerHudControlsElement extends HudElement {
 			hotbar.y = y;
 			int x = hotbar.slotsX();
 			for (HotbarSlotUI slot : hotbar.slots) {
+				ScreenRectangle onScreen = new ScreenRectangle(this.getX() + x, this.getY() + y, SLOT_WIDTH + 2, SLOT_HEIGHT + 2);
 				if (slot.bind != null) {
-					hoverableAbilities.add(Pair.of(slot.bind, new ScreenRectangle(
-							this.getX() + x, 
-							this.getY() + y, 
-							SLOT_WIDTH + 2, SLOT_HEIGHT + 2)));
+					hoverableAbilities.add(Pair.of(slot.bind, onScreen));
+				}
+				if (slot.extra != null) {
+					hoverableExtraSlots.add(Pair.of(slot.extra, onScreen));
 				}
 				x += SLOT_WIDTH;
 			}
@@ -760,13 +775,29 @@ public class PowerHudControlsElement extends HudElement {
 		controlsHeight = y;
 	}
 
+	/** Puts the slots of an add-on's row that joins this bar behind the bar's own: one line with one selection and one count of number keys. */
+	private static void addJoinedSlots(HotbarUILine line, Hotbar hotbar, SkillBarExtraRow row) {
+		boolean focused = ExtraRowControls.isFocused(hotbar);
+		int powerSelectable = ExtraRowControls.powerSelectable(hotbar);
+		for (int i = 0; i < row.slots().size(); i++) {
+			HotbarSlotUI slotUI = new HotbarSlotUI();
+			slotUI.extra = row.slots().get(i);
+			slotUI.numberKey = ExtraRowRules.numberKeyOfSlot(i, powerSelectable);
+			line.slots.add(slotUI);
+			if (focused && i == ExtraRowControls.selectedSlot()) {
+				line.selected = slotUI;
+			}
+		}
+		line.hasJoinedRow = true;
+	}
+
 	/**
 	 * An add-on's row under the HUD's own (SkillBarExtraRows), as a hotbar line: the use key beside whichever row it acts
 	 * on, the number keys going on from the HUD's bar into the row while the bar selects, else the row's title under it (in
-	 * the R775 look the keys over the row, no title).
+	 * the R775 look the keys over the row, no title). One that has joined the Stand's bar has no line of its own.
 	 */
 	void prepareExtraRow(@Nullable SkillBarExtraRows.Active active, InputHandler input, Font font) {
-		if (active == null) return;
+		if (active == null || this.hotbars.stream().anyMatch(line -> line.hasJoinedRow)) return;
 		Hotbar primary = ExtraRowControls.primaryHotbar(input);
 		ExtraRowUI row = new ExtraRowUI();
 		row.active = active;
@@ -1165,6 +1196,9 @@ public class PowerHudControlsElement extends HudElement {
 						if (slot.sprite != null) {
 							renderAbility(guiGraphics, x, y, slot.sprite, mc, partialTick, alpha);
 						}
+						if (slot.extra != null) {
+							renderClassicExtraSlot(guiGraphics, x, y, mc, slot.extra, alpha);
+						}
 						if (slot == hotbar.selected) {
 							int selectionTint = alpha;
 							if (slot.sprite != null) {
@@ -1195,6 +1229,9 @@ public class PowerHudControlsElement extends HudElement {
 							}
 							if (slot.sprite != null) {
 								RunningRims.draw(guiGraphics, x, y, slot.sprite, true, alpha);
+							}
+							if (slot.extra != null) {
+								RunningRims.drawClassic(guiGraphics, x, y, slot.extra, true, alpha);
 							}
 						}
 						if (slot.sprite != null) {
@@ -1287,14 +1324,13 @@ public class PowerHudControlsElement extends HudElement {
 		else {
 			ClassicHotbar.drawRow(guiGraphics.pose(), x, y, slots.size(), null, alpha);
 			for (int i = 0; i < slots.size(); i++) {
+				if (i != row.selected) {
+					RunningRims.drawClassic(guiGraphics, x + i * SLOT_WIDTH, y, slots.get(i), false, alpha);
+				}
+			}
+			for (int i = 0; i < slots.size(); i++) {
 				SkillBarExtraRow.Slot slot = slots.get(i);
-				RenderSystem.enableBlend();
-				RenderSystem.defaultBlendFunc();
-				BlitFloat.blit(guiGraphics.pose(), mc, slot.icon(), x + 3, y + 3, 16, 16, 0,
-						slot.usable() ? alpha : ARGB32.multiply(alpha, unusableIconTint()));
-				renderCooldownFill(guiGraphics, x, y, slot.cooldown());
-				RenderSystem.enableBlend();
-				RenderSystem.defaultBlendFunc();
+				renderClassicExtraSlot(guiGraphics, x, y, mc, slot, alpha);
 				if (i == row.selected) {
 					int frameTint = row.focused ? alpha : ARGB32.multiply(alpha, OTHER_ROW_SELECTION_TINT);
 					ClassicHotbar.drawSelection(guiGraphics.pose(), false, x, y, frameTint);
@@ -1304,6 +1340,7 @@ public class PowerHudControlsElement extends HudElement {
 						guiGraphics.fill(x - 1, y - 1, x + 23, y + 23, ARGB.white(highlightAlpha));
 						RenderSystem.enableBlend();
 					}
+					RunningRims.drawClassic(guiGraphics, x, y, slot, true, alpha);
 				}
 				x += SLOT_WIDTH;
 			}
@@ -1322,6 +1359,24 @@ public class PowerHudControlsElement extends HudElement {
 		if (row.showsTitle()) {
 			guiGraphics.drawString(font, fitted(font, row.active.row().title(), EXTRA_ROW_TITLE_WIDTH), x0, underY, textColor);
 		}
+	}
+
+	/**
+	 * What stands in an add-on's slot in the classic look: its icon, dim while it cannot be used, before the gold of a skill that
+	 * goes on while the slot's does, under the cooldown's fill.
+	 */
+	private static void renderClassicExtraSlot(GuiGraphics guiGraphics, int x, int y, Minecraft mc, SkillBarExtraRow.Slot slot, int alpha) {
+		boolean goesOn = slot.timeLeft() > 0;
+		if (goesOn) {
+			fillRunningWithStandRecalled(guiGraphics, x, y);
+		}
+		RenderSystem.enableBlend();
+		RenderSystem.defaultBlendFunc();
+		BlitFloat.blit(guiGraphics.pose(), mc, slot.icon(), x + 3, y + 3, 16, 16, 0,
+				goesOn || slot.usable() ? alpha : ARGB32.multiply(alpha, unusableIconTint()));
+		renderCooldownFill(guiGraphics, x, y, slot.cooldown());
+		RenderSystem.enableBlend();
+		RenderSystem.defaultBlendFunc();
 	}
 
 	/** The text cut to the width with an ellipsis, whole when it fits. */
@@ -1410,7 +1465,7 @@ public class PowerHudControlsElement extends HudElement {
 		for (int layer = 0; layer < 2; layer++) {
 			int slotX = x;
 			for (AbilityBindUI ability : bind.abilities.values()) {
-				renderSteelRim(guiGraphics, slotX, y, ability, layer == 1, alpha);
+				renderSteelRim(guiGraphics, slotX, y, ability.rim, layer == 1, alpha);
 				slotX += SLOT_WIDTH;
 			}
 		}
@@ -1448,13 +1503,13 @@ public class PowerHudControlsElement extends HudElement {
 						&& isPressedOrHeld(ability, true, InputHandler.getInstance());
 				ability.rim = steelRim(ability, isLocked(slot), chosen && hotbarSelectionTint(ability, alpha).isPresent(), mc);
 			}
+			slot.extraPressed = slot.extra != null && slot == hotbar.selected && controlsEnabled && hotbar.source != null
+					&& InputHandler.getInstance().wasKeyClickedRecently(hotbar.source.useAbilityKey.getKey());
 		}
 		for (int layer = 0; layer < 2; layer++) {
 			int slotX = x;
 			for (HotbarSlotUI slot : hotbar.slots) {
-				if (slot.sprite != null) {
-					renderSteelRim(guiGraphics, slotX, y, slot.sprite, layer == 1, alpha);
-				}
+				renderSteelRim(guiGraphics, slotX, y, slot.rim(), layer == 1, alpha);
 				slotX += SLOT_WIDTH;
 			}
 		}
@@ -1462,6 +1517,9 @@ public class PowerHudControlsElement extends HudElement {
 		for (HotbarSlotUI slot : hotbar.slots) {
 			if (slot.sprite != null) {
 				renderSteelIcon(guiGraphics, slotX, y, slot.sprite, isLocked(slot), partialTick, alpha);
+			}
+			if (slot.extra != null) {
+				renderSteelExtraIcon(guiGraphics, slotX, y, mc, slot.extra, slot.extraPressed, alpha);
 			}
 			slotX += SLOT_WIDTH;
 		}
@@ -1475,7 +1533,7 @@ public class PowerHudControlsElement extends HudElement {
 				renderOverChosen(guiGraphics, chosenX, y, ability.rim, alpha);
 			}
 			else {
-				renderChosen(guiGraphics, chosenX, y, ability != null ? ability.rim : null, controlsEnabled && hotbar.highlight,
+				renderChosen(guiGraphics, chosenX, y, hotbar.selected.rim(), controlsEnabled && hotbar.highlight,
 						yieldedSelectionTint(hotbar, alpha), alpha);
 			}
 		}
@@ -1483,6 +1541,9 @@ public class PowerHudControlsElement extends HudElement {
 			if (slot.sprite != null) {
 				renderOpenerEdge(guiGraphics, x, y, slot.sprite, partialTick, alpha);
 				renderTemporalHoldBorder(guiGraphics, x, y, slot.sprite, partialTick, alpha);
+			}
+			if (slot.extra != null) {
+				renderExtraTimeLeft(guiGraphics, x, y, slot.extra, alpha);
 			}
 			if (isLocked(slot)) {
 				SkillBarArt.padlock(guiGraphics.pose(), x, y, alpha);
@@ -1496,28 +1557,43 @@ public class PowerHudControlsElement extends HudElement {
 			boolean controlsEnabled) {
 		List<SkillBarExtraRow.Slot> slots = row.active.row().slots();
 		SkillBarArt.row(guiGraphics.pose(), x, y, slots.size(), SkillFrames.Material.STONE, alpha);
-		int slotX = x;
-		for (SkillBarExtraRow.Slot slot : slots) {
-			boolean usable = SkillBarFrames.extraSlotUsable(slot);
-			if (!usable) {
-				SkillBarArt.draw(guiGraphics.pose(), SkillSprite.UNUSABLE, slotX, y, alpha);
+		for (int layer = 0; layer < 2; layer++) {
+			for (int i = 0; i < slots.size(); i++) {
+				renderSteelRim(guiGraphics, x + i * SLOT_WIDTH, y, SkillBarFrames.extraRim(slots.get(i), false), layer == 1, alpha);
 			}
-			int iconX = slotX + SkillSprite.ICON_OFFSET;
-			int iconY = y + SkillSprite.ICON_OFFSET;
-			int tint = usable ? alpha : ARGB32.multiply(alpha, UNUSABLE_ICON_TINT);
-			CoolingIcon.draw(guiGraphics, iconX, iconY, slot.cooldown(), () -> BlitFloat.blit(guiGraphics.pose(), mc, slot.icon(),
-					iconX, iconY, SkillSprite.ICON_SIZE, SkillSprite.ICON_SIZE, 0, tint));
-			slotX += SLOT_WIDTH;
+		}
+		for (int i = 0; i < slots.size(); i++) {
+			renderSteelExtraIcon(guiGraphics, x + i * SLOT_WIDTH, y, mc, slots.get(i), false, alpha);
 		}
 		if (row.selected >= 0 && row.selected < slots.size()) {
 			renderChosen(guiGraphics, x + row.selected * SLOT_WIDTH, y, null, controlsEnabled && row.highlight,
 					row.focused ? alpha : ARGB32.multiply(alpha, OTHER_ROW_SELECTION_TINT), alpha);
 		}
+		for (int i = 0; i < slots.size(); i++) {
+			renderExtraTimeLeft(guiGraphics, x + i * SLOT_WIDTH, y, slots.get(i), alpha);
+		}
 	}
 
-	/** Shown but not selectable: a locked ability ("Show locked abilities"). */
+	/** The icon of an add-on's slot in the R775 look, as the bar's own: a pixel lower while pressed, the rows that still cool grey. */
+	private static void renderSteelExtraIcon(GuiGraphics guiGraphics, int x, int y, Minecraft mc, SkillBarExtraRow.Slot slot,
+			boolean pressed, int alpha) {
+		int iconX = x + SkillSprite.ICON_OFFSET;
+		int iconY = y + SkillSprite.ICON_OFFSET + (pressed ? SkillSprite.PRESSED_DROP : 0);
+		int tint = SkillBarFrames.extraSlotUsable(slot) ? alpha : ARGB32.multiply(alpha, UNUSABLE_ICON_TINT);
+		CoolingIcon.draw(guiGraphics, iconX, iconY, slot.cooldown(), () -> BlitFloat.blit(guiGraphics.pose(), mc, slot.icon(),
+				iconX, iconY, SkillSprite.ICON_SIZE, SkillSprite.ICON_SIZE, 0, tint));
+	}
+
+	/** What is left of the time of an add-on's slot that goes on, in its lower edge and over the chosen frame's. */
+	private static void renderExtraTimeLeft(GuiGraphics guiGraphics, int x, int y, SkillBarExtraRow.Slot slot, int alpha) {
+		if (slot.timeLeft() > 0) {
+			SkillBarArt.timeEdge(guiGraphics.pose(), x, y, slot.timeLeft(), alpha);
+		}
+	}
+
+	/** Shown but not selectable: a locked ability ("Show locked abilities"). An add-on's slot past the number keys is not. */
 	private static boolean isLocked(HotbarSlotUI slot) {
-		return slot.numberKey < 0;
+		return slot.extra == null && slot.numberKey < 0;
 	}
 
 	/** The rim of a slot in the R775 look, by what it is doing; null at rest, when the row's own frame is all there is. */
@@ -1528,9 +1604,9 @@ public class PowerHudControlsElement extends HudElement {
 				active || ability.timeLeft > 0, slotUsable(ability), SkillBarFrames.heldLit(Util.getMillis()));
 	}
 
-	private static void renderSteelRim(GuiGraphics guiGraphics, int x, int y, AbilityBindUI ability, boolean over, int alpha) {
-		if (ability.rim != null && SkillBarFrames.liesOver(ability.rim) == over) {
-			SkillBarArt.draw(guiGraphics.pose(), ability.rim, x, y, alpha);
+	private static void renderSteelRim(GuiGraphics guiGraphics, int x, int y, @Nullable SkillSprite rim, boolean over, int alpha) {
+		if (rim != null && SkillBarFrames.liesOver(rim) == over) {
+			SkillBarArt.draw(guiGraphics.pose(), rim, x, y, alpha);
 		}
 	}
 

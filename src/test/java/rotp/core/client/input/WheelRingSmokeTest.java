@@ -6,6 +6,7 @@ import java.util.List;
 
 import rotp.core.api.skillbar.SelectionWheelRing;
 import rotp.core.api.skillbar.SelectionWheelRing.Entry;
+import rotp.core.api.skillbar.SkillBarExtraRow;
 import rotp.core.client.input.controlscheme.ExtraRowRules;
 import rotp.core.client.input.controlscheme.WheelExtraRowRules;
 import rotp.core.client.input.controlscheme.WheelRingRules;
@@ -51,7 +52,7 @@ public final class WheelRingSmokeTest {
 	private static void verifyPlaces() {
 		for (Band band : BANDS) {
 			for (int places = 1; places <= SelectionWheelRing.MAX_PLACES; places++) {
-				for (int rowSlots = 0; rowSlots <= 2; rowSlots++) {
+				for (int rowSlots = 0; rowSlots <= SkillBarExtraRow.MAX_SLOTS; rowSlots++) {
 					for (int place = 0; place < places; place++) {
 						double[] at = WheelRingRules.placePoint(place, places, rowSlots, band, band.icons());
 						require(WheelRingRules.placeAt(at[0], at[1], places, rowSlots, band) == place,
@@ -66,7 +67,7 @@ public final class WheelRingSmokeTest {
 				"only the R775 look has a middle that picks nothing");
 		for (Band band : BANDS) {
 			for (int places = 3; places <= SelectionWheelRing.MAX_PLACES; places++) {
-				for (int rowSlots = 0; rowSlots <= 2; rowSlots++) {
+				for (int rowSlots = 0; rowSlots <= SkillBarExtraRow.MAX_SLOTS; rowSlots++) {
 					double[] first = WheelRingRules.placePoint(0, places, rowSlots, band, 100);
 					double[] second = WheelRingRules.placePoint(1, places, rowSlots, band, 100);
 					double[] last = WheelRingRules.placePoint(places - 1, places, rowSlots, band, 100);
@@ -88,7 +89,7 @@ public final class WheelRingSmokeTest {
 
 	private static void verifyPlacesBesideTheArc() {
 		for (Band band : BANDS) {
-			for (int rowSlots = 1; rowSlots <= 2; rowSlots++) {
+			for (int rowSlots = 1; rowSlots <= SkillBarExtraRow.MAX_SLOTS; rowSlots++) {
 				for (int step = 0; step < 720; step++) {
 					double angle = (step + 0.5) * Math.PI / 360;
 					double x = Math.sin(angle) * band.icons();

@@ -194,7 +194,10 @@ public final class ClassicHotbarSmokeTest {
 		String row = body(hud, "privatevoidrenderExtraRow(");
 		require(row.contains("else{ClassicHotbar.drawRow(guiGraphics.pose(),x,y,slots.size(),null,alpha);for(")
 				&& row.contains("ClassicHotbar.drawSelection(guiGraphics.pose(),false,x,y,frameTint);")
-				&& row.contains("slot.usable()?alpha:ARGB32.multiply(alpha,unusableIconTint())"), "an add-on's row in the official pieces");
+				&& row.contains("renderClassicExtraSlot(guiGraphics,x,y,mc,slot,alpha);")
+				&& controls.contains("if(slot.extra!=null){renderClassicExtraSlot(guiGraphics,x,y,mc,slot.extra,alpha);}")
+				&& body(hud, "privatestaticvoidrenderClassicExtraSlot(").contains("slot.usable()?alpha:ARGB32.multiply(alpha,unusableIconTint())"),
+				"an add-on's row in the official pieces, also where it has joined the bar");
 		require(body(hud, "publicstaticvoidrenderClassicCooldownFill(").contains("ClassicHotbar.drawCooldown(guiGraphics,x,y,ratio);"),
 				"the classic cooldown is the official fill");
 		require(body(hud, "publicvoidrenderPreview(").contains(

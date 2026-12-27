@@ -33,6 +33,24 @@ public final class SkillBarExtraRowSmokeTest {
 		require(ExtraRowRules.focused(false, false), "alone on the keys, the row has the use key");
 		require(ExtraRowRules.keepSlot(1, 1) == 0 && ExtraRowRules.keepSlot(1, 2) == 1 && ExtraRowRules.keepSlot(-1, 2) == 0,
 				"the selection stays on the row as it shrinks");
+		verifySelectionFollowsItsSlot();
+	}
+
+	/** The row of a lent sword as its power is put into the blade, runs out, and as the sword comes back and is lent again. */
+	private static void verifySelectionFollowsItsSlot() {
+		List<String> lent = List.of("charge", "phasing", "take back");
+		List<String> running = List.of("charge", "charged phasing", "charged draw", "take back");
+		List<String> own = List.of("phasing", "lend");
+		require(ExtraRowRules.followSlot(lent, 0, running) == 0 && ExtraRowRules.followSlot(lent, 2, running) == 3,
+				"a slot that is still there keeps the selection, wherever it stands");
+		require(ExtraRowRules.followSlot(lent, 1, running) == 1 && ExtraRowRules.followSlot(running, 1, lent) == 1,
+				"a stroke that is exchanged for another one hands the selection on");
+		require(ExtraRowRules.followSlot(running, 2, lent) == 1,
+				"the stroke that goes leaves it on the other stroke, never on the sword's way back, which has moved to its place");
+		require(ExtraRowRules.followSlot(lent, 2, own) == 1 && ExtraRowRules.followSlot(own, 1, lent) == 2, "there and back is one slot's work");
+		require(ExtraRowRules.followSlot(List.of("a", "b"), 1, List.of("a")) == 0 && ExtraRowRules.followSlot(List.of("a", "b"), 0, List.of("b")) == 0
+				&& ExtraRowRules.followSlot(List.of("a", "a"), 1, List.of("a", "a")) == 1 && ExtraRowRules.followSlot(List.of("a", "b"), 1, List.of("c", "d")) == 1
+				&& ExtraRowRules.followSlot(List.of(), 0, List.of("a")) == 0, "a row of two goes on as before");
 	}
 
 	private static void verifyUseKey() {
@@ -125,6 +143,14 @@ public final class SkillBarExtraRowSmokeTest {
 				"the row's slots are the bar's own: its sprite, the dim of an unusable move, the cooldown fill");
 		require(hud.contains("row.numberKeys[i]=ExtraRowRules.numberKeyOfSlot(i,powerSelectable);"),
 				"the digits under the row go on from the HUD's bar");
+		require(hud.contains("if(!hotbarUI.slots.isEmpty()&&shownExtraRow!=null&&ExtraRowControls.joins(modInput,hotbar)){"
+				+ "addJoinedSlots(hotbarUI,hotbar,shownExtraRow.row());}CompactStandHotbarWindow.RangevisibleRange=")
+				&& hud.contains("if(active==null||this.hotbars.stream().anyMatch(line->line.hasJoinedRow))return;")
+				&& hud.contains("slotUI.numberKey=ExtraRowRules.numberKeyOfSlot(i,powerSelectable);line.slots.add(slotUI);"),
+				"a row that joins the Stand's bar is its next slots, its number keys too, and has no line of its own");
+		require(compact(source("client/input/ExtraRowControls.java")).contains("if(active==null||!active.row().joined()){returnfalse;}"
+				+ "ClientControlSchemescheme=input.getActiveControlScheme();returnscheme!=null&&scheme.powerClassCosmetic==PowerClass.STAND;"),
+				"it joins a Stand's bar only");
 		require(hud.contains("TooltipParams.set(TooltipParams.paperStyle());break;"), "a slot's name shows in the paper tooltip");
 		require(compact(source("client/ui/hud_power/PowerHud.java")).contains("if(hotbar.selected!=null&&!hotbar.yieldsUseKey){"),
 				"a bar that gave the use key away has no selected ability");

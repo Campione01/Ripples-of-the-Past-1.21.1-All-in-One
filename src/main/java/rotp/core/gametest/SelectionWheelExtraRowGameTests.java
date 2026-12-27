@@ -17,6 +17,7 @@ import org.objectweb.asm.tree.MethodNode;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
+import rotp.core.api.skillbar.SkillBarExtraRow;
 import rotp.core.client.input.controlscheme.ExtraRowRules;
 import rotp.core.client.input.controlscheme.HotbarSelectionRules;
 import rotp.core.client.input.controlscheme.WheelExtraRowRules;
@@ -52,7 +53,7 @@ public final class SelectionWheelExtraRowGameTests {
 	@GameTest(template = "empty", batch = "selection_wheel_extra_row", timeoutTicks = 20)
 	public static void thePointerPicksTheRowsSlotsOnTheArc(GameTestHelper helper) {
 		List<String> wrong = new ArrayList<>();
-		for (int slots = 1; slots <= 2; slots++) {
+		for (int slots = 1; slots <= SkillBarExtraRow.MAX_SLOTS; slots++) {
 			for (int slot = 0; slot < slots; slot++) {
 				for (double distance : new double[] { WheelExtraRowRules.REACH_RADIUS + 1, WheelExtraRowRules.ICON_RADIUS,
 						WheelExtraRowRules.OUTER_RADIUS + 40 }) {
@@ -130,6 +131,26 @@ public final class SelectionWheelExtraRowGameTests {
 				"A slot of the row under the pointer, clicked or held when the switch key is let go is not picked");
 		helper.assertTrue(calls(CONTROLS, "onScroll", WHEEL, "pointAtExtraSlot"),
 				"A scroll step into the row leaves the wheel's pointer on the ring");
+		helper.succeed();
+	}
+
+	/** Six skills of a Stand and the four slots of a sword it was lent: one count, one ring; the row that has not joined keeps its arc. */
+	@GameTest(template = "empty", batch = "selection_wheel_extra_row", timeoutTicks = 20)
+	public static void aJoinedRowGoesOnInTheStandsRing(GameTestHelper helper) {
+		boolean[] stand = new boolean[6];
+		Arrays.fill(stand, true);
+		for (int slot = 0; slot < 4; slot++) {
+			helper.assertTrue(ExtraRowRules.numberKeyOfSlot(slot, 6) == 6 + slot && ExtraRowRules.slotOfNumberKey(6 + slot, 6, 4) == slot
+					&& ExtraRowRules.cycle(5 + slot, stand, 4, false) == 6 + slot, "the count does not go on from the Stand's skills at slot " + slot);
+		}
+		helper.assertTrue(ExtraRowRules.cycle(9, stand, 4, false) == 0, "past the last slot the scroll does not come round");
+		helper.assertTrue(calls(WHEEL, "joinedSlots", CONTROLS, "joins") && calls(WHEEL, "ringSectors", WHEEL, "joinedSlots")
+				&& calls(WHEEL, "sectorAt", WHEEL, "ringSectors") && calls(WHEEL, "extraSlotAt", WHEEL, "sectorAt")
+				&& calls(WHEEL, "pointAtExtraSlot", WHEEL, "ringSectors"), "the pointer does not find a joined slot in the abilities' ring");
+		helper.assertTrue(calls(WHEEL, "arcRow", CONTROLS, "joins") && calls(WHEEL, "extraRowBoxes", WHEEL, "arcRow")
+				&& calls(WHEEL, "extraNumberWidths", WHEEL, "arcRow"), "a joined row still takes room for an arc");
+		helper.assertTrue(calls(HUD, "prepare", CONTROLS, "joins") && calls(HUD, "prepare", HUD, "addJoinedSlots"),
+				"the bar does not take a joined row's slots into its line");
 		helper.succeed();
 	}
 

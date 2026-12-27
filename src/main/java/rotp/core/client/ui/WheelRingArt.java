@@ -48,6 +48,7 @@ public final class WheelRingArt {
 	 * What the wheel shows. Its sectors are counted through: the abilities, the slots of the extra row's arc, the places of an
 	 * add-on's ring.
 	 *
+	 * @param abilities     the sectors of the inner ring; those of an extra row that has joined it are among them, last
 	 * @param hovered       the sector pointed at, -1 for none
 	 * @param closed        whether that one cannot be picked; it does not grow
 	 * @param current       the sector of what is chosen, -1 for none
@@ -103,7 +104,7 @@ public final class WheelRingArt {
 		return WheelRingRules.sector(slot - ring.arcSlots(), ring.places(), ring.arcSlots(), WheelRingRules.R775);
 	}
 
-	/** The picture in ARGB, {@link #side} squared, rows first; {@code timeSteps}: {@link #timeSteps} of each place. */
+	/** The picture in ARGB, {@link #side} squared, rows first; {@code timeSteps}: {@link #timeSteps} of each sector. */
 	public static int[] paint(Ring ring, int[] timeSteps, float scale) {
 		int side = side(ring, scale);
 		int[] art = new int[side * side];
@@ -190,8 +191,7 @@ public final class WheelRingArt {
 				|| one.isEmpty(index) != other.isEmpty(index) || one.isLocked(index) != other.isLocked(index)) {
 			return false;
 		}
-		int place = index - one.abilities() - one.arcSlots();
-		return (place < 0 || oneTime[place] == otherTime[place]) && (!hovered || one.closed() == other.closed()
+		return oneTime[index] == otherTime[index] && (!hovered || one.closed() == other.closed()
 				&& one.growth() == other.growth() && one.hoveredTint() == other.hoveredTint());
 	}
 
@@ -258,10 +258,9 @@ public final class WheelRingArt {
 		if (ring.isEmpty(index)) {
 			return WheelRingStyle.EMPTY_BODY;
 		}
-		int place = index - ring.abilities() - ring.arcSlots();
-		if (place >= 0 && timeSteps[place] != NO_TIME_LIMIT) {
-			return share * TIME_STEPS > timeSteps[place] ? WheelRingStyle.TIME_GONE_BODY
-					: timeSteps[place] <= timeSteps(SkillSprite.LOW_TIME_SHARE)
+		if (timeSteps[index] != NO_TIME_LIMIT) {
+			return share * TIME_STEPS > timeSteps[index] ? WheelRingStyle.TIME_GONE_BODY
+					: timeSteps[index] <= timeSteps(SkillSprite.LOW_TIME_SHARE)
 							? hovered ? WheelRingStyle.TIME_LEFT_LOW_HOVERED_BODY : WheelRingStyle.TIME_LEFT_LOW_BODY
 					: hovered ? WheelRingStyle.TIME_LEFT_HOVERED_BODY : WheelRingStyle.TIME_LEFT_BODY;
 		}

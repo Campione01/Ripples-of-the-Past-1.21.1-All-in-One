@@ -187,8 +187,9 @@ public final class HotbarSelectionRulesSmokeTest {
 		String wheel = read(root.resolve("ui/AbilitySelectionWheel.java"));
 		String shown = between(wheel, "private List<HotbarSlot> shownSlots()", "public void render(");
 		check(shown.contains("slot.showAbility() != null"), "the wheel must give a sector only to a slot that draws something");
-		check(wheel.contains("int n = sectors.size();") && !wheel.contains("int n = abilities.slots.size();"),
-				"the wheel must divide itself among those slots");
+		check(wheel.contains("int n = sectors.size() + joined.size();") && !wheel.contains("int n = abilities.slots.size()")
+						&& wheel.contains("return shownSlots().size() + joinedSlots().size();"),
+				"the wheel must divide itself among those slots and the ones of a row that joined the bar");
 		// the click goes through the wheel's own target rule with the bar's selectable slots, which refuses a locked sector
 		String pick = squash(between(wheel, "protected boolean pickAbilityAt(int mouseX, int mouseY)", "public void commitHoveredSelection()"));
 		check(pick.contains(squash("WheelPlacementRules.Target target = WheelPlacementRules.resolveTarget("))
@@ -215,7 +216,10 @@ public final class HotbarSelectionRulesSmokeTest {
 		check(hud.contains(squash("String numberKeyLabel = modInput.hotbarNumberKeyLabel(slot.numberKey);"))
 						&& !hud.contains(squash("HotbarSlot.numberKey(")),
 				"the row must draw the tenth key's binding under the tenth selectable slot");
-		check(wheel.contains(squash("InputHandler.getInstance().hotbarNumberKeyLabel(HotbarSelectionRules.numberKeyOfSlot(slot.index, selectable))"))
+		check(wheel.contains(squash("renderClassicNumber(guiGraphics, HotbarSelectionRules.numberKeyOfSlot(slot.index, selectable), i, n,"))
+						&& wheel.contains(squash("renderSteelNumber(guiGraphics, HotbarSelectionRules.numberKeyOfSlot(slot.index, selectable), angle,"))
+						&& between(wheel, squash("private void renderClassicNumber("), squash("private void renderSteelWheel("))
+								.contains(squash("String digit = InputHandler.getInstance().hotbarNumberKeyLabel(numberKey);"))
 						&& !wheel.contains(squash("HotbarSlot.numberKey(")),
 				"the wheel must draw the tenth key's binding as well");
 		String editor = between(read(root.resolve("ui/screen_jojomenu/ControlSchemeScreen.java")),

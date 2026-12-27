@@ -29,7 +29,7 @@ final class WheelRingTexture {
 
 	private WheelRingTexture() {}
 
-	/** The sectors round (centreX, centreY); {@code timeSteps}: WheelRingArt#timeSteps of the ring's places. */
+	/** The sectors round (centreX, centreY); {@code timeSteps}: WheelRingArt#timeSteps of each. */
 	static void render(PoseStack pose, Minecraft mc, int centreX, int centreY, WheelRingArt.Ring ring, int[] timeSteps, float scale) {
 		int side = WheelRingArt.side(ring, scale);
 		NativeImage image = art != null ? art.getPixels() : null;

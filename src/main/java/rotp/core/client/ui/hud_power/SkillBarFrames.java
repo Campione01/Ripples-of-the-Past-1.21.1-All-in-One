@@ -49,9 +49,15 @@ public final class SkillBarFrames {
 		return usable ? null : SkillSprite.UNUSABLE;
 	}
 
-	/** Whether a slot of an add-on's row is drawn usable: one that cools says so by its icon's grey rows alone. */
+	/** Whether a slot of an add-on's row is drawn usable: one that cools says so by its icon's grey rows alone, one that goes on is lit. */
 	public static boolean extraSlotUsable(SkillBarExtraRow.Slot slot) {
-		return slot.usable() || slot.cooldown() > 0;
+		return slot.usable() || slot.cooldown() > 0 || slot.timeLeft() > 0;
+	}
+
+	/** The rim of a slot of an add-on's row, null at rest. */
+	@Nullable
+	public static SkillSprite extraRim(SkillBarExtraRow.Slot slot, boolean pressed) {
+		return rim(false, false, pressed, false, slot.timeLeft() > 0, extraSlotUsable(slot), false);
 	}
 
 	/** Two slots share the frame between them: the rim of one that does something lies over that of one that cannot. */

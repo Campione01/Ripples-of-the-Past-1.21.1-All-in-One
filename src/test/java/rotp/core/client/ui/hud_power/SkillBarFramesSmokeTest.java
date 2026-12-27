@@ -124,6 +124,13 @@ public final class SkillBarFramesSmokeTest {
 				&& SkillBarFrames.extraSlotUsable(new SkillBarExtraRow.Slot(icon, Component.literal("ready"), 0, true, () -> {}))
 				&& !SkillBarFrames.extraSlotUsable(new SkillBarExtraRow.Slot(icon, Component.literal("refused"), 0, false, () -> {})),
 				"an add-on's slot that cools is drawn usable, one it refuses is not");
+		SkillBarExtraRow.Slot goesOn = new SkillBarExtraRow.Slot(icon, Component.literal("goes on"), 0, false, () -> {}, 0.5F);
+		require(SkillBarFrames.extraSlotUsable(goesOn) && SkillBarFrames.extraRim(goesOn, false) == SkillSprite.ACTIVE
+				&& SkillBarFrames.extraRim(goesOn, true) == SkillSprite.PRESSED, "one that goes on is lit, whether it can be used or not");
+		require(SkillBarFrames.extraRim(new SkillBarExtraRow.Slot(icon, Component.literal("ready"), 0, true, () -> {}), false) == null
+				&& SkillBarFrames.extraRim(new SkillBarExtraRow.Slot(icon, Component.literal("cooling"), 0.5F, false, () -> {}), false) == null
+				&& SkillBarFrames.extraRim(new SkillBarExtraRow.Slot(icon, Component.literal("refused"), 0, false, () -> {}), false) == SkillSprite.UNUSABLE,
+				"any other has the rim of the bar's own slots");
 	}
 
 	/** The compact bar's arrows: 2 px off the row on both sides, inside the room they take, level with the slots. */
@@ -234,7 +241,9 @@ public final class SkillBarFramesSmokeTest {
 		require(inOrder(bindRow, "SkillBarArt.row(", "renderSteelRim(", "renderSteelIcon(", "renderOpenerEdge(", "renderTemporalHoldBorder(")
 				&& inOrder(hotbarRow, "SkillBarArt.row(", "renderSteelRim(", "renderSteelIcon(", "renderChosen(",
 						"renderOpenerEdge(", "renderTemporalHoldBorder(", "SkillBarArt.padlock(")
-				&& inOrder(extraRow, "SkillBarArt.row(", "SkillSprite.UNUSABLE", "CoolingIcon.draw(", "renderChosen("),
+				&& inOrder(hotbarRow, "SkillBarArt.row(", "slot.rim()", "renderSteelExtraIcon(", "renderChosen(", "renderExtraTimeLeft(")
+				&& inOrder(extraRow, "SkillBarArt.row(", "SkillBarFrames.extraRim(", "renderSteelExtraIcon(", "renderChosen(", "renderExtraTimeLeft(")
+				&& body(hud, "privatestaticvoidrenderSteelExtraIcon(").contains("CoolingIcon.draw(guiGraphics,iconX,iconY,slot.cooldown(),"),
 				"the row, the rims, the icons, the chosen frame over every neighbour, over it what the lower edge says and the padlock");
 		require(body(hud, "privatestaticvoidrenderChosen(").contains("SkillBarArt.chosen(guiGraphics.pose(),x,y,rim==SkillSprite.PRESSED,"),
 				"the chosen slot's gold frame is sunk while its key is down");

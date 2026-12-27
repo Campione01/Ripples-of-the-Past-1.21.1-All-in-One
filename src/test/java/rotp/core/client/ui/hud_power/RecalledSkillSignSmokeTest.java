@@ -28,9 +28,11 @@ public final class RecalledSkillSignSmokeTest {
 
 		String hud = compact(source("client/ui/hud_power/PowerHudControlsElement.java"));
 		require(count(hud, "&&goesOn(") == 2 && hud.contains("returnability.timeLeft>0||runsWithStandRecalled(ability,mc);")
-				&& count(hud, "&&runsWithStandRecalled(") == 1 && count(hud, "{fillRunningWithStandRecalled(guiGraphics,x,y);}") == 2
+				&& count(hud, "&&runsWithStandRecalled(") == 1 && count(hud, "{fillRunningWithStandRecalled(guiGraphics,x,y);}") == 3
+				&& count(hud, "if(goesOn){fillRunningWithStandRecalled(guiGraphics,x,y);}") == 1
 				&& count(hud, ".rim=steelRim(ability,") == 2,
-				"both the key binds and the hotbar slots draw the sign, gold behind the icon or as the slot's rim by the look");
+				"both the key binds and the hotbar slots draw the sign, gold behind the icon or as the slot's rim by the look, and an"
+						+ " add-on's slot that goes on the gold");
 		require(hud.contains("ability.abilityId.powerClass()==PowerClass.STAND,"
 				+ "()->abilityUi.timeLeft>0||ability.cl_runsWithStandRecalled(mc.player))"),
 				"the HUD asks the ability itself, for the client's player");

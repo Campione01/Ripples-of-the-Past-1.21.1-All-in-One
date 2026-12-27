@@ -4,6 +4,7 @@ import java.util.List;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.skillbar.SkillBarExtraRow;
 import rotp.core.client.ui.UiLook;
 import rotp.core.client.ui.hud_power.PowerHudControlsElement.AbilityBindUI;
 import rotp.core.client.ui.hud_power.PowerHudControlsElement.BindUI;
@@ -55,6 +56,10 @@ final class RunningRims {
 		int chosen = hotbar.selected != null ? hotbar.slots.indexOf(hotbar.selected) : -1;
 		for (int i = 0; i < hotbar.slots.size(); i++) {
 			AbilityBindUI ability = hotbar.slots.get(i).sprite;
+			SkillBarExtraRow.Slot extra = hotbar.slots.get(i).extra;
+			if (i != chosen && extra != null && UiLook.classic()) {
+				drawClassic(guiGraphics, x, y, extra, false, alpha);
+			}
 			if (i != chosen && ability != null) {
 				boolean besideChosen = chosen >= 0 && Math.abs(chosen - i) == 1;
 				if (besideChosen && !UiLook.classic()) {
@@ -76,6 +81,11 @@ final class RunningRims {
 	static void draw(GuiGraphics guiGraphics, int x, int y, AbilityBindUI ability, boolean chosen, int alpha) {
 		draw(guiGraphics, x, y, UiLook.classic() ? RunningRim.classic(ability.timeLeft, chosen)
 				: RunningRim.steel(ability.timeLeft, chosen, ability.rim == SkillSprite.PRESSED), alpha);
+	}
+
+	/** The classic look's of an add-on's slot; the R775 look has the slot's active rim and a line for the time instead. */
+	static void drawClassic(GuiGraphics guiGraphics, int x, int y, SkillBarExtraRow.Slot slot, boolean chosen, int alpha) {
+		draw(guiGraphics, x, y, RunningRim.classic(slot.timeLeft(), chosen), alpha);
 	}
 
 	private static void draw(GuiGraphics guiGraphics, int x, int y, List<RunningRim.Fill> fills, int alpha) {
