@@ -74,8 +74,9 @@ public final class ExtraRowRules {
 
 	/**
 	 * The selected slot of the add-on's row once the row's slots have changed, so that the use key does not act on another slot
-	 * that has moved to its place: the slot itself wherever it is now; else the nearest one that is new, which has come for it
-	 * (of two as near the later); else the one before it.
+	 * that has moved to its place: the slot itself wherever it is now; else the nearest one that is new, which has come for it;
+	 * else the one before it. A row's last slot comes only for its last one: a stroke of a sword never hands the selection on to
+	 * the slot that gives the sword away.
 	 *
 	 * @param before what the row's slots were called
 	 * @param now    what they are called now
@@ -88,9 +89,13 @@ public final class ExtraRowRules {
 		if (itself >= 0) {
 			return itself;
 		}
+		int last = now.size() - 1;
+		if (slot > 0 && slot == before.size() - 1 && last >= 0 && !before.contains(now.get(last))) {
+			return last;
+		}
 		int nearest = -1;
-		for (int i = 0; i < now.size(); i++) {
-			if (!before.contains(now.get(i)) && (nearest < 0 || Math.abs(i - slot) <= Math.abs(nearest - slot))) {
+		for (int i = 0; i < last; i++) {
+			if (!before.contains(now.get(i)) && (nearest < 0 || Math.abs(i - slot) < Math.abs(nearest - slot))) {
 				nearest = i;
 			}
 		}

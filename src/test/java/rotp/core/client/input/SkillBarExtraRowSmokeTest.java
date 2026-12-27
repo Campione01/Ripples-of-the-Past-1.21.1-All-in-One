@@ -47,6 +47,14 @@ public final class SkillBarExtraRowSmokeTest {
 				"a stroke that is exchanged for another one hands the selection on");
 		require(ExtraRowRules.followSlot(running, 2, lent) == 1,
 				"the stroke that goes leaves it on the other stroke, never on the sword's way back, which has moved to its place");
+		for (List<String> back : List.of(own, List.of("phasing", "over into another sword"))) {
+			for (int stroke = 0; stroke < 3; stroke++) {
+				require(ExtraRowRules.followSlot(running, stroke, back) == 0,
+						"the sword leaves the Stand with the power in it: slot " + stroke + " falls on the plain stroke, not on " + back.get(1));
+			}
+			require(ExtraRowRules.followSlot(lent, 0, back) == 0 && ExtraRowRules.followSlot(running, 3, back) == 1,
+					"the power that goes falls on the stroke too, the way back on the last slot");
+		}
 		require(ExtraRowRules.followSlot(lent, 2, own) == 1 && ExtraRowRules.followSlot(own, 1, lent) == 2, "there and back is one slot's work");
 		require(ExtraRowRules.followSlot(List.of("a", "b"), 1, List.of("a")) == 0 && ExtraRowRules.followSlot(List.of("a", "b"), 0, List.of("b")) == 0
 				&& ExtraRowRules.followSlot(List.of("a", "a"), 1, List.of("a", "a")) == 1 && ExtraRowRules.followSlot(List.of("a", "b"), 1, List.of("c", "d")) == 1
