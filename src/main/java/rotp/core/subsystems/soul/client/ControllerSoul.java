@@ -30,6 +30,7 @@ import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.DeathScreen;
+import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
@@ -51,6 +52,9 @@ import net.neoforged.neoforge.network.PacketDistributor;
 
 @EventBusSubscriber(modid = JojoMod.MOD_ID, value = Dist.CLIENT)
 public final class ControllerSoul {
+	private static final float HEAD_HALF_SIZE_PIXELS = 4.0F;
+	private static final float HEAD_OUTER_LAYER_PIXELS = 0.5F;
+
 	// 1.16's sheet: the soul's empty strip at v 208, its fill at v 213
 	private static final ResourceLocation CLASSIC_SOUL_BAR = JojoMod.resLoc("textures/gui/additional.png");
 	private static SoulEntity playerSoulEntity;
@@ -198,10 +202,13 @@ public final class ControllerSoul {
 			eye.rotateZ(-Mth.HALF_PI * Math.min(fall, 1.0F));
 		}
 		// Undo the player model's flip and scale, then the neck pivot and head turns, in model pixels.
-		eye.mul(-1.0F, -1.0F, 1.0F).mul(16.0F / (player.getScale() * ClientUtil.PLAYER_RENDER_SCALE))
+		float pixelsPerBlock = 16.0F / (player.getScale() * ClientUtil.PLAYER_RENDER_SCALE);
+		eye.mul(-1.0F, -1.0F, 1.0F).mul(pixelsPerBlock)
 				.add(0.0F, 1.501F * 16.0F - (player.isCrouching() ? 4.2F : 0.0F), 0.0F)
 				.rotateY((bodyYaw - headYaw) * Mth.DEG_TO_RAD).rotateX(-pitch * Mth.DEG_TO_RAD);
-		return Math.abs(eye.x) < 4.0F && Math.abs(eye.y + 4.0F) < 4.0F && Math.abs(eye.z) < 4.0F;
+		float nearPlanePixels = GameRenderer.PROJECTION_Z_NEAR * pixelsPerBlock;
+		float extent = HEAD_HALF_SIZE_PIXELS + HEAD_OUTER_LAYER_PIXELS + nearPlanePixels;
+		return Math.abs(eye.x) < extent && Math.abs(eye.y + HEAD_HALF_SIZE_PIXELS) < extent && Math.abs(eye.z) < extent;
 	}
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
