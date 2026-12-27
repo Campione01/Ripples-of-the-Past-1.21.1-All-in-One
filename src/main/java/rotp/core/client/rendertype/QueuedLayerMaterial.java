@@ -38,7 +38,9 @@ final class QueuedLayerMaterial extends RenderType {
 		/** Light added to what it lies on. */
 		LIGHT,
 		/** An enchantment's glint, only on the very surface of the piece drawn before it (ModRenderTypes.layerGlint). */
-		GLINT;
+		GLINT,
+		/** The same on an item, which has no depth bias (ModRenderTypes.itemGlint). */
+		ITEM_GLINT;
 
 		/** By vanilla's names, which the core's own types keep; null for a type that is not queued by itself. */
 		@Nullable
@@ -71,14 +73,14 @@ final class QueuedLayerMaterial extends RenderType {
 	}
 
 	boolean isLight() {
-		return blend == Blend.LIGHT || blend == Blend.GLINT;
+		return blend == Blend.LIGHT || blend == Blend.GLINT || blend == Blend.ITEM_GLINT;
 	}
 
 	@Override
 	public void setupRenderState() {
 		layer.setupRenderState();
 		switch (blend) {
-			case TRANSLUCENT -> {}
+			case TRANSLUCENT, ITEM_GLINT -> {}
 			case CUT_OUT -> {
 				TRANSLUCENT_TRANSPARENCY.setupRenderState();
 				// In place of the view offset armour has over what lies flat on the skin: the queue draws with the view it captured.
@@ -100,7 +102,7 @@ final class QueuedLayerMaterial extends RenderType {
 			ModRenderTypes.restoreStandTranslucencyTarget();
 		}
 		switch (blend) {
-			case TRANSLUCENT -> {}
+			case TRANSLUCENT, ITEM_GLINT -> {}
 			case CUT_OUT -> {
 				CustomRenderType.SKIN_OVERLAY_DEPTH_BIAS.clearRenderState();
 				TRANSLUCENT_TRANSPARENCY.clearRenderState();

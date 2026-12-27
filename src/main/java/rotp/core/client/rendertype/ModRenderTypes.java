@@ -239,6 +239,8 @@ public final class ModRenderTypes extends RenderType {
 	private static final Function<RenderType, SurfaceShape> QUEUED_LAYERS = Util.memoize(ModRenderTypes::queuedLayer);
 	private static final Supplier<SurfaceShape> QUEUED_GLINT = Suppliers.memoize(() ->
 			queuedLayer(RenderType.armorEntityGlint(), QueuedLayerMaterial.Blend.GLINT, NO_SHADOW));
+	private static final Function<RenderType, SurfaceShape> QUEUED_ITEM_GLINTS = Util.memoize(glint ->
+			queuedLayer(glint, QueuedLayerMaterial.Blend.ITEM_GLINT, NO_SHADOW));
 	/** A swirl moves by being a new type at every use: kept in QUEUED_LAYERS, each of them would stay for good. */
 	private static final FrameScopedPool<SwirlKind, SwirlSlot> QUEUED_SWIRLS = new FrameScopedPool<>(SwirlSlot::new);
 	/** What the layers being drawn lie on; null while a surface is a thing of its own. */
@@ -447,6 +449,16 @@ public final class ModRenderTypes extends RenderType {
 	 */
 	public static RenderType layerGlint() {
 		return layeredPart != null ? queuedOverPart(QUEUED_GLINT.get()) : RenderType.armorEntityGlint();
+	}
+
+	/**
+	 * The enchantment glint of an item in the Stand queue, to be asked for within {@link #drawLayersOver} that item and drawn
+	 * in {@link #layerGlintColor}.
+	 *
+	 * @param glint the ordinary type of it, one that draws into the bound target
+	 */
+	static RenderType itemGlint(RenderType glint) {
+		return queuedOverPart(QUEUED_ITEM_GLINTS.apply(glint));
 	}
 
 	/**

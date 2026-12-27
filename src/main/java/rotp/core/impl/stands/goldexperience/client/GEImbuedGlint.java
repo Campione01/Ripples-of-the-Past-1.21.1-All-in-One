@@ -1,5 +1,7 @@
 package rotp.core.impl.stands.goldexperience.client;
 
+import javax.annotation.Nullable;
+
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.SheetedDecalTextureGenerator;
@@ -44,6 +46,12 @@ public final class GEImbuedGlint {
 	public static boolean isMarked(ItemStack stack) {
 		LocalPlayer player = Minecraft.getInstance().player;
 		return GEItemMarkEffect.rendersImbuedGlint(stack, player);
+	}
+
+	/** Of the GE glints the one that draws into the bound target, as Fabulous graphics give the other one its own; null for any other type. */
+	@Nullable
+	public static RenderType inBoundTarget(RenderType type) {
+		return type == Types.GE_GLINT || type == Types.GE_GLINT_TRANSLUCENT ? Types.GE_GLINT : null;
 	}
 
 	// ItemRenderer.getFoilBuffer with the GE glint.

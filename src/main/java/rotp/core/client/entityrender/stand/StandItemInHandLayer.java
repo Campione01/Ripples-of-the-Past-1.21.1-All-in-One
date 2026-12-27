@@ -51,7 +51,7 @@ public class StandItemInHandLayer<
 			return;
 		}
 
-		MultiBufferSource alphaBuffer = AlphaMultiBufferSource.wrap(buffer, renderState.alpha);
+		AlphaMultiBufferSource alphaBuffer = AlphaMultiBufferSource.wrapItems(buffer, renderState.alpha);
 		poseStack.pushPose();
 		// The parent already scales the whole Stand, including juvenile hands and their item anchors.
 		if (renderRight) {
@@ -65,10 +65,11 @@ public class StandItemInHandLayer<
 	}
 
 	private void renderArmWithItem(T entity, StandEntityRenderState renderState, ItemStack itemStack, HumanoidArm arm,
-			PoseStack poseStack, MultiBufferSource buffer, int packedLight) {
+			PoseStack poseStack, AlphaMultiBufferSource buffer, int packedLight) {
 		poseStack.pushPose();
 		getParentModel().translateToHand(arm, renderState.hold(arm), renderState.heldSizeOfFiles, poseStack);
 		renderInHand(entity, renderState, itemStack, arm, false, poseStack, buffer, packedLight);
+		buffer.endItem();
 		poseStack.popPose();
 	}
 
