@@ -78,6 +78,9 @@ final class GameTestBatches {
 	/** The scene takes its listed players out at its end, and the last one to leave ends every stop of every level. */
 	static final String TIME_STOP_SOUL_RESPAWN = "jojo_ripples_soul_respawn_time_stop";
 
+	/** The plants' meadow under fast time: its stop reaches four chunks round it, over the cells beside. */
+	static final String TIME_STOP_NATURAL_FLORA = "jojo_ripples_natural_flora_time_stop";
+
 	/** A level's tick rates act on the whole level, so the test that sets them runs alone. */
 	static final String LEVEL_TICK_RATES = "jojo_ripples_level_tick_rates";
 

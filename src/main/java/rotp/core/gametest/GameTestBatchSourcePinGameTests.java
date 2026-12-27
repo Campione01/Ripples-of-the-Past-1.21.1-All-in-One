@@ -103,6 +103,8 @@ public final class GameTestBatchSourcePinGameTests {
 					GameTestBatches.HELD_TIME_STOP_AREA_HISTORY),
 			Map.entry("SoulRespawnGameTests.aSoulThatWaitsForTimeToResumeHoldsItsPlayerToo",
 					GameTestBatches.TIME_STOP_SOUL_RESPAWN),
+			Map.entry("NaturalFloraGameTests.nothingSpreadsUnlessTimeRunsFaster",
+					GameTestBatches.TIME_STOP_NATURAL_FLORA),
 			Map.entry("FateLedgerGameTests.aFrozenSubjectsNodeWaitsForHisRelease",
 					GameTestBatches.HELD_TIME_STOP_FATE_LEDGER),
 			Map.entry("FateCapGameTests.aTimeStopHoldingHimKeepsTheCapPastItsEnd",
