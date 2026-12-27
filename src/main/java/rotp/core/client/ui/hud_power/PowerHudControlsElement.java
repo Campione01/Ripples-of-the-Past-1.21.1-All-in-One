@@ -1118,7 +1118,9 @@ public class PowerHudControlsElement extends HudElement {
 					ItemStack claimingItem = HeldItemButtonClaims.claimingItem(mc.player, claimedButton(ability.key));
 					if (!claimingItem.isEmpty()) {
 						// the held item takes this button's press: its slot shows the item, not the Stand move
-						GuiItemIcon.render(guiGraphics, null, claimingItem, x + 3, y + 3, alpha);
+						if (!renderClaimPicture(guiGraphics, mc, ability, claimingItem, x + 3, y + 3, alpha)) {
+							GuiItemIcon.render(guiGraphics, null, claimingItem, x + 3, y + 3, alpha);
+						}
 						RenderSystem.enableBlend();
 						RenderSystem.defaultBlendFunc();
 					}
@@ -1416,6 +1418,19 @@ public class PowerHudControlsElement extends HudElement {
 				: InputHandler.RMB.equals(key) ? HeldItemButtonClaims.Button.RIGHT : null;
 	}
 
+	/** Draws the picture the held item's claim gives for this way of pressing the button; false when it gives none. */
+	private static boolean renderClaimPicture(GuiGraphics guiGraphics, Minecraft mc, AbilityBindUI ability, ItemStack claimingItem,
+			int iconX, int iconY, int alpha) {
+		ResourceLocation picture = HeldItemButtonClaims.claimingPicture(mc.player, claimingItem, claimedButton(ability.key), ability.inputMethod);
+		if (picture == null) {
+			return false;
+		}
+		RenderSystem.enableBlend();
+		RenderSystem.defaultBlendFunc();
+		BlitFloat.blit(guiGraphics.pose(), mc, picture, iconX, iconY, SkillSprite.ICON_SIZE, SkillSprite.ICON_SIZE, 0, alpha);
+		return true;
+	}
+
 	/*
 	 * The owner's 收回仍持續: a skill that goes on with its Stand recalled (Ability#cl_runsWithStandRecalled) has its slot
 	 * lit while the Stand is away: behind the icon in gold in the classic look, by its jade rim in the R775 one. So has one
@@ -1473,7 +1488,9 @@ public class PowerHudControlsElement extends HudElement {
 			ItemStack claimingItem = HeldItemButtonClaims.claimingItem(mc.player, claimedButton(ability.key));
 			if (!claimingItem.isEmpty()) {
 				// the held item takes this button's press: its slot shows the item, not the Stand move
-				GuiItemIcon.render(guiGraphics, null, claimingItem, x + SkillSprite.ICON_OFFSET, iconY(y, ability), alpha);
+				if (!renderClaimPicture(guiGraphics, mc, ability, claimingItem, x + SkillSprite.ICON_OFFSET, iconY(y, ability), alpha)) {
+					GuiItemIcon.render(guiGraphics, null, claimingItem, x + SkillSprite.ICON_OFFSET, iconY(y, ability), alpha);
+				}
 				RenderSystem.enableBlend();
 				RenderSystem.defaultBlendFunc();
 			}
