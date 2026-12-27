@@ -54,6 +54,8 @@ import net.neoforged.neoforge.network.PacketDistributor;
 public final class ControllerSoul {
 	private static final float HEAD_HALF_SIZE_PIXELS = 4.0F;
 	private static final float HEAD_OUTER_LAYER_PIXELS = 0.5F;
+	/** A head's breadth: nearer than that, the head of the falling body brushes past the side of the view for a frame. */
+	private static final float HEAD_CLEARANCE_PIXELS = 8.0F;
 
 	// 1.16's sheet: the soul's empty strip at v 208, its fill at v 213
 	private static final ResourceLocation CLASSIC_SOUL_BAR = JojoMod.resLoc("textures/gui/additional.png");
@@ -173,7 +175,7 @@ public final class ControllerSoul {
 	}
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
-	public static void hideBodyInsideHead(RenderPlayerEvent.Pre event) {
+	public static void hideBodyAtHead(RenderPlayerEvent.Pre event) {
 		Minecraft mc = Minecraft.getInstance();
 		if (event.getEntity() != mc.player || !mc.options.getCameraType().isFirstPerson()) {
 			return;
@@ -181,12 +183,12 @@ public final class ControllerSoul {
 		SoulEntity soul = ownSoulOnCamera(mc);
 		Camera camera = mc.gameRenderer.getMainCamera();
 		if (soul != null && camera.getEntity() == soul && !camera.isDetached()
-				&& mc.getEntityRenderDispatcher().camera == camera && insideHead(event)) {
+				&& mc.getEntityRenderDispatcher().camera == camera && eyeAtHead(event)) {
 			event.setCanceled(true);
 		}
 	}
 
-	private static boolean insideHead(RenderPlayerEvent.Pre event) {
+	private static boolean eyeAtHead(RenderPlayerEvent.Pre event) {
 		Player player = event.getEntity();
 		float partial = event.getPartialTick();
 		// The dispatcher has already placed the interpolated feet, including the render offset, relative to the camera.
@@ -207,7 +209,7 @@ public final class ControllerSoul {
 				.add(0.0F, 1.501F * 16.0F - (player.isCrouching() ? 4.2F : 0.0F), 0.0F)
 				.rotateY((bodyYaw - headYaw) * Mth.DEG_TO_RAD).rotateX(-pitch * Mth.DEG_TO_RAD);
 		float nearPlanePixels = GameRenderer.PROJECTION_Z_NEAR * pixelsPerBlock;
-		float extent = HEAD_HALF_SIZE_PIXELS + HEAD_OUTER_LAYER_PIXELS + nearPlanePixels;
+		float extent = HEAD_HALF_SIZE_PIXELS + HEAD_OUTER_LAYER_PIXELS + nearPlanePixels + HEAD_CLEARANCE_PIXELS;
 		return Math.abs(eye.x) < extent && Math.abs(eye.y + HEAD_HALF_SIZE_PIXELS) < extent && Math.abs(eye.z) < extent;
 	}
 
