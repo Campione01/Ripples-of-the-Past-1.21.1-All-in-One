@@ -36,6 +36,9 @@ public final class StandOffsetLerpSwitchGameTests {
 				if (!lerps) {
 					helper.assertTrue(offset.noLerp() == offset && !offset.lerps(), "setup: noLerp did not switch the offset");
 				}
+				else {
+					helper.assertTrue(offset.setLerps(false).setLerps(true).lerps(), "an offset switched back does not lerp");
+				}
 				// a tick of its own, so the change takes its start from here
 				stand.tickCount++;
 				Vec3 before = offset.getAbsoluteOffset(user, false);

@@ -86,6 +86,19 @@ public class StandOffsetFromUser {
 		return lerps;
 	}
 
+	/**
+	 * For an action that gives its Stand a new offset each tick: false while it does, and at its end what {@link #lerps()}
+	 * said before. On the client that shows the Stand.
+	 */
+	public StandOffsetFromUser setLerps(boolean lerps) {
+		if (lerps && !this.lerps) {
+			// It stands at its offset already. Gliding on from the last change would show that step a second time.
+			changedTimestamp = standEntity.tickCount - LERP_TIME;
+		}
+		this.lerps = lerps;
+		return this;
+	}
+
 	public void setOffset(Vec3 offset, Rotations rotations) {
 		setOffset(offset, rotations, true);
 	}
