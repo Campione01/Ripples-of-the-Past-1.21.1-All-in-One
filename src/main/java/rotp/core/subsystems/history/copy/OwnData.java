@@ -8,27 +8,39 @@ import net.minecraft.world.entity.Entity;
 /**
  * An entity's saved data, written and read by the game's own routine but with a failure of its type kept apart. The game
  * makes a crash report of such a failure, and each report asks the machine for all its hardware: a mark would stand still
- * for every such creature. Server thread.
+ * for every such creature. The game saves and reads entities on other threads too, a generated chunk's for one: each thread
+ * sees only the call it has made here itself.
  */
 public final class OwnData {
-	@Nullable private static Entity being;
-	private static boolean commonOnly;
-	@Nullable private static Throwable failure;
+	private static final ThreadLocal<Call> CURRENT = new ThreadLocal<>();
+
+	private static final class Call {
+		private final Entity being;
+		private final boolean commonOnly;
+		@Nullable private Throwable failure;
+
+		private Call(Entity being, boolean commonOnly) {
+			this.being = being;
+			this.commonOnly = commonOnly;
+		}
+	}
 
 	private OwnData() {}
 
 	/** Whether the call of this entity's own part is made in {@link #run} just now, and not by the game. */
 	public static boolean watches(Entity entity) {
-		return being != null && (being == entity || being.hasIndirectPassenger(entity));
+		Call call = CURRENT.get();
+		return call != null && (call.being == entity || call.being.hasIndirectPassenger(entity));
 	}
 
 	public static void run(Entity entity, Runnable ownPart) {
-		if (entity != being) {
+		Call call = CURRENT.get();
+		if (call == null || entity != call.being) {
 			// the game saves riders with what they ride; each is a copy of its own and tells of its failure there
 			ForeignCode.run(ownPart, error -> {});
 		}
-		else if (!commonOnly) {
-			ForeignCode.run(ownPart, error -> failure = error);
+		else if (!call.commonOnly) {
+			ForeignCode.run(ownPart, error -> call.failure = error);
 		}
 	}
 
@@ -48,21 +60,21 @@ public final class OwnData {
 	}
 
 	@Nullable
-	private static Throwable watching(Entity entity, boolean common, Runnable work) {
-		Entity outerBeing = being;
-		boolean outerCommonOnly = commonOnly;
-		Throwable outerFailure = failure;
-		being = entity;
-		commonOnly = common;
-		failure = null;
+	private static Throwable watching(Entity entity, boolean commonOnly, Runnable work) {
+		Call outer = CURRENT.get();
+		Call call = new Call(entity, commonOnly);
+		CURRENT.set(call);
 		try {
-			ForeignCode.run(work, error -> failure = error);
-			return failure;
+			ForeignCode.run(work, error -> call.failure = error);
+			return call.failure;
 		}
 		finally {
-			being = outerBeing;
-			commonOnly = outerCommonOnly;
-			failure = outerFailure;
+			if (outer == null) {
+				CURRENT.remove();
+			}
+			else {
+				CURRENT.set(outer);
+			}
 		}
 	}
 }
