@@ -494,7 +494,7 @@ public final class SoulAscensionSuppressionGameTests {
 		void dies(DamageSource source) {
 			player.failedSpawnPackets.clear();
 			player.setHealth(0.0F);
-			EventHandler.onLivingDeath(new LivingDeathEvent(player, source));
+			EventHandler.settleDeath(new LivingDeathEvent(player, source));
 		}
 
 		List<SoulEntity> souls() {

@@ -54,6 +54,7 @@ import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
@@ -620,7 +621,8 @@ public final class BoyIIManTheft {
 		}
 	}
 
-	@SubscribeEvent
+	// once every rescue has had its turn
+	@SubscribeEvent(priority = EventPriority.LOWEST)
 	public static void onDeath(LivingDeathEvent event) {
 		if (!event.getEntity().level().isClientSide()) {
 			onDeath(event.getEntity());

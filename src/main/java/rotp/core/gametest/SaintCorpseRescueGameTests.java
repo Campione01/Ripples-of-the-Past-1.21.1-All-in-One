@@ -1,6 +1,9 @@
 package rotp.core.gametest;
 
 import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
 
 import rotp.core.api.stand.SaintCorpseHolders;
 import rotp.core.api.stand.StandSlots;
@@ -12,6 +15,9 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -59,6 +65,56 @@ public final class SaintCorpseRescueGameTests {
 					"The core held off a death the corpse did not pay for");
 			helper.assertTrue(corpse.queries == 0, "The rescue asked for the whole corpse");
 		}
+	}
+
+	/** A stand-in rescue of each earlier priority, as another mod would have one; what settles a death at LOWEST is watched. */
+	@GameTest(template = "empty", batch = BATCH)
+	public static void aPartFallsOnlyWhereNoOtherRescueHelps(GameTestHelper helper) throws ReflectiveOperationException {
+		FateAttackEvadedGameTests.Scene scene = new FateAttackEvadedGameTests.Scene(helper);
+		LivingEntity body = scene.victim;
+		List<LivingDeathEvent> settled = new ArrayList<>();
+		Consumer<LivingDeathEvent> settles = event -> {
+			if (event.getEntity() == body) settled.add(event);
+		};
+		NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, LivingDeathEvent.class, settles);
+		try (TestCorpse corpse = new TestCorpse(body, 2)) {
+			for (EventPriority priority : List.of(EventPriority.HIGHEST, EventPriority.HIGH, EventPriority.NORMAL, EventPriority.LOW)) {
+				Consumer<LivingDeathEvent> rescue = event -> {
+					if (event.getEntity() == body) {
+						event.setCanceled(true);
+						body.setHealth(5.0F);
+					}
+				};
+				NeoForge.EVENT_BUS.addListener(priority, LivingDeathEvent.class, rescue);
+				try {
+					strikeDown(body);
+				}
+				finally {
+					NeoForge.EVENT_BUS.unregister(rescue);
+				}
+				helper.assertTrue(body.isAlive() && body.getHealth() == 5.0F && corpse.parts == 2,
+						"A part fell although a rescue at " + priority + " helped: " + corpse.parts + " parts, health " + body.getHealth());
+				helper.assertTrue(settled.isEmpty(), "A death taken back at " + priority + " was settled");
+			}
+
+			strikeDown(body);
+			helper.assertTrue(body.isAlive() && body.getHealth() == 5.0F && corpse.parts == 1,
+					"No other rescue helped, and no part fell: " + corpse.parts + " parts, health " + body.getHealth());
+			helper.assertTrue(settled.isEmpty(), "A death a part had paid for was settled");
+
+			corpse.lets = false;
+			strikeDown(body);
+			helper.assertTrue(body.isDeadOrDying() && settled.size() == 1, "The real death was settled " + settled.size() + " times");
+		}
+		finally {
+			NeoForge.EVENT_BUS.unregister(settles);
+		}
+		scene.finish();
+	}
+
+	private static void strikeDown(LivingEntity body) {
+		body.invulnerableTime = 0;
+		body.hurt(body.damageSources().generic(), 100.0F);
 	}
 
 	@GameTest(template = "empty", batch = BATCH)
