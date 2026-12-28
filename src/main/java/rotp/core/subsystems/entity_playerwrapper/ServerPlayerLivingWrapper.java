@@ -167,7 +167,7 @@ public class ServerPlayerLivingWrapper extends FakePlayer implements EntityAsPla
 	public static void linkMutableData(LivingEntity from, LivingEntity to) {
 		LivingEntityAccessor _from = (LivingEntityAccessor) from;
 		LivingEntityAccessor _to = (LivingEntityAccessor) to;
-		_to.setAttributes(_from.getAttributes());
+		_to.setAttributes(new WrapperAttributeMap(_from.getAttributes()));
 		_to.setCombatTracker(_from.getCombatTracker());
 		// FIXME !!!!!!!!!!!!!!!!!!!!!!!! THEY WILL TICK TWICE YOU DUMBASS
 		_to.setActiveEffects(_from.getActiveEffects());

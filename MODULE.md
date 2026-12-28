@@ -165,7 +165,7 @@ Pitfalls:
 - `CreatureBonds`: whose creature it is and whom it leaves alone. `CreatureOrders`, `CommanderProfile`, `CoreOrders`: orders. `FollowerMenu`, `FollowerSettings`, `CreatureBackpack`: the follower's panel.
 - `MobControl`: one controller at a time for target, movement and look of a mob.
 - `PlayerSteering`, `SteeredPlayer`, `SteeredMob`: another mind in a body. `PlayerVessels`, `PlayerForms`: a player bound to another body, or looking like one.
-- `ServerPlayerLivingWrapper`: the borrowed player through whom a Stand or a mob uses items.
+- `ServerPlayerLivingWrapper` and `RemoteClientPlayerLivingWrapper` borrow the body's attributes through `WrapperAttributeMap`. Each wrapper keeps its own player defaults for attributes the body lacks.
 - `SoulEntity`, `SoulDescents`: souls that rise and come down. `ItemTracker`: where a marked item is now.
 - `TargetContacts`, `LimitBreakingHits`, `DefencePiercing`: hits on bodies of several parts, on bosses with a damage limit, and past a guard.
 
