@@ -267,10 +267,10 @@ The numbers are counted from the registrations. `NetworkProtocolFingerprintSmoke
 
 <!-- machine: tests -->
 ## Tests
-- GameTests: 3580, runBodyScaleGameTestServer, runGoldExperiencePackedExclusionsGameTestServer, runBackendConfigGameTestServer, runLimitCompatGameTestServer
+- GameTests: runBodyScaleGameTestServer, runGoldExperiencePackedExclusionsGameTestServer, runBackendConfigGameTestServer, runLimitCompatGameTestServer
 - All of them: gradlew check
 <!-- /machine -->
-The count is of the annotations in "src/main"; "src/backendConfigTest" has 148 more and "src/limitCompat" 32. Most run on runGameTestServer_ROTP. That server and runGoldExperiencePackedExclusionsGameTestServer are not part of "check" and have to be started by name; the other three are.
+Most GameTests in "src/main" run on runGameTestServer_ROTP. Tests in "src/backendConfigTest" and "src/limitCompat" have their own servers. Start runGameTestServer_ROTP and runGoldExperiencePackedExclusionsGameTestServer by name. The other three servers run with "check".
 - "src/test" holds plain programs, no GameTests: `RotpAddonApiSmokeTest` (the API's names and features), `NetworkPayloadSafetySmokeTest` (packets) and the client's. Each has a task in "build.gradle" and runs with "check" only if "check" depends on that task; two once ran nowhere because it did not.
 - `StandTaskTargetOffsetGameTests.withStand`: a scene with a Stand and its user that takes its things away. `GameTestDeaths`: a death with its drops.
 - "src/limitCompat" has stand-ins with the ids of real mods. Only its own server may load them.
