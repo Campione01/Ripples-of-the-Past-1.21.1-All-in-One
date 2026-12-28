@@ -982,7 +982,8 @@ tasks.register('resolveBgmSmokeTest', JavaExec) {
     dependsOn tasks.named('testClasses')
     classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
     mainClass = 'rotp.core.client.sound.resolvebgm.ResolveBgmSmokeTest'
-    // a vanilla OGG read from the game's own asset cache, never written
+    // a vanilla OGG read from the game's own asset cache, never written; a machine that has not built this yet has none
+    dependsOn 'downloadAssets'
     systemProperty 'rotp.assetsRoot', new File(gradle.gradleUserHomeDir, 'caches/neoformruntime/assets').path
 }
 
