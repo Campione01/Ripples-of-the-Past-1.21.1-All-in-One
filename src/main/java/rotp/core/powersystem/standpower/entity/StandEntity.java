@@ -2350,6 +2350,15 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		return speed * getStandEfficiency();
 	}
 
+	/** Speed input for punch timing and barrage frequency only. */
+	public double getPunchSpeed() {
+		return punchSpeed(getUser(), getAttackSpeed());
+	}
+
+	public static double punchSpeed(@Nullable LivingEntity user, double speed) {
+		return speed * AttributeUtil.getValueOrDefault(user, ModEntityAttributes.STAND_PUNCH_RATE, 1);
+	}
+
 	public boolean canAttackMelee() {
 		return getAttackSpeed() > 0
 				&& getAttributeValue(Attributes.ENTITY_INTERACTION_RANGE) > 0

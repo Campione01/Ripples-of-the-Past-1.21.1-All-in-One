@@ -137,7 +137,7 @@ public class StandEntityBarrageAbility extends StandEntityAbility {
 	@Override
 	public ConditionCheck checkSpecificConditions(Power<?> context) {
 		double standAttackSpeed = StandUtil.getPhysicalStatValue((StandPower) context, StandStat.ATTACK_SPEED);
-		float hits = StandStatFormulas.getBarrageHitsPerSecond(standAttackSpeed);
+		float hits = StandStatFormulas.getBarrageHitsPerSecond(StandEntity.punchSpeed(context.getUser(), standAttackSpeed));
 		if (hits <= 0) {
 			return ConditionCheck.createNegative("stand_too_slow");
 		}
@@ -180,7 +180,7 @@ public class StandEntityBarrageAbility extends StandEntityAbility {
 
 	/** 1.16 StandEntityMeleeBarrage.getStandRecoveryTicks, read when the barrage enters RECOVERY. */
 	public static int getBarrageRecoveryTicks(StandEntity stand) {
-		return stand.isArmsOnlyMode() ? 0 : StandStatFormulas.getBarrageRecovery(stand.getAttackSpeed());
+		return stand.isArmsOnlyMode() ? 0 : StandStatFormulas.getBarrageRecovery(stand.getPunchSpeed());
 	}
 
 	// 1.16 StandEntityMeleeBarrage: a hit on the Stand of 4 or more, taken by the user through the health link.
@@ -700,7 +700,7 @@ public class StandEntityBarrageAbility extends StandEntityAbility {
 
 		protected int getHitsThisTick(Level level, StandEntity stand) {
 			int hitsThisTick = 0;
-			int hitsPerSecond = StandStatFormulas.getBarrageHitsPerSecond(stand.getAttackSpeed());
+			int hitsPerSecond = StandStatFormulas.getBarrageHitsPerSecond(stand.getPunchSpeed());
 			int extraTickSwings = hitsPerSecond / 20;
 			hitsThisTick += extraTickSwings;
 			hitsPerSecond -= extraTickSwings * 20;

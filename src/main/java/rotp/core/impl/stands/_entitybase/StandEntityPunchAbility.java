@@ -253,7 +253,7 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 				punch.handedAnimation = usesSinglePunchHandedAnimation(stand.getUserPower(), stand);
 			}
 			action.phasesLength.put(ActionPhase.WINDUP, lightWindup(action, stand));
-			float lightRecovery = StandStatFormulas.getLightAttackRecovery(stand.getAttackSpeed(), stand.getFinisherMeter());
+			float lightRecovery = StandStatFormulas.getLightAttackRecovery(stand.getPunchSpeed(), stand.getFinisherMeter());
 			action.phasesLength.put(ActionPhase.PERFORM, lightRecovery);
 			action.phasesLength.put(ActionPhase.RECOVERY, lightRecovery * (stand.isArmsOnlyMode() ? 2 : 4));
 		}
@@ -337,7 +337,7 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 		public void onSetPhase(ActionPhase newPhase) {
 			super.onSetPhase(newPhase);
 			if (samplesLaterPhaseEntry(newPhase) && performer instanceof StandEntity stand) {
-				int length = StandStatFormulas.getLightAttackRecovery(stand.getAttackSpeed(), stand.getFinisherMeter());
+				int length = StandStatFormulas.getLightAttackRecovery(stand.getPunchSpeed(), stand.getFinisherMeter());
 				phasesLength.put(newPhase, newPhase == ActionPhase.RECOVERY
 						? length * (stand.isArmsOnlyMode() ? 2 : 4) : length);
 			}
@@ -1613,11 +1613,11 @@ public class StandEntityPunchAbility extends StandEntityAbility {
 	private int lightWindup(EntityActionInstance action, StandEntity stand) {
 		boolean firstPunch = isFirstPunch(stand);
 		if (!(action instanceof StandEntityPunch punch)) {
-			return StandStatFormulas.getLightAttackWindup(stand.getAttackSpeed(), stand.getFinisherMeter(),
+			return StandStatFormulas.getLightAttackWindup(stand.getPunchSpeed(), stand.getFinisherMeter(),
 					stand.guardCounter(), firstPunch);
 		}
 		double carry = !firstPunch && stand.getCurStandAction() instanceof StandEntityPunch previous ? previous.windupCarry : 0;
-		StandStatFormulas.LightWindup windup = StandStatFormulas.getLightAttackWindup(stand.getAttackSpeed(),
+		StandStatFormulas.LightWindup windup = StandStatFormulas.getLightAttackWindup(stand.getPunchSpeed(),
 				stand.getFinisherMeter(), stand.guardCounter(), firstPunch, carry);
 		punch.windupCarry = windup.carry();
 		return windup.ticks();

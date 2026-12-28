@@ -40,6 +40,12 @@ public class ModEntityAttributes {
 	public static final Holder<Attribute> STAND_PRECISION = ATTRIBUTES.register("stand_precision", 
 			() -> new RangedAttribute("attribute.name.jojo_ripples.stand_precision", 0, 0, 160).setSyncable(true));
 	
+	/** Factors on the user, separate from the Stand's movement, mining speed and damage. */
+	public static final Holder<Attribute> STAND_PUNCH_RATE = ATTRIBUTES.register("stand_punch_rate",
+			() -> new RangedAttribute("attribute.name.jojo_ripples.stand_punch_rate", 1, 0, Double.MAX_VALUE).setSyncable(true));
+	public static final Holder<Attribute> STAND_COOLDOWN = ATTRIBUTES.register("stand_cooldown",
+			() -> new RangedAttribute("attribute.name.jojo_ripples.stand_cooldown", 1, 0, Double.MAX_VALUE).setSyncable(true));
+
 	// TODO stamina regen attribute
 	
 	
@@ -52,6 +58,8 @@ public class ModEntityAttributes {
 			if (!event.has(entityType, STAND_MAX_RANGE)) event.add(entityType, STAND_MAX_RANGE);
 			if (!event.has(entityType, STAND_DURABILITY)) event.add(entityType, STAND_DURABILITY);
 			if (!event.has(entityType, STAND_PRECISION)) event.add(entityType, STAND_PRECISION);
+			if (!event.has(entityType, STAND_PUNCH_RATE)) event.add(entityType, STAND_PUNCH_RATE);
+			if (!event.has(entityType, STAND_COOLDOWN)) event.add(entityType, STAND_COOLDOWN);
 		}
 	}
 }

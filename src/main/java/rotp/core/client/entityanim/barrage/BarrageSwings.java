@@ -70,7 +70,7 @@ public class BarrageSwings {
 		this.lastTicks = ticks;
 		
 		if (entity instanceof StandEntity stand) {
-			barrageSwingsPerSecond = AfterimageRule.visualSwingsPerSecond(StandStatFormulas.getBarrageHitsPerSecond(stand.getAttackSpeed()));
+			barrageSwingsPerSecond = AfterimageRule.visualSwingsPerSecond(StandStatFormulas.getBarrageHitsPerSecond(stand.getPunchSpeed()));
 			barragePrecision = (float) stand.getPrecision();
 		}
 		StandEntityBarrage barrage = meleeBarrage && LivingComponentAction.getCurEntityAction(entity) instanceof StandEntityBarrage current

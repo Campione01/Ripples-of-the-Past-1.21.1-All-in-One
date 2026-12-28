@@ -218,8 +218,8 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 		super.initActionFromConfig(action, level, powerUser, performer);
 		if (!level.isClientSide() && performer instanceof StandEntity stand) {
 			action.phasesLength.put(ActionPhase.WINDUP, StandStatFormulas.getHeavyAttackWindup(
-					stand.getAttackSpeed(), stand.getFinisherMeter()));
-			action.phasesLength.put(ActionPhase.RECOVERY, StandStatFormulas.getHeavyAttackRecovery(stand.getAttackSpeed(), stand.getFinisherMeter()));
+					stand.getPunchSpeed(), stand.getFinisherMeter()));
+			action.phasesLength.put(ActionPhase.RECOVERY, StandStatFormulas.getHeavyAttackRecovery(stand.getPunchSpeed(), stand.getFinisherMeter()));
 		}
 	}
 
@@ -281,7 +281,7 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 					if (!level.isClientSide()) {
 						stand.setHeavyPunchFinisher();
 						finisherValue = stand.getLastHeavyFinisherValue();
-						phasesLength.put(ActionPhase.RECOVERY, StandStatFormulas.getHeavyAttackRecovery(stand.getAttackSpeed(), finisherValue));
+						phasesLength.put(ActionPhase.RECOVERY, StandStatFormulas.getHeavyAttackRecovery(stand.getPunchSpeed(), finisherValue));
 						stand.addFinisherMeter(-0.51F, 0);
 					}
 					// the client gets the action before the Stand's new snapshot: the server's value and recovery come
@@ -368,7 +368,7 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 		public void onSetPhase(ActionPhase newPhase) {
 			super.onSetPhase(newPhase);
 			if (samplesRecoveryPhaseEntry(newPhase) && performer instanceof StandEntity stand) {
-				phasesLength.put(newPhase, StandStatFormulas.getHeavyAttackRecovery(stand.getAttackSpeed(), finisherValue));
+				phasesLength.put(newPhase, StandStatFormulas.getHeavyAttackRecovery(stand.getPunchSpeed(), finisherValue));
 			}
 			// from the recovery on the user's aim is what the next press takes (1.16 EntityStandType.clientHitResult)
 			if (newPhase == ActionPhase.RECOVERY) {

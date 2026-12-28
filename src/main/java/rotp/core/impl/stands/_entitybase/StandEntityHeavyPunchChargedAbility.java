@@ -97,9 +97,9 @@ public class StandEntityHeavyPunchChargedAbility extends StandEntityAbility {
 		super.initActionFromConfig(action, level, powerUser, performer);
 		if (!level.isClientSide() && performer instanceof StandEntity stand) {
 			action.phasesLength.put(ActionPhase.BUTTON_CHARGE, StandStatFormulas.getChargedHeavyButtonWindup(
-					stand.getAttackSpeed(), stand.getFinisherMeter()));
+					stand.getPunchSpeed(), stand.getFinisherMeter()));
 			action.phasesLength.put(ActionPhase.PERFORM, StandStatFormulas.getChargedHeavyPunchWindup(
-					stand.getAttackSpeed(), stand.getFinisherMeter()));
+					stand.getPunchSpeed(), stand.getFinisherMeter()));
 		}
 	}
 
