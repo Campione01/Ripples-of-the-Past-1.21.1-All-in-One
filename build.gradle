@@ -36,16 +36,22 @@ def git_dirty = !git_output([
 version = "${mod_full_version}"
 group = mod_group_id
 
+// Without -PpehkuiMaven: the add-on workspace's mirror, which the chain's core build reaches through
+// -ProtpAddonsDir and the workspace bootstrap through -Drotp.addon.workspace. A clone of this repository alone has
+// none and takes the same file from Modrinth, as the add-ons do.
+def pehkui_mirror = providers.gradleProperty('pehkuiMaven')
+        .orElse(providers.gradleProperty('rotpAddonsDir').map { "${it}/../.bootstrap/pehkui-maven" })
+        .orElse(providers.systemProperty('rotp.addon.workspace').map { "${it}/.bootstrap/pehkui-maven" })
+        .orNull
+
 repositories {
     mavenLocal()
     maven {
-        // Without -PpehkuiMaven: the add-on workspace's mirror, which the chain's core build reaches through
-        // -ProtpAddonsDir and the workspace bootstrap through -Drotp.addon.workspace.
-        url = uri(providers.gradleProperty('pehkuiMaven')
-                .orElse(providers.gradleProperty('rotpAddonsDir').map { "${it}/../.bootstrap/pehkui-maven" })
-                .orElse(providers.systemProperty('rotp.addon.workspace').map { "${it}/.bootstrap/pehkui-maven" })
-                .getOrElse('.bootstrap/pehkui-maven'))
-        content { includeModule('virtuoel', 'Pehkui') }
+        url = uri(pehkui_mirror ?: 'https://api.modrinth.com/maven')
+        content {
+            includeModule('virtuoel', 'Pehkui')
+            includeModule('maven.modrinth', 'pehkui')
+        }
     }
     // JLayer (the Resolve music's MP3 decoder) from the project itself, so the build stays offline; its pom names a parent
     // pom this folder does not have, so only the jar is read
@@ -254,7 +260,9 @@ configurations {
 }
 
 dependencies {
-    compileOnly 'virtuoel:Pehkui:3.8.3+1.21-neoforge'
+    compileOnly("${pehkui_mirror ? 'virtuoel:Pehkui' : 'maven.modrinth:pehkui'}:3.8.3+1.21-neoforge") {
+        transitive = false
+    }
     implementation "net.neoforged:neoforge:${neo_version}"
     jarJar(implementation('team.unnamed:mocha')) {
     	version {
