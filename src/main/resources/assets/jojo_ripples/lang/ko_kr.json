@@ -917,6 +917,8 @@
   "attribute.name.jojo_ripples.stand_max_range": "스탠드 최대 사거리",
   "attribute.name.jojo_ripples.stand_durability": "스탠드 지속력",
   "attribute.name.jojo_ripples.stand_precision": "스탠드 정밀동작성",
+  "attribute.name.jojo_ripples.stand_punch_rate": "스탠드 공격 속도",
+  "attribute.name.jojo_ripples.stand_cooldown": "스탠드 능력 재사용 대기시간",
   "stand_hand_slot.main": "%s의 주 손 슬롯",
   "stand_hand_slot.off": "%s의 보조 손 슬롯",
   "stand_hand_slot.shift": "%s을(를) 길게 눌러 인벤토리 단축키 안내 보기",

@@ -917,6 +917,8 @@
   "attribute.name.jojo_ripples.stand_max_range": "Max. Stand-Reichweite",
   "attribute.name.jojo_ripples.stand_durability": "Stand-Beständigkeit",
   "attribute.name.jojo_ripples.stand_precision": "Stand-Präzision",
+  "attribute.name.jojo_ripples.stand_punch_rate": "Stand-Angriffsgeschwindigkeit",
+  "attribute.name.jojo_ripples.stand_cooldown": "Abklingzeit der Stand-Fähigkeiten",
   "stand_hand_slot.main": "Haupthandplatz von %s",
   "stand_hand_slot.off": "Zweithandplatz von %s",
   "stand_hand_slot.shift": "%s halten für Inventar-Kurzbefehl-Tipps",

@@ -1319,6 +1319,8 @@
   "attribute.name.jojo_ripples.stand_max_range": "スタンド最大射程",
   "attribute.name.jojo_ripples.stand_durability": "スタンド持続力",
   "attribute.name.jojo_ripples.stand_precision": "スタンド精密動作性",
+  "attribute.name.jojo_ripples.stand_punch_rate": "スタンド攻撃速度",
+  "attribute.name.jojo_ripples.stand_cooldown": "スタンド能力のクールダウン",
   "stand_hand_slot.main": "%s のメインハンド枠",
   "stand_hand_slot.off": "%s のオフハンド枠",
   "stand_hand_slot.shift": "%s 長押しでインベントリのショートカットを見る",

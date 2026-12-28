@@ -1319,6 +1319,8 @@
   "attribute.name.jojo_ripples.stand_max_range": "Макс. дальність Станду",
   "attribute.name.jojo_ripples.stand_durability": "Стійкість Станду",
   "attribute.name.jojo_ripples.stand_precision": "Влучність Станду",
+  "attribute.name.jojo_ripples.stand_punch_rate": "Швидкість атаки Станду",
+  "attribute.name.jojo_ripples.stand_cooldown": "Перезарядка здібностей Станду",
   "stand_hand_slot.main": "Основна рука %s",
   "stand_hand_slot.off": "Друга рука %s",
   "stand_hand_slot.shift": "Утримуйте %s, щоб побачити підказки швидкого доступу в інвентарі",

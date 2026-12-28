@@ -917,6 +917,8 @@
   "attribute.name.jojo_ripples.stand_max_range": "Max Stand Range",
   "attribute.name.jojo_ripples.stand_durability": "Stand Durability",
   "attribute.name.jojo_ripples.stand_precision": "Stand Precision",
+  "attribute.name.jojo_ripples.stand_punch_rate": "Stand Attack Speed",
+  "attribute.name.jojo_ripples.stand_cooldown": "Stand Ability Cooldown",
   "stand_hand_slot.main": "%s's main hand slot",
   "stand_hand_slot.off": "%s's offhand slot",
   "stand_hand_slot.shift": "Hold %s to see inventory shortcut tips",

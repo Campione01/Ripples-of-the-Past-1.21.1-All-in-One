@@ -1154,6 +1154,8 @@
   "attribute.name.jojo_ripples.stand_max_range": "替身最大射程",
   "attribute.name.jojo_ripples.stand_durability": "替身持久力",
   "attribute.name.jojo_ripples.stand_precision": "替身精密度",
+  "attribute.name.jojo_ripples.stand_punch_rate": "替身攻擊速度",
+  "attribute.name.jojo_ripples.stand_cooldown": "替身技能冷卻",
   "stand_hand_slot.main": "%s 的主手欄位",
   "stand_hand_slot.off": "%s 的副手欄位",
   "stand_hand_slot.shift": "按住 %s 查看物品欄快捷操作提示",
