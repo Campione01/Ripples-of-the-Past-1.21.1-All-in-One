@@ -23,14 +23,14 @@ public final class SaintCorpseRescueGameTests {
 	private SaintCorpseRescueGameTests() {}
 
 	@GameTest(template = "empty", batch = BATCH)
-	public static void theWholeCorpseSavesAPlayerWithoutAStand(GameTestHelper helper) throws ReflectiveOperationException {
+	public static void aFewPartsSaveAPlayerWithoutAStand(GameTestHelper helper) throws ReflectiveOperationException {
 		FateAttackEvadedGameTests.Scene scene = new FateAttackEvadedGameTests.Scene(helper);
 		checkRescue(helper, scene.victim);
 		scene.finish();
 	}
 
 	@GameTest(template = "empty", batch = BATCH)
-	public static void theWholeCorpseSavesACreatureWithoutAStand(GameTestHelper helper) throws ReflectiveOperationException {
+	public static void aFewPartsSaveACreatureWithoutAStand(GameTestHelper helper) throws ReflectiveOperationException {
 		FateAttackEvadedGameTests.Scene scene = new FateAttackEvadedGameTests.Scene(helper);
 		checkRescue(helper, scene.mob(EntityType.HUSK, 3.5, 2.5));
 		scene.finish();
@@ -38,7 +38,7 @@ public final class SaintCorpseRescueGameTests {
 
 	private static void checkRescue(GameTestHelper helper, LivingEntity body) throws ReflectiveOperationException {
 		helper.assertFalse(StandSlots.holdsAnyStand(body), "Fixture: the body already has a Stand");
-		try (TestCorpse corpse = new TestCorpse(body)) {
+		try (TestCorpse corpse = new TestCorpse(body, 2)) {
 			body.setHealth(16.0F);
 			body.hurt(body.damageSources().generic(), 2.0F);
 			float before = body.getHealth();
@@ -50,11 +50,14 @@ public final class SaintCorpseRescueGameTests {
 			body.hurt(body.damageSources().generic(), 100.0F);
 			helper.assertTrue(body.isAlive() && body.getHealth() == before,
 					"The lethal blow left " + body.getHealth() + " health instead of " + before);
-			helper.assertTrue(corpse.parts == 9, "The rescue left " + corpse.parts + " parts");
+			helper.assertTrue(corpse.parts == 1, "The rescue left " + corpse.parts + " parts");
 
+			corpse.lets = false;
 			body.invulnerableTime = 0;
 			body.hurt(body.damageSources().generic(), 100.0F);
-			helper.assertTrue(body.isDeadOrDying() && corpse.parts == 9, "Nine parts paid for a second rescue");
+			helper.assertTrue(body.isDeadOrDying() && corpse.parts == 1,
+					"The core held off a death the corpse did not pay for");
+			helper.assertTrue(corpse.queries == 0, "The rescue asked for the whole corpse");
 		}
 	}
 
@@ -64,7 +67,7 @@ public final class SaintCorpseRescueGameTests {
 		FateAttackEvadedGameTests.Scene scene = new FateAttackEvadedGameTests.Scene(helper);
 		LivingEntity holder = scene.victim;
 		LivingEntity taker = scene.mob(EntityType.HUSK, 3.5, 2.5);
-		try (TestCorpse corpse = new TestCorpse(holder)) {
+		try (TestCorpse corpse = new TestCorpse(holder, 10)) {
 			helper.assertFalse(StandSlots.holdsAnyStand(holder), "Fixture: the holder already has a Stand");
 			helper.assertFalse(SaintCorpseHolders.isStandUserWithAll(holder)
 					|| SaintCorpseHolders.isStandUserWithAll(scene.level.getServer(), holder.getUUID())
@@ -78,6 +81,12 @@ public final class SaintCorpseRescueGameTests {
 					"The whole corpse did not protect the Stand from another's hand");
 			helper.assertFalse(SaintCorpseHolders.keepsStandFrom(holder, holder), "The holder lost control of the Stand");
 			helper.assertTrue(corpse.parts == 10, "Protecting the Stand cost a part");
+
+			holder.invulnerableTime = 0;
+			holder.hurt(holder.damageSources().generic(), 1000.0F);
+			helper.assertTrue(holder.isAlive() && corpse.parts == 9
+					&& !SaintCorpseHolders.isStandUserWithAll(holder) && !SaintCorpseHolders.keepsStandFrom(holder, taker),
+					"Nine parts still guard the Stand");
 		}
 		scene.finish();
 	}
@@ -85,11 +94,13 @@ public final class SaintCorpseRescueGameTests {
 	private static final class TestCorpse implements SaintCorpseHolders.Corpse, AutoCloseable {
 		private final LivingEntity holder;
 		private final Field registration;
-		private int parts = 10;
+		private int parts;
+		private boolean lets = true;
 		private int queries;
 
-		TestCorpse(LivingEntity holder) throws NoSuchFieldException {
+		TestCorpse(LivingEntity holder, int parts) throws NoSuchFieldException {
 			this.holder = holder;
+			this.parts = parts;
 			registration = SaintCorpseHolders.class.getDeclaredField("owned");
 			registration.setAccessible(true);
 			SaintCorpseHolders.register(JojoMod.resLoc("gametest_corpse"), this);
@@ -103,7 +114,7 @@ public final class SaintCorpseRescueGameTests {
 
 		@Override
 		public boolean dropOnePart(LivingEntity body) {
-			if (body != holder) {
+			if (body != holder || !lets) {
 				return false;
 			}
 			parts--;

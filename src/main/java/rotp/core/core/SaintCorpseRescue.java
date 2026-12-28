@@ -26,7 +26,7 @@ import rotp.core.api.stand.SaintCorpseHolders;
 import rotp.core.network.s2c.TrResetDeathTimePacket;
 
 /**
- * A player or creature with the whole Saint's Corpse can lose one part instead of dying, even without a Stand.
+ * A player or creature with any part of the Saint's Corpse can lose one instead of dying, even without a Stand.
  * {@link EventHandler#onLivingDeath} asks after other rescues and before death reaches the Stand and soul.
  * A successful rescue restores the health and absorption from before the blow.
  */

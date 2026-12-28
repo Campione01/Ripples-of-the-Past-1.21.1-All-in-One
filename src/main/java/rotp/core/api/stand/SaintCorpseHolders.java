@@ -18,8 +18,8 @@ import rotp.core.core.JojoMod;
 import rotp.core.powersystem.standpower.StandUtil;
 
 /**
- * Any body with the whole Saint's Corpse can lose a part in place of its life. The add-on decides whether the part can
- * fall. Protection against Stand theft, nullification, overwriting and return to zero still requires a Stand user.
+ * Any body with a part of the Saint's Corpse can lose one in place of its life. The add-on decides whether one can fall
+ * now. Protection against Stand theft, nullification, overwriting and return to zero requires a Stand user with every part.
  *
  * <p>Asked on the server thread; on a client the answer is always no.</p>
  */
@@ -30,10 +30,11 @@ public final class SaintCorpseHolders {
 		boolean isWholeWith(LivingEntity body);
 
 		/**
-		 * Lets one part, chosen by chance, fall out of a body that has every part and would die now, which it then does not.
+		 * Lets one part, chosen by chance, fall out of a body that would die now, which it then does not. Asked for every
+		 * player and creature that dies, whatever they have.
 		 *
-		 * @return true once the part lies in the world; false when the body has to die: the part cannot fall, or its Stand
-		 *         is one the corpse saves nobody of
+		 * @return true once the part lies in the world; false when the body has to die: it has none, none can fall, one fell
+		 *         too short a time ago, or its Stand is one the corpse saves nobody of
 		 */
 		boolean dropOnePart(LivingEntity body);
 	}
@@ -127,14 +128,14 @@ public final class SaintCorpseHolders {
 	}
 
 	/**
-	 * Lets one part fall from a dying player or creature with the whole corpse, with or without a Stand.
+	 * Lets one part fall from a dying player or creature, with or without a Stand, however many they have.
 	 *
-	 * @return true once the part lies in the world; false for anybody else, and when they have to die ({@link Corpse})
+	 * @return true once the part lies in the world; false when they have to die ({@link Corpse})
 	 */
 	@ApiStatus.Internal
 	public static boolean dropOnePart(LivingEntity dying) {
 		Owned current = owned;
-		if (current == null || dying.level().isClientSide() || !isWhole(current, dying)) {
+		if (current == null || dying.level().isClientSide()) {
 			return false;
 		}
 		try {
