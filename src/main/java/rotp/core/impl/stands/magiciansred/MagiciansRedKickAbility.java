@@ -2,6 +2,7 @@ package rotp.core.impl.stands.magiciansred;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.Power;
@@ -155,13 +156,14 @@ public class MagiciansRedKickAbility extends StandEntityHeavyPunchAbility {
 						case BLOCK -> Vec3.atCenterOf(target.getBlockPos());
 						default -> null;
 					};
+					double slideDistance = SLIDE_DISTANCE * StandUserSize.of(stand).reachScale();
 					Vec3 slideVec;
 					if (targetPos != null) {
 						slideVec = targetPos.subtract(stand.getEyePosition());
-						slideVec = slideVec.normalize().scale(Mth.clamp(slideVec.length() - stand.getBbWidth(), 0, SLIDE_DISTANCE));
+						slideVec = slideVec.normalize().scale(Mth.clamp(slideVec.length() - stand.getBbWidth(), 0, slideDistance));
 					}
 					else {
-						slideVec = stand.getLookAngle().scale(SLIDE_DISTANCE);
+						slideVec = stand.getLookAngle().scale(slideDistance);
 					}
 					stand.setDeltaMovement(slideVec);
 				}

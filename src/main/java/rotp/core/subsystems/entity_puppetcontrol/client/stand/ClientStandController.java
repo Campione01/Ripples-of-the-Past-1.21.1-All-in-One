@@ -1,5 +1,9 @@
 package rotp.core.subsystems.entity_puppetcontrol.client.stand;
 
+import rotp.core.client.ui.UiLook;
+import rotp.core.client.ui.hud_layout.CoreHudLayout;
+import rotp.core.client.ui.hud_layout.HudLayout;
+import rotp.core.client.ui.hud_layout.Placement;
 import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.client.ui.utils.ElementTransparency;
 import rotp.core.core.JojoMod;
@@ -15,6 +19,7 @@ import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 
 import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.player.Input;
 import net.minecraft.core.BlockPos;
@@ -268,38 +273,78 @@ public class ClientStandController extends ClientEntityController {
 	public static ElementTransparency movementSpeedBarTranslucency = new ElementTransparency();
 	public static final ResourceLocation SPEED_BAR_EMPTY = JojoMod.resLoc("textures/hud/stand_movement_speed_0.png");
 	public static final ResourceLocation SPEED_BAR_FULL = JojoMod.resLoc("textures/hud/stand_movement_speed_1.png");
+	// the R775 look: the empty gauge at u 0, the full one at u 16
+	private static final ResourceLocation SPEED_GAUGE = JojoMod.resLoc("textures/hud/v1/gauges/stand_movement_speed.png");
+	private static final int SPEED_GAUGE_SIZE = 16;
+	private static final int SPEED_GAUGE_FILL_TOP = 1;
+	private static final int SPEED_GAUGE_FILL_HEIGHT = 14;
 	
 	@Override
 	public void renderExtraHud(GuiGraphics guiGraphics, DeltaTracker deltaTracker) {
 		if (movementSpeedBarTranslucency.shouldRender()) {
 			float partialTick = deltaTracker.getGameTimeDeltaPartialTick(false);
 			float alpha = movementSpeedBarTranslucency.getAlpha(partialTick);
-			int color = ARGB32.colorFromFloat(alpha, 1, 1, 1);
-			int x = guiGraphics.guiWidth() / 2 + 4;
-			int y = guiGraphics.guiHeight() / 2 - 8;
-			float SPRITE_WIDTH = 16;
-			float SPRITE_HEIGHT = 16;
-
-			RenderSystem.blendFuncSeparate(
-					GlStateManager.SourceFactor.ONE_MINUS_DST_COLOR,
-					GlStateManager.DestFactor.ONE_MINUS_SRC_COLOR,
-					GlStateManager.SourceFactor.ONE,
-					GlStateManager.DestFactor.ZERO);
-			BlitFloat.blit(guiGraphics.pose(), mc, SPEED_BAR_EMPTY, 
-					x, y, SPRITE_WIDTH, SPRITE_HEIGHT, 0, 
-					BlitFloat.NO_TINT);
-            RenderSystem.defaultBlendFunc();
-
-			float speed = manualMovementSpeed;
-			if (speed > 1E-4) {
-				float height = speed == 1 ? 1 : Math.min(speed, 1f - 1f / (16 * mc.options.guiScale().get()));
-				float fillY = SPRITE_HEIGHT * (1 - height);
-				BlitFloat.blit(guiGraphics.pose(), mc, SPEED_BAR_FULL, 
-						x, y + fillY, SPRITE_WIDTH, SPRITE_HEIGHT - fillY, 0, 
-						0, fillY,     SPRITE_WIDTH, SPRITE_HEIGHT - fillY, SPRITE_WIDTH, SPRITE_HEIGHT, 
-						color);
+			try (Placement placement = HudLayout.place(guiGraphics, CoreHudLayout.STAND_SPEED,
+					CoreHudLayout.standSpeed(HudLayout.frame()))) {
+				if (placement.shown()) {
+					renderSpeedBar(guiGraphics, mc, manualMovementSpeed, ARGB32.colorFromFloat(alpha, 1, 1, 1));
+				}
 			}
 		}
+	}
+
+	/** Whether the remote Stand's speed bar shows: for a while after the wheel changed the speed. */
+	public static boolean showsSpeedBar() {
+		return getInstance() instanceof ClientStandController && movementSpeedBarTranslucency.shouldRender();
+	}
+
+	/** The bar beside the crosshair, filled from the bottom up to the speed. */
+	public static void renderSpeedBar(GuiGraphics guiGraphics, Minecraft mc, float speed, int color) {
+		int x = guiGraphics.guiWidth() / 2 + 4;
+		int y = guiGraphics.guiHeight() / 2 - 8;
+		if (!UiLook.classic()) {
+			renderSpeedGauge(guiGraphics, mc, x, y, speed, color);
+			return;
+		}
+		float SPRITE_WIDTH = 16;
+		float SPRITE_HEIGHT = 16;
+
+		RenderSystem.blendFuncSeparate(
+				GlStateManager.SourceFactor.ONE_MINUS_DST_COLOR,
+				GlStateManager.DestFactor.ONE_MINUS_SRC_COLOR,
+				GlStateManager.SourceFactor.ONE,
+				GlStateManager.DestFactor.ZERO);
+		BlitFloat.blit(guiGraphics.pose(), mc, SPEED_BAR_EMPTY, 
+				x, y, SPRITE_WIDTH, SPRITE_HEIGHT, 0, 
+				BlitFloat.NO_TINT);
+		RenderSystem.defaultBlendFunc();
+
+		if (speed > 1E-4) {
+			// the option is 0 for Auto: the scale in use keeps a bar short of full a pixel below its top
+			float height = speed == 1 ? 1 : Math.min(speed, 1f - 1f / (16 * (float) mc.getWindow().getGuiScale()));
+			float fillY = SPRITE_HEIGHT * (1 - height);
+			BlitFloat.blit(guiGraphics.pose(), mc, SPEED_BAR_FULL, 
+					x, y + fillY, SPRITE_WIDTH, SPRITE_HEIGHT - fillY, 0, 
+					0, fillY,     SPRITE_WIDTH, SPRITE_HEIGHT - fillY, SPRITE_WIDTH, SPRITE_HEIGHT,
+					color);
+		}
+	}
+
+	/** The R775 look's gauge: plain alpha blending, the fill in the 14 rows inside the frame, all of it fading. */
+	private static void renderSpeedGauge(GuiGraphics guiGraphics, Minecraft mc, int x, int y, float speed, int color) {
+		RenderSystem.enableBlend();
+		RenderSystem.defaultBlendFunc();
+		BlitFloat.blit(guiGraphics.pose(), mc, SPEED_GAUGE, x, y, SPEED_GAUGE_SIZE, SPEED_GAUGE_SIZE, 0,
+				0, 0, SPEED_GAUGE_SIZE, SPEED_GAUGE_SIZE, 2 * SPEED_GAUGE_SIZE, SPEED_GAUGE_SIZE, color);
+		if (speed > 1E-4) {
+			float height = speed >= 1 ? 1
+					: Math.min(speed, 1f - 1f / (SPEED_GAUGE_FILL_HEIGHT * (float) mc.getWindow().getGuiScale()));
+			float fillY = SPEED_GAUGE_FILL_TOP + SPEED_GAUGE_FILL_HEIGHT * (1 - height);
+			float shown = SPEED_GAUGE_FILL_TOP + SPEED_GAUGE_FILL_HEIGHT - fillY;
+			BlitFloat.blit(guiGraphics.pose(), mc, SPEED_GAUGE, x, y + fillY, SPEED_GAUGE_SIZE, shown, 0,
+					SPEED_GAUGE_SIZE, fillY, SPEED_GAUGE_SIZE, shown, 2 * SPEED_GAUGE_SIZE, SPEED_GAUGE_SIZE, color);
+		}
+		RenderSystem.disableBlend();
 	}
 
 }

@@ -10,6 +10,7 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import rotp.core.api.stand.StandWorldRecords;
 import rotp.core.config.editor.ConfigEditorPackets.Operation;
 import rotp.core.config.editor.ConfigEditorPackets.Reply;
 import rotp.core.config.editor.ConfigEditorPackets.Request;
@@ -63,6 +64,13 @@ public final class ServerConfigClient {
 		var listener = negotiated();
 		if (listener != null && listener.getConnection() == source
 				&& reply.id() == pendingId && reply.operation() == pendingOperation) {
+			if (reply.operation() == Operation.READ) {
+				StandWorldRecords.clearClient();
+				reply.entries().forEach(entry -> StandWorldRecords.clientValue(entry.key(), entry.value()));
+			}
+			else if (reply.operation() != Operation.PREVIEW_PRESET) {
+				reply.result().changes().forEach(change -> StandWorldRecords.clientValue(change.key(), change.after()));
+			}
 			latest = reply;
 			pendingId = 0;
 			pendingOperation = null;
@@ -81,6 +89,7 @@ public final class ServerConfigClient {
 	}
 
 	private static void clearSession(@Nullable ClientPacketListener listener) {
+		StandWorldRecords.clearClient();
 		session = listener;
 		latest = null;
 		pendingId = 0;

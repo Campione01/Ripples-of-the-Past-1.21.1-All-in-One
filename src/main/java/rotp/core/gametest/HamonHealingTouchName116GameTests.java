@@ -55,12 +55,11 @@ public final class HamonHealingTouchName116GameTests {
 	private static final String BATCH = "hamon_healing_touch_name_116_";
 	private static final String KEY = "jojo_ripples.ability.hamon_healing";
 	private static final String TOUCH_KEY = KEY + "_touch";
-	// 1.16's action.jojo.hamon_healing_touch of each locale the core ships; en_us's where 1.16 had none (en_pt) or kept
-	// it disabled as "_action.jojo.hamon_healing_touch" (it_it, pt_br, uk_ua), which then fell back to en_us
+	// 1.16's action.jojo.hamon_healing_touch of each locale kept complete; uk_ua had it disabled as
+	// "_action.jojo.hamon_healing_touch" and is translated since R775. The other locales may lack the name.
 	private static final String[][] TOUCH_NAMES_116 = {
-			{ "en_us", "Heal %s" }, { "en_pt", "Heal %s" }, { "es_es", "Curar %s" }, { "es_ve", "Sanar %s" },
-			{ "it_it", "Heal %s" }, { "ja_jp", "%sを回復" }, { "lzh", "療%s" }, { "pt_br", "Heal %s" },
-			{ "ru_ru", "Исцелить %s" }, { "uk_ua", "Heal %s" }, { "zh_cn", "碰触治疗" }, { "zh_tw", "碰觸治療" } };
+			{ "en_us", "Heal %s" }, { "es_es", "Curar %s" }, { "ja_jp", "%sを回復" },
+			{ "ru_ru", "Исцелить %s" }, { "uk_ua", "Лікувати %s" }, { "zh_cn", "碰触治疗" }, { "zh_tw", "碰觸治療" } };
 
 	private HamonHealingTouchName116GameTests() {}
 

@@ -23,7 +23,11 @@ public class MRFireballRenderer extends ThrownItemRenderer<MRFireballEntity> {
 			VisualPipelineDiagnostics.logOnce("mr_fireball_render",
 					"MR fireball renderer reached: entityId={}, item={}, pos={}.",
 					entity.getId(), entity.getItem(), entity.position());
+			poseStack.pushPose();
+			float size = entity.getSizeScale();
+			poseStack.scale(size, size, size);
 			super.render(entity, yRotation, partialTick, poseStack, buffer, packedLight);
+			poseStack.popPose();
 		}
 	}
 }

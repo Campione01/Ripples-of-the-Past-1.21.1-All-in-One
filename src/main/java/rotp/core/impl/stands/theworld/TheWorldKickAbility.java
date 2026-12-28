@@ -1,6 +1,9 @@
 package rotp.core.impl.stands.theworld;
 
+import rotp.core.api.entity.TargetContact;
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.stand.StandSkillWalls;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.ability.AbilityId;
@@ -59,16 +62,16 @@ public class TheWorldKickAbility extends StandEntityHeavyPunchAbility {
 		@Override
 		protected void hitEntity(ActionTarget target, Level level, StandEntity stand,
 				DamageSource dmgSource, float dmgAmount, float explRadius) {
-			Entity targetEntity = target.getMainEntity();
-			if (targetEntity == null) {
+			Entity primaryContact = target.getEntity();
+			if (primaryContact == null) {
 				return;
 			}
-			if (!(targetEntity instanceof LivingEntity) && !usesDetachedPunchKnockback()) {
+			if (!(target.getMainEntity() instanceof LivingEntity) && !usesDetachedPunchKnockback()) {
 				addKnockback(dmgSource);
 			}
 			super.hitEntity(target, level, stand, dmgSource, dmgAmount, explRadius);
 			// 1.16 StandEntityPunch.doHit sweeps after every primary attempt, including a refused hurt.
-			sweepTargetsAroundKick(targetEntity, level, stand, dmgAmount * (float) StandSpecials.TW_KICK_SWEEP_SHARE.getFor(stand));
+			sweepTargetsAroundKick(primaryContact, level, stand, dmgAmount * (float) StandSpecials.TW_KICK_SWEEP_SHARE.getFor(stand));
 		}
 
 		@Override
@@ -83,26 +86,25 @@ public class TheWorldKickAbility extends StandEntityHeavyPunchAbility {
 			disableShieldOnHit(targetLiving, hurt, 1.0F);
 		}
 
-		private void sweepTargetsAroundKick(Entity primaryTarget, Level level, StandEntity stand, float sweepDamage) {
+		private void sweepTargetsAroundKick(Entity primaryContact, Level level, StandEntity stand, float sweepDamage) {
+			Entity primaryOwner = TargetContacts.owner(primaryContact);
 			LivingEntity user = stand.getUser();
 			boolean wallsHide = StandSkillWalls.wallsHideEntities(level, this);
-			for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class,
-					primaryTarget.getBoundingBox().inflate(0.5, 0, 0.5),
-					entity -> entity != primaryTarget
-							&& entity != stand
-							&& entity != user
-							&& entity.isAlive()
-							&& !entity.isSpectator()
-							&& entity.isPickable()
-							&& getSweepTargetDistance(stand, entity.getBoundingBox()) < stand.getAttributeValue(Attributes.ENTITY_INTERACTION_RANGE)
-							&& stand.canAttackEntity(entity)
-							&& !(wallsHide && StandEntityHeavyPunchAbility.wallHidesFromStand(stand, entity)))) {
+			double sweep = 0.5 * StandUserSize.of(stand).moveSizeScale();
+			AABB area = primaryContact.getBoundingBox().inflate(sweep, 0, sweep);
+			for (TargetContact hit : TargetContacts.partContacts(level, area, stand.getEyePosition(1.0F),
+					(contact, owner) -> owner instanceof LivingEntity && owner != primaryOwner
+							&& owner != stand && owner != user && owner.isAlive() && !owner.isSpectator()
+							&& contact.isPickable()
+							&& getSweepTargetDistance(stand, contact.getBoundingBox()) < stand.getAttributeValue(Attributes.ENTITY_INTERACTION_RANGE)
+							&& stand.canAttackEntity(owner)
+							&& !(wallsHide && StandEntityHeavyPunchAbility.wallHidesFromStand(stand, contact)))) {
 				// 1.16 StandEntityPunch sweep targets went through doAttack, no shield wear
 				DamageSource sweepSource = makePunchDamageSource();
 				((DamageSourceModified) sweepSource).jojo_ripples$setStandInvulTicks(10);
-				boolean hurt = attemptHeavyPunch(stand, target, primaryTarget, sweepSource, sweepDamage, false);
+				boolean hurt = attemptHeavyPunch(stand, hit.contact(), primaryContact, sweepSource, sweepDamage, false);
 				if (!usesDetachedPunchKnockback()) {
-					disableShieldOnHit(target, hurt, 1.0F);
+					disableShieldOnHit((LivingEntity) hit.owner(), hurt, 1.0F);
 				}
 			}
 		}

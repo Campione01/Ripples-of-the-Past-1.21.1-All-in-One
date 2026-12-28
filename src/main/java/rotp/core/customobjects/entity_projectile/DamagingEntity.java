@@ -1,11 +1,15 @@
 package rotp.core.customobjects.entity_projectile;
 
+import java.util.HashSet;
 import java.util.Optional;
 import java.util.function.Supplier;
 
 import javax.annotation.Nullable;
 
 import rotp.core.JojoModConfig;
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.stand.StandBlockBreaking;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.ClientProxy;
 import rotp.core.client.sound.ClientsideSoundsHelper;
@@ -23,6 +27,7 @@ import rotp.core.subsystems.powerimmunity.PowerAbilitySources;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.type.StandType;
+import rotp.core.subsystems.scale.BodyScaleMath;
 import rotp.core.util.functions.DamageUtil;
 import rotp.core.util.functions.JojoModUtil;
 import rotp.core.util.functions.MathUtil;
@@ -35,6 +40,8 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -44,11 +51,13 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
-import net.minecraft.world.entity.projectile.ProjectileUtil;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
@@ -60,7 +69,11 @@ import net.neoforged.neoforge.entity.IEntityWithComplexSpawn;
 import net.neoforged.neoforge.event.EventHooks;
 
 public abstract class DamagingEntity extends Projectile implements IEntityWithComplexSpawn, EntityStandVisibility, EntityWithStandSkin {
+	private static final EntityDataAccessor<Float> DATA_SIZE_SCALE = SynchedEntityData.defineId(DamagingEntity.class, EntityDataSerializers.FLOAT);
+	private static final EntityDataAccessor<Float> DATA_OWNER_VISUAL_SCALE = SynchedEntityData.defineId(DamagingEntity.class, EntityDataSerializers.FLOAT);
+	private static final EntityDataAccessor<Float> DATA_FX_SCALE = SynchedEntityData.defineId(DamagingEntity.class, EntityDataSerializers.FLOAT);
 	protected static final Vec3 DEFAULT_POS_OFFSET = new Vec3(0.0D, -0.3D, 0.0D);
+	@Nullable private HashSet<Entity> overlappingMultipart;
 	protected float damageFactor = 1F;
 	// only used for OwnerBoundProjectileEntity
 	protected double speedFactor = 1F;
@@ -75,7 +88,6 @@ public abstract class DamagingEntity extends Projectile implements IEntityWithCo
 		this(entityType, level);
 		if (owner != null) {
 			setOwner(owner);
-			setLivingOwner(owner);
 			float yRot = owner.getYRot();
 			float xRot = owner.getXRot();
 			Vec3 pos = getPos(owner, 1.0F, yRot, xRot);
@@ -100,6 +112,7 @@ public abstract class DamagingEntity extends Projectile implements IEntityWithCo
 		return owner.getEyePosition(partialTick)
 				.add(getOwnerRelativeOffset().add(
 						getXRotOffset().xRot(-owner.getXRot() * MathUtil.DEG_TO_RAD))
+						.scale(getOwnerVisualScale())
 						.yRot(-yRot * MathUtil.DEG_TO_RAD));
 	}
 
@@ -150,6 +163,51 @@ public abstract class DamagingEntity extends Projectile implements IEntityWithCo
 		var scope = PowerAbilityScope.current();
 		abilityPowerClass = scope != null && scope.user() == powerUser ? scope.powerClass() : null;
 		abilitySourceId = scope != null && scope.user() == powerUser ? scope.sourceId() : null;
+		// A free shot keeps its launch size through deflection, recall and later tracking.
+		if (!level().isClientSide() && !isAddedToLevel() && owner instanceof LivingEntity living) {
+			updateOwnerSize(living);
+		}
+	}
+
+	protected StandUserSize.Snapshot ownerSize(LivingEntity owner) {
+		if (owner instanceof StandEntity stand) {
+			return StandUserSize.of(stand);
+		}
+		return hasStandAbilitySource() || standDamage() ? StandUserSize.stand(owner) : StandUserSize.power(owner);
+	}
+
+	protected void updateOwnerSize(LivingEntity owner) {
+		StandUserSize.Snapshot size = ownerSize(owner);
+		entityData.set(DATA_OWNER_VISUAL_SCALE, size.visualScale());
+		entityData.set(DATA_FX_SCALE, size.fxScale());
+		entityData.set(DATA_SIZE_SCALE, size.projectileScale());
+	}
+
+	/** Scale of the projectile model and its collision dimensions. */
+	public float getSizeScale() {
+		return entityData.get(DATA_SIZE_SCALE);
+	}
+
+	/** Scale of offsets measured from the owner's already scaled eyes. */
+	public float getOwnerVisualScale() {
+		return entityData.get(DATA_OWNER_VISUAL_SCALE);
+	}
+
+	public float getFxScale() {
+		return entityData.get(DATA_FX_SCALE);
+	}
+
+	@Override
+	public EntityDimensions getDimensions(Pose pose) {
+		return super.getDimensions(pose).scale(getSizeScale());
+	}
+
+	@Override
+	public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
+		super.onSyncedDataUpdated(key);
+		if (DATA_SIZE_SCALE.equals(key)) {
+			refreshDimensions();
+		}
 	}
 
 	@Nullable
@@ -166,7 +224,7 @@ public abstract class DamagingEntity extends Projectile implements IEntityWithCo
 	/** Checks only the effect added to a hit. Damage itself does not use this test. */
 	public boolean affects(Entity target, Kind kind) {
 		getOwner();
-		return !PowerEffectImmunity.isImmune(target, powerUser, immunityPowerClass(),
+		return !PowerEffectImmunity.isImmune(TargetContacts.owner(target), powerUser, immunityPowerClass(),
 				abilitySourceId != null ? abilitySourceId : PowerAbilitySources.entityId(this), kind);
 	}
 
@@ -202,23 +260,90 @@ public abstract class DamagingEntity extends Projectile implements IEntityWithCo
 
 	protected void checkHit() {
 		HitResult[] rayTrace = rayTrace();
+		var seen = rayTrace.length > 1 ? new HashSet<Entity>() : null;
 		for (HitResult result : rayTrace) {
-			if (result.getType() != HitResult.Type.MISS && !EventHooks.onProjectileImpact(this, result)) {
+			if (seen != null && result instanceof EntityHitResult hit
+					&& !seen.add(TargetContacts.owner(hit.getEntity()))) continue;
+			if (result.getType() == HitResult.Type.MISS) {
+				onFlightMiss(result);
+			}
+			else if (!EventHooks.onProjectileImpact(this, result)) {
 				onHit(result);
+				// Both sides must advance past a settled limb, including handlers that never call super.
+				if (result instanceof EntityHitResult hit && !defersEntityHit(hit)) {
+					recordSettledContact(hit.getEntity());
+				}
 			}
 		}
 	}
 
+	protected void onFlightMiss(HitResult miss) {}
+
+	/** True only while this impact is pending and must be offered again on a later tick. */
+	protected boolean defersEntityHit(EntityHitResult hit) {
+		return false;
+	}
+
 	protected HitResult[] rayTrace() {
-		return new HitResult[] { ProjectileUtil.getHitResultOnMoveVector(this, this::canHitEntity) };
+		return rayTrace(ClipContext.Block.COLLIDER);
+	}
+
+	protected HitResult[] rayTrace(ClipContext.Block blocks) {
+		// Vanilla's move-vector helper uses a fixed 0.3 block margin even when the projectile box changes.
+		Vec3 start = position();
+		Vec3 motion = getDeltaMovement();
+		Vec3 end = start.add(motion);
+		BlockHitResult block = level().clip(new ClipContext(start, end, blocks, ClipContext.Fluid.NONE, this));
+		if (block.getType() != HitResult.Type.MISS) {
+			end = block.getLocation();
+		}
+		float padding = 0.3F * getSizeScale();
+		if (overlappingMultipart != null) {
+			overlappingMultipart.removeIf(body -> !stillInside(body, start, padding));
+		}
+		// Exclude the whole body before choosing the nearest impact so a sibling cannot hide a wall or another target.
+		var hit = TargetContacts.projectileRay(level(), this, start, end,
+				getBoundingBox().expandTowards(motion).inflate(1.0D), padding,
+				(contact, body) -> (overlappingMultipart == null || !overlappingMultipart.contains(body))
+						&& canHitEntity(contact)).orElse(null);
+		if (hit == null) return new HitResult[] { block };
+		if (hit.contact() == hit.owner() && !hit.owner().isMultipartEntity()) {
+			// ProjectileUtil reports the entity's position for ordinary targets.
+			return new HitResult[] { new EntityHitResult(hit.contact()) };
+		}
+		if (overlappingMultipart == null) overlappingMultipart = new HashSet<>();
+		return new HitResult[] { new EntityHitResult(hit.contact(), hit.hitPoint()) };
+	}
+
+	/** For hits outside checkHit, such as additional contacts in an area attack. */
+	protected final void recordSettledContact(Entity contact) {
+		if (overlappingMultipart != null) {
+			Entity body = TargetContacts.owner(contact);
+			if (body != contact || body.isMultipartEntity()) overlappingMultipart.add(body);
+		}
+	}
+
+	private boolean stillInside(Entity body, Vec3 start, float padding) {
+		if (body.isRemoved() || body.level() != level()) return false;
+		if (body.isPickable() && body.getBoundingBox().inflate(padding).contains(start)) return true;
+		var parts = body.getParts();
+		if (parts != null) {
+			for (Entity part : parts) {
+				if (!part.isRemoved() && part.isPickable() && part.getBoundingBox().inflate(padding).contains(start)) {
+					return true;
+				}
+			}
+		}
+		return false;
 	}
 
 	@Override
 	protected void onHitEntity(EntityHitResult entityRayTraceResult) {
 		if (!level().isClientSide() && isAlive()) {
-			Entity target = entityRayTraceResult.getEntity();
+			Entity contact = entityRayTraceResult.getEntity();
+			Entity target = TargetContacts.owner(contact);
 			LivingEntity owner = getOwner();
-			boolean entityHurt = hurtTarget(target, owner);
+			boolean entityHurt = hurtTarget(contact, owner);
 			int prevTargetFireTimer = target.getRemainingFireTicks();
 			if (ignitesTargetAfterHit()) {
 				target.igniteForSeconds(5);
@@ -239,7 +364,8 @@ public abstract class DamagingEntity extends Projectile implements IEntityWithCo
 			else {
 				target.setRemainingFireTicks(prevTargetFireTimer);
 			}
-			afterEntityHit(entityRayTraceResult, entityHurt);
+			afterEntityHit(target == contact ? entityRayTraceResult
+					: new EntityHitResult(target, entityRayTraceResult.getLocation()), entityHurt);
 		}
 		super.onHitEntity(entityRayTraceResult);
 	}
@@ -310,6 +436,8 @@ public abstract class DamagingEntity extends Projectile implements IEntityWithCo
 	protected boolean canHitEntity(Entity entity) {
 		// 1.16 ProjectileEntity.canHitEntity skipped spectators itself
 		if (!entity.isSpectator() && super.canHitEntity(entity)) {
+			entity = TargetContacts.owner(entity);
+			if (!entity.isAlive() || entity.isSpectator()) return false;
 			LivingEntity owner = getOwner();
 			if (owner == null) {
 				return true;
@@ -371,6 +499,7 @@ public abstract class DamagingEntity extends Projectile implements IEntityWithCo
 			return false;
 		}
 		if (brokenBlock) {
+			if (immunityPowerClass() == PowerClass.STAND && !StandBlockBreaking.hit(level, blockPos, getOwner())) return false;
 			LivingEntity ownerOrStandUser = StandUtil.getStandUser(getOwner());
 			boolean dropItem = ownerOrStandUser instanceof Player player ? !player.getAbilities().instabuild : true;
 			brokenBlock = JojoModUtil.destroyBlock(level, blockPos, dropItem, getOwner());
@@ -555,6 +684,9 @@ public abstract class DamagingEntity extends Projectile implements IEntityWithCo
 	protected void addAdditionalSaveData(CompoundTag nbt) {
 		super.addAdditionalSaveData(nbt);
 		nbt.putFloat("DamageFactor", damageFactor);
+		nbt.putFloat("ProjectileSizeScale", getSizeScale());
+		nbt.putFloat("ProjectileOwnerVisualScale", getOwnerVisualScale());
+		nbt.putFloat("ProjectileFxScale", getFxScale());
 		nbt.putDouble("SpeedFactor", speedFactor);
 		nbt.putInt("Age", tickCount);
 		if (abilityPowerClass != null && abilitySourceId != null) {
@@ -572,6 +704,9 @@ public abstract class DamagingEntity extends Projectile implements IEntityWithCo
 	protected void readAdditionalSaveData(CompoundTag nbt) {
 		super.readAdditionalSaveData(nbt);
 		damageFactor = nbt.getFloat("DamageFactor");
+		entityData.set(DATA_OWNER_VISUAL_SCALE, savedScale(nbt, "ProjectileOwnerVisualScale"));
+		entityData.set(DATA_FX_SCALE, savedScale(nbt, "ProjectileFxScale"));
+		entityData.set(DATA_SIZE_SCALE, savedScale(nbt, "ProjectileSizeScale"));
 		speedFactor = nbt.getDouble("SpeedFactor");
 		tickCount = nbt.getInt("Age");
 		abilitySourceId = ResourceLocation.tryParse(nbt.getString("AbilitySource"));
@@ -585,8 +720,16 @@ public abstract class DamagingEntity extends Projectile implements IEntityWithCo
 		}
 	}
 
+	private static float savedScale(CompoundTag nbt, String key) {
+		return BodyScaleMath.readScale(nbt.getFloat(key));
+	}
+
 	@Override
-	protected void defineSynchedData(SynchedEntityData.Builder builder) {}
+	protected void defineSynchedData(SynchedEntityData.Builder builder) {
+		builder.define(DATA_SIZE_SCALE, 1.0F);
+		builder.define(DATA_OWNER_VISUAL_SCALE, 1.0F);
+		builder.define(DATA_FX_SCALE, 1.0F);
+	}
 
 	@Override
 	public void writeSpawnData(RegistryFriendlyByteBuf buffer) {

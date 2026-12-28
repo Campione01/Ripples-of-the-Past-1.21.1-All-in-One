@@ -9,7 +9,9 @@ import javax.annotation.Nullable;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.stand.StandSkillWalls;
+import rotp.core.api.timestop.TimeStopRestrictions;
 import rotp.core.client.entityanim.PreFrameEntityAnimCalc.LivingAnimState;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.customobjects.entity_projectile.DamagingEntity;
@@ -22,6 +24,7 @@ import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityUsageGroup;
 import rotp.core.powersystem.ability.EntityActionAbility;
+import rotp.core.powersystem.entityaction.netcode.SyncType;
 import rotp.core.powersystem.entityaction.netcode.TrEntityActionPhaseTimePacket;
 import rotp.core.powersystem.entityaction.netcode.TrEntityActionTargetPacket;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
@@ -37,6 +40,7 @@ import rotp.core.subsystems.target.HitResultUtil;
 import rotp.core.subsystems.time.RateStepper;
 import rotp.core.util.functions.DamageUtil;
 import rotp.core.util.functions.MathUtil;
+import rotp.core.util.functions.UtilFunctions;
 import rotp.core.util.functions_network.NetworkUtil;
 import rotp.core.util.objects_mc.EntityResolver;
 import rotp.core.compat.v1_21_4.missingmethods._Vec3;
@@ -50,6 +54,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.Brain;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
@@ -83,11 +88,14 @@ public class EntityActionInstance implements HeldInput {
 	protected float curPhaseLength;
 	protected float phasePartialTick;
 	protected boolean stoppedHolding = false;
+	protected boolean canceledByAbsoluteStop;
 	private boolean startedByClick;
 	private int ownCooldownSets = OWN_COOLDOWN_UNSEEN;
 	private int heldCooldownTicks = NO_HELD_COOLDOWN;
 	private boolean heldCooldownOnFire;
 	private int ticksHeldInSummonLock;
+	// a server-side stop the clients were not told of; LivingComponentAction tells them once it drops the action
+	private boolean stopUntold;
 
 	protected LivingEntity performer;
 	// the performer's slot it is set in (LivingComponentAction#slotId), which its sync packets carry
@@ -215,7 +223,8 @@ public class EntityActionInstance implements HeldInput {
 						 */
 						time = Math.min(time, curPhaseLength / 4);
 					}
-					time = Math.min(time, curPhaseLength - 1);
+					// a windup shorter than a tick has nothing to skip, and a negative skip would lengthen it
+					time = Math.max(Math.min(time, curPhaseLength - 1), 0);
 					setSkipWindupPhase(phase, time);
 				}
 				default -> {}
@@ -565,16 +574,16 @@ public class EntityActionInstance implements HeldInput {
 		Vec3 targetPos = target != null && !target.isEmpty(level) ? target.getCenterPos() : null;
 		if (targetPos != null) {
 			double backAway = 1.5;
-			Entity targetEntity = target.getType() == ActionTarget.TargetType.ENTITY ? target.getMainEntity() : null;
+			Entity targetEntity = target.getType() == ActionTarget.TargetType.ENTITY ? target.getEntity() : null;
 			if (targetEntity != null) {
 				backAway = 1.0 + targetEntity.getBoundingBox().getXsize() / 2.0;
 			}
 			double offsetToTarget = targetPos.subtract(user.position()).multiply(1, 0, 1).length() - backAway;
-			frontOffset = Mth.clamp(offsetToTarget, minOffset, maxOffset);
-			// a close-range Stand's attack flies out to an entity past its user's reach
-			if (targetEntity != null) {
-				frontOffset = StandMeleeReach.flyOutOffset(standEntity, targetEntity, offsetToTarget, frontOffset);
-			}
+			// a close-range Stand's attack flies out to an entity past its user's reach; any other offset is relative too,
+			// and StandOffsetFromUser scales it by the user's size when it places the Stand
+			frontOffset = targetEntity != null && StandMeleeReach.reachesOut(standEntity)
+					? StandMeleeReach.flyOutOffset(standEntity, targetEntity, offsetToTarget, minOffset, maxOffset)
+					: Mth.clamp(offsetToTarget / standEntity.offsetFromUser.horizontalScale(user), minOffset, maxOffset);
 		}
 		_setStandOffset(standEntity, new Vec3(0, 0, frontOffset), StandOffsetFromUser.Rotations.HEAD_XY, false);
 		return true;
@@ -594,6 +603,15 @@ public class EntityActionInstance implements HeldInput {
 				0.25);
 	}
 
+	/** Only attacks that handle physical contacts may recover part ids from the shared aim or a synced task. */
+	protected boolean usesStandAttackContacts() {
+		return false;
+	}
+
+	private ActionTarget actionTarget(ActionTarget target) {
+		return usesStandAttackContacts() ? target.forStandAttack() : target;
+	}
+
 	protected ActionTarget captureActionTargetFromAim(LivingEntity aimingEntity) {
 		ActionTarget target = pressedAimTarget(aimingEntity);
 		return setActionTargetSnapshot(takesPressedTarget(target) ? target : ActionTarget.EMPTY);
@@ -603,8 +621,11 @@ public class EntityActionInstance implements HeldInput {
 	// (StandEntityAbility#overridePressedTarget); on the user's own client the aim it sends, which its copy of the user
 	// never holds (LivingComponentAction#getAimTarget)
 	private ActionTarget pressedAimTarget(LivingEntity aimingEntity) {
-		ActionTarget target = LivingComponentAction.getAimTarget(aimingEntity);
 		LivingEntity user = getPowerUser();
+		var aim = usesStandAttackContacts() && (aimingEntity instanceof StandEntity || aimingEntity == user)
+				&& !(aimingEntity instanceof Player player && player.isLocalPlayer())
+				? LivingComponentAction.getAim(aimingEntity) : null;
+		ActionTarget target = aim != null ? aim.standAttackTarget(aimingEntity) : LivingComponentAction.getAimTarget(aimingEntity);
 		return ability instanceof StandEntityAbility standAbility && user != null
 				? standAbility.overridePressedTarget(user, target) : target;
 	}
@@ -614,11 +635,11 @@ public class EntityActionInstance implements HeldInput {
 		if (target == null || !(ability instanceof StandEntityAbility standAbility) || !(performer instanceof StandEntity stand)) {
 			return true;
 		}
-		return standAbility.takesPressedTarget(stand, target.copy().resolveEntityId(stand.level()));
+		return standAbility.takesPressedTarget(stand, actionTarget(target).copy().resolveEntityId(stand.level()));
 	}
 
 	protected ActionTarget setActionTargetSnapshot(@Nullable ActionTarget target) {
-		ActionTarget copy = target != null ? target.copy() : null;
+		ActionTarget copy = target != null ? actionTarget(target).copy() : null;
 		actionTargetSnapshot = copy != null && copy.getType() != ActionTarget.TargetType.EMPTY ? copy : null;
 		return actionTargetSnapshot != null ? actionTargetSnapshot : ActionTarget.EMPTY;
 	}
@@ -687,14 +708,14 @@ public class EntityActionInstance implements HeldInput {
 		}
 		Level level = performer.level();
 		ActionTarget pressed = pressedTaskTarget();
-		ActionTarget kept = standAbility.keepsTaskTarget(stand, pressed) ? pressed.copy() : null;
+		ActionTarget kept = standAbility.keepsTaskTarget(stand, pressed) ? actionTarget(pressed).copy() : null;
 		if (kept == null) {
 			turnFromRefusedPressTarget(standAbility, stand, pressed);
 		}
 		if (kept == null && prevAction != null && prevAction.performer == performer) {
 			ActionTarget previous = prevAction.getTaskTarget(level);
 			if (standAbility.keepsTaskTarget(stand, previous)) {
-				kept = previous.copy().resolveEntityId(level);
+				kept = actionTarget(previous).copy().resolveEntityId(level);
 				onTaskTargetInherited(kept);
 			}
 		}
@@ -727,7 +748,7 @@ public class EntityActionInstance implements HeldInput {
 		}
 		ActionTarget kept = null;
 		if (target != null && target.getType() != ActionTarget.TargetType.EMPTY) {
-			kept = target.copy().resolveEntityId(performer.level());
+			kept = actionTarget(target).copy().resolveEntityId(performer.level());
 			if (kept.isEmpty(performer.level()) || !keepsAsTaskTarget(stand, kept)) {
 				return;
 			}
@@ -804,10 +825,10 @@ public class EntityActionInstance implements HeldInput {
 	@ApiStatus.Internal
 	public void setTargetsFromServer(@Nullable ActionTarget keptTarget, @Nullable ActionTarget rotationTarget,
 			AimingEntity aimAs, @Nullable ActionTarget taskTarget) {
-		storeTaskTarget(taskTarget == null || taskTarget.getType() == ActionTarget.TargetType.EMPTY ? null : taskTarget);
+		storeTaskTarget(taskTarget == null || taskTarget.getType() == ActionTarget.TargetType.EMPTY ? null : actionTarget(taskTarget));
 		setActionTargetSnapshot(keptTarget);
 		standRotationTarget = rotationTarget == null || rotationTarget.getType() == ActionTarget.TargetType.EMPTY ? null
-				: rotationTarget.getType() == ActionTarget.TargetType.ENTITY ? rotationTarget.resolveEntityId(level())
+				: rotationTarget.getType() == ActionTarget.TargetType.ENTITY ? actionTarget(rotationTarget).resolveEntityId(level())
 				: rotationTarget;
 		this.aimAs = aimAs;
 	}
@@ -900,14 +921,15 @@ public class EntityActionInstance implements HeldInput {
 
 	// mainTarget false: 1.16 sweep targets (doAttack) and the heavy punch explosion (hurtTarget) wore no shield
 	// and bypassed StandEntity.attackEntity, which records the last-hurt mob
-	public static boolean standEntityAttack(StandEntity stand, Entity target, DamageSource dmgSource, float dmgAmount,
+	public static boolean standEntityAttack(StandEntity stand, Entity contact, DamageSource dmgSource, float dmgAmount,
 			boolean mainTarget) {
+		Entity target = TargetContacts.owner(contact);
 		ServerLevel level = (ServerLevel) target.level();
 		if (mainTarget) {
-			dmgAmount = weakenPastBaseReach(stand, target, dmgSource, dmgAmount);
+			dmgAmount = weakenPastBaseReach(stand, contact, dmgSource, dmgAmount);
 		}
 		// 1.16 StandEntity.attackEntity: a main target the Stand cannot harm is not hit, a grabbed one included
-		boolean hurt = (!mainTarget || stand.canAttackEntity(target)) && stand.hurtWithStandAttack(target, dmgSource, dmgAmount);
+		boolean hurt = (!mainTarget || stand.canAttackEntity(target)) && stand.hurtWithStandAttack(contact, dmgSource, dmgAmount);
 		if (hurt && mainTarget && !stand.isManuallyControlled()) {
 			stand.setLastHurtMob(target);
 			LivingEntity standUser = stand.getUser();
@@ -938,10 +960,11 @@ public class EntityActionInstance implements HeldInput {
 		return hurt;
 	}
 
-	// a close-range Stand's attack that reached past its base reach deals less damage and knockback (StandMeleeReach)
+	// a close-range Stand's attack that reached past its base reach deals less damage and knockback (StandMeleeReach); under
+	// remote control with the server's melee settings the factor may give back some of what the Stand's own weakening took
 	private static float weakenPastBaseReach(StandEntity stand, Entity target, DamageSource dmgSource, float dmgAmount) {
 		float factor = StandMeleeReach.strikeFactor(stand, target);
-		if (factor >= 1) {
+		if (factor == 1F) {
 			return dmgAmount;
 		}
 		if (dmgSource instanceof DamageSourceModified modified) {
@@ -1036,7 +1059,7 @@ public class EntityActionInstance implements HeldInput {
 		float sum = 0;
 		for (ActionPhase phase : ActionPhase.values()) {
 			if (phase.ordinal() == this.phase.ordinal()) {
-				sum += phasesLength.getFloat(phase) - curPhaseLength;
+				sum += getPhaseTicksLeft();
 			}
 			else if (phase.ordinal() > this.phase.ordinal()) {
 				sum += phasesLength.getFloat(phase);
@@ -1201,6 +1224,25 @@ public class EntityActionInstance implements HeldInput {
 	public ActionAnimIdentifier getEntityAnim() {
 		return ability.getEntityAnim(this);
 	}
+
+	/**
+	 * The hand of the performing Stand this blow strikes with now, on both sides. A weapon in that hand gives the blow its
+	 * sound and its clip ({@link rotp.core.api.stand.StandWeaponProfile}); without such a weapon nothing asks. A subclass
+	 * of a punch that strikes with something else, a kick or a shot, answers null.
+	 *
+	 * @return null when no hand strikes, or both do in turn within the action
+	 */
+	@Nullable
+	public InteractionHand getStrikingHand() {
+		return null;
+	}
+
+	/** The arm of {@link #getStrikingHand}, null with it. */
+	@Nullable
+	public final HumanoidArm getStrikingArm() {
+		InteractionHand hand = getStrikingHand();
+		return hand != null ? UtilFunctions.getHandSide(performer, hand) : null;
+	}
 	
 	public boolean savePrevPoseForAnimTransition(EntityActionInstance prevAction) {
 		return false;
@@ -1209,6 +1251,9 @@ public class EntityActionInstance implements HeldInput {
 
 	@ApiStatus.NonExtendable
 	public void forceStop() {
+		if (!isOver()) {
+			stopUntold = true;
+		}
 		setPhaseStart(null);
 	}
 
@@ -1245,6 +1290,26 @@ public class EntityActionInstance implements HeldInput {
 			return powerUser.getEntityLiving(performer.level());
 		}
 		return null;
+	}
+
+	boolean blockedByAbsoluteStop() {
+		return blockedByAbsoluteStop(getPowerUser(), getPerformer());
+	}
+
+	boolean blockedByAbsoluteStop(@Nullable LivingEntity user, @Nullable LivingEntity actor) {
+		if (actor != user && TimeStopRestrictions.isHeldByAbsoluteStop(actor)) return true;
+		if (!(ability instanceof Ability move)) {
+			return actor instanceof StandEntity ? TimeStopRestrictions.blocksStandInput(user)
+					: TimeStopRestrictions.isHeldByAbsoluteStop(user);
+		}
+		// A synced action carries the base moveset copy. Check the matching live ability for the exemption.
+		if (decodedFromServer && user != null && move.abilityId.powerClass() != null
+				&& TimeStopRestrictions.isHeldByAbsoluteStop(user)) {
+			Power<?> power = move.getUserPower(user);
+			Ability owned = power != null ? power.getAbility(move.name()) : null;
+			if (isOfAbility(owned)) move = owned;
+		}
+		return TimeStopRestrictions.blocksAbility(user, move);
 	}
 	
 	
@@ -1296,10 +1361,17 @@ public class EntityActionInstance implements HeldInput {
 	// XXX only sync actual phase changes
 	public void syncPhaseChanges() {
 		if (performer != null && !performer.level().isClientSide()) {
+			stopUntold = false;
 			// a copy: Netty writes the packet later, on its own thread, and the action's lengths may change after the send
 			PacketDistributor.sendToPlayersTrackingEntityAndSelf(performer, new TrEntityActionPhaseTimePacket(performer.getId(), 
 					performer.getUUID(), networkGeneration, id,
 					new Object2FloatArrayMap<>(phasesLength), phase, curPhaseTick, actionSlot));
+		}
+	}
+
+	void syncUntoldStop() {
+		if (stopUntold) {
+			syncPhaseChanges();
 		}
 	}
 
@@ -1344,7 +1416,7 @@ public class EntityActionInstance implements HeldInput {
 
 	@ApiStatus.Internal
 	public void _tickAction() {
-		if (!isOver()) {
+		if (!isOver() && !blockedByAbsoluteStop()) {
 			if (heldCooldownTicks != NO_HELD_COOLDOWN) {
 				++heldCooldownTicks;
 			}
@@ -1381,7 +1453,7 @@ public class EntityActionInstance implements HeldInput {
 	 */
 	@ApiStatus.Internal
 	public boolean _tickHeldInSummonLock() {
-		if (isOver() || !(ability instanceof EntityActionAbility entityAbility) || !entityAbility.isHeldSincePress(this)) {
+		if (isOver() || blockedByAbsoluteStop() || !(ability instanceof EntityActionAbility entityAbility) || !entityAbility.isHeldSincePress(this)) {
 			return false;
 		}
 		boolean charge = isHeldFiringCharge();
@@ -1652,7 +1724,12 @@ public class EntityActionInstance implements HeldInput {
 		if (!isOver() && getPhaseTick() >= curPhaseLength && !shouldHoldPhaseAtEnd()) {
 			// tick a skipped non-zero phase
 			if (curPhaseTick == 0 && curPhaseLength > 0 && curPhaseLength <= 1) {
+				ActionPhase skipped = phase;
 				runOwnTick();
+				// that tick may have stopped the action or moved it on itself
+				if (isOver() || phase != skipped) {
+					return;
+				}
 			}
 			if (stopFullChargeIfConditionsFail()) {
 				return;
@@ -1822,6 +1899,16 @@ public class EntityActionInstance implements HeldInput {
 	@ApiStatus.Internal
 	public void onKeyRelease(LivingEntity user) {
 		if (!this.isOver() && !ignoresClickRelease()) {
+			if (blockedByAbsoluteStop(user, getPerformer())) {
+				// Retire the hold while the stop is still active. A release must never become a later perform.
+				canceledByAbsoluteStop = true;
+				heldCooldownTicks = NO_HELD_COOLDOWN;
+				forceStop();
+				if (LivingComponentAction.getCurEntityActionForSlot(performer, actionSlot) == this) {
+					LivingComponentAction.getComponentForSlot(performer, actionSlot).setAction(null, SyncType.TRACKING_AND_SELF);
+				}
+				return;
+			}
 			onButtonStopHold();
 			takeHoldOnlyCooldownOnRelease();
 		}
@@ -1923,6 +2010,12 @@ public class EntityActionInstance implements HeldInput {
 					action.standOffsetSyncCanInvertSide = buffer.readBoolean();
 				}
 				action.taskTarget = NetworkUtil.readOptional(buffer, ActionTarget.STREAM_CODEC_UNRESOLVED_ENTITY_ID).orElse(null);
+				// Part lookup is a local property of the receiving action, independent of the wire format.
+				if (action.usesStandAttackContacts()) {
+					if (action.standRotationTarget != null) action.standRotationTarget = action.standRotationTarget.forStandAttack();
+					if (action.actionTargetSnapshot != null) action.actionTargetSnapshot = action.actionTargetSnapshot.forStandAttack();
+					if (action.taskTarget != null) action.taskTarget = action.taskTarget.forStandAttack();
+				}
 				action.fromBuf(buffer);
 				action.decodedFromServer = true;
 				return action;

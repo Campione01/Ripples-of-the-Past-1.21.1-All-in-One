@@ -466,12 +466,20 @@ public class LivingComponentPossession implements TickingEntityData, Synchroniza
 		setPossessionTarget(target, possessionType, null);
 	}
 
-	private void setPossessionTarget(@Nullable Entity target, @Nullable String possessionType,
+	/**
+	 * Goes into the target, or says that it was refused: the target is immune. Refused, nothing has changed. Server thread.
+	 */
+	public static boolean tryPossess(LivingEntity possessing, Entity target, String possessionType) {
+		return possessing.getData(ModDataAttachmentTypes.ENTITY_POSSESSION.get())
+				.setPossessionTarget(target, possessionType, null);
+	}
+
+	private boolean setPossessionTarget(@Nullable Entity target, @Nullable String possessionType,
 			@Nullable Optional<GameType> syncedPrePossessGameMode) {
 		while (target instanceof PartEntity<?> partEntity) target = partEntity.getParent();
 		if (!thisEntity.level().isClientSide() && target != null
 				&& PowerEffectImmunity.isProtected(target) && refusesPossession(target, possessionType)) {
-			return;
+			return false;
 		}
 		Entity prevTarget = this.possessTarget;
 		UUID awaited = this.awaitedTarget;
@@ -549,6 +557,7 @@ public class LivingComponentPossession implements TickingEntityData, Synchroniza
 				}
 			}
 		}
+		return true;
 	}
 
 	// 1.16 PlayerEntityMixin: leaving an Angelo rock kills a still-alive player (game mode already restored); the rock
@@ -614,6 +623,17 @@ public class LivingComponentPossession implements TickingEntityData, Synchroniza
 	@EventBusSubscriber(modid = JojoMod.MOD_ID)
 	public static final class DeathEvents {
 		private DeathEvents() {}
+
+		// In an Angelo Rock the sealed player is the possessor. Undoing the seal must not count as breaking it.
+		@SubscribeEvent
+		static void onStandHarm(StandNullificationEvent.Others event) {
+			if (event.sparesHelp() && event.getTarget() instanceof ServerPlayer player) {
+				var held = player.getExistingDataOrNull(ModDataAttachmentTypes.ENTITY_POSSESSION.get());
+				if (held != null && ANGELO_ROCK.equals(held.possessionType)) {
+					held.releaseSpared();
+				}
+			}
+		}
 
 		@SubscribeEvent(priority = EventPriority.LOWEST)
 		public static void onPossessorDeath(LivingDeathEvent event) {

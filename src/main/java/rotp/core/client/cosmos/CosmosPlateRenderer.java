@@ -35,6 +35,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
+import rotp.core.api.client.render.WorldRenderBuffers;
 
 /**
  * Draws one effect's plates. The plates are baked once into vertex buffers on the render thread, one draw range
@@ -490,7 +491,7 @@ public final class CosmosPlateRenderer {
                     return null;
                 });
             } else if (!iris && (mesh.cuts.length != 0 || mesh.extras != null || mesh.debris.length != 0)) {
-                drawDetails(source, ox, oy, oz, tick, -1);
+                drawDetails(WorldRenderBuffers.ordered(source), ox, oy, oz, tick, -1);
             }
             if (tick >= DEBRIS_COUNT_TICK && tick < DEBRIS_COUNT_TICK + 1.0F) {
                 debrisInView = Math.max(debrisInView, countDebrisInView(frustum, tick));

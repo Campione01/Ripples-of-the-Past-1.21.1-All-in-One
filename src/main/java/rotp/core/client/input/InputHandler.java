@@ -2,6 +2,7 @@ package rotp.core.client.input;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -12,6 +13,7 @@ import java.util.Map;
 import java.util.OptionalInt;
 import java.util.Queue;
 import java.util.Set;
+import java.util.function.IntPredicate;
 import java.util.function.Predicate;
 
 import javax.annotation.Nonnull;
@@ -24,8 +26,10 @@ import org.lwjgl.glfw.GLFW;
 import rotp.core.api.entity.PlayerVessels;
 import rotp.core.api.stand.UsableWithStandOutItems;
 import rotp.core.api.stand.ZeroingSpectatorAccess;
+import rotp.core.api.timestop.TimeStopRestrictions;
 import rotp.core.client.ClientGlobals;
 import rotp.core.impl.stands.crazydiamond.client.MisshapenControls;
+import rotp.core.impl.stands.hierophant.HierophantPuppetAbility;
 import rotp.core.client.ClientPowerCache;
 import rotp.core.client.ClientTickHandler;
 import rotp.core.client.input.clickhold.AmbiguousKeyPress;
@@ -41,8 +45,10 @@ import rotp.core.client.input.controlscheme.ScreenHeldAbilities;
 import rotp.core.client.input.controlscheme.VariationKey;
 import rotp.core.client.input.controlscheme.VariationKey.HeldModifiers;
 import rotp.core.client.input.controlscheme.VariationKey.InputModifier;
+import rotp.core.client.input.controlscheme.WheelPressRules;
 import rotp.core.client.input.controlscheme.ClientKey;
 import rotp.core.client.ui.AbilitySelectionWheel;
+import rotp.core.client.ui.ScreenLetsUseWASD;
 import rotp.core.client.ui.hud_power.PowerHud;
 import rotp.core.client.ui.screen_jojomenu.ControlSchemeEditorInput;
 import rotp.core.client.util.functions.ClientUtil;
@@ -85,6 +91,7 @@ import rotp.core.impl.powers.hamon.ClHamonMeditationPacket;
 import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.hamon.ModHamonSkills;
 import rotp.core.impl.powers.hamon.entity.LeavesGliderEntity;
+import rotp.core.customobjects.RoadRollerEntity;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.InputConstants.Key;
 
@@ -97,10 +104,8 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.player.Input;
-import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
-import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -133,6 +138,7 @@ public class InputHandler {
 	public static final ClientKey LMB = ClientKey.make(InputConstants.Type.MOUSE, InputConstants.MOUSE_BUTTON_LEFT);
 	public static final ClientKey RMB = ClientKey.make(InputConstants.Type.MOUSE, InputConstants.MOUSE_BUTTON_RIGHT);
 	public static final ClientKey MMB = ClientKey.make(InputConstants.Type.MOUSE, InputConstants.MOUSE_BUTTON_MIDDLE);
+	private static final ClientKey F3 = ClientKey.make(InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F3);
 	
 	public static void init(RegisterKeyMappingsEvent event) {
 		if (instance == null) {
@@ -149,7 +155,8 @@ public class InputHandler {
 	public VanillaKeybinds vanillaKeybinds;
 	@Nullable public static ClientKey lastActionKey;
 	private final DoubleShiftDetector hamonDoubleShift = new DoubleShiftDetector();
-	
+	private final LeapChoice.JumpLatch leapJumpLatch = new LeapChoice.JumpLatch();
+
 	private void registerBindings(RegisterKeyMappingsEvent event) {
 		this.vanillaKeybinds = VanillaKeybinds.register(event);
 	}
@@ -182,11 +189,14 @@ public class InputHandler {
 
 	@SubscribeEvent
 	public void handleKeyBindingsPost(ClientTickEvent.Post event) {
+		forgetModifiersOnFocusLoss();
 		AllControlSchemes.followVariationKey();
+		syncVariationKey(false);
 		ExtraRowControls.row();
 		keepHotbarSelectionsOnUsableSlots();
 		vanillaKeybinds.handleTick();
 		tickOwnStandRecall();
+		discardBlockedPresses();
 		tickReleaseEventQueue();
 		tickPendingReleaseUse();
 		tickKeyPressIndication();
@@ -205,6 +215,10 @@ public class InputHandler {
 		var iter = pendingReleaseUse.iterator();
 		while (iter.hasNext()) {
 			PendingHotbarUse pending = iter.next();
+			if (blockedSelection(pending.hotbar)) {
+				iter.remove();
+				continue;
+			}
 			// The ability selection wheel closes on its own render, and on the tick it does the selected ability can
 			// still be flagged inactive client-side - resolving it then finds nothing, which is why this waits for it
 			// to become usable instead of firing once and hoping.
@@ -226,12 +240,19 @@ public class InputHandler {
 		if (mc.player == null || mc.screen != null && !(mc.screen instanceof AbilitySelectionWheel)) {
 			return;
 		}
-		ClientControlScheme controlScheme = getActiveControlSchemeForHotbarOperation();
+		ClientControlScheme controlScheme = getActiveControlScheme();
 		if (controlScheme != null) {
 			for (Hotbar hotbar : controlScheme.getCurGroup().hotbars) {
 				hotbar.keepSelectionOnUsableSlot();
 			}
 		}
+	}
+
+	private boolean blockedSelection(Hotbar hotbar) {
+		if (!TimeStopRestrictions.isHeldByAbsoluteStop(mc.player)) return false;
+		HotbarSlot slot = hotbar.getSelected();
+		AbilityConditionCheck selected = slot != null ? slot.selectableAbility() : null;
+		return selected == null || TimeStopRestrictions.blocksAbility(mc.player, selected.ability);
 	}
 
 	/** Whether the hotbar's selected ability would resolve to something usable right now. */
@@ -283,6 +304,7 @@ public class InputHandler {
 		rawMouseClicks.clear();
 		keysPressedWithAbility.clear();
 		hamonDoubleShift.reset();
+		leapJumpLatch.reset();
 		variationKeySent = false;
 		StandManualInput.setClientVariationKey(false);
 		lastActionKey = null;
@@ -312,6 +334,7 @@ public class InputHandler {
 	
 	@SubscribeEvent(priority = EventPriority.HIGH)
 	public void onFrameUpdate(RenderFrameEvent.Pre event) {
+		forgetModifiersOnFocusLoss();
 		refreshAbilityStatesIfScreenLetGo();
 		if (!ClientModSettings.getSettingsReadOnly().toggleDisableHotbars) {
 			// a variation key set on this key must not turn off what it is held for
@@ -324,9 +347,15 @@ public class InputHandler {
 	}
 
 
+	// a key pressed over a container screen, until everybody who may be typing there has had it (handleContainerKey)
+	@Nullable private ClientKey containerPress;
+	// the same, once only its character can still be somebody's text
+	@Nullable private ClientKey typedPress;
 
 	@SubscribeEvent(priority = EventPriority.LOW)
 	public void handleKeyInput(PreKeyInputEvent event) {
+		containerPress = null;
+		typedPress = null;
 		if (mc.getConnection() == null) return;
 
 		InputConstants.Type keyType;
@@ -343,12 +372,66 @@ public class InputHandler {
 		Key vanillaKey = key.getVanillaKey();
 		if (event.getAction() == InputConstants.PRESS
 				&& vanillaKey != null
-				&& vanillaKeybinds.playerPowerHUD.isActiveAndMatches(vanillaKey)) {
+				&& vanillaKeybinds.playerPowerHUD.isActiveAndMatches(vanillaKey)
+				&& !isDebugCombination(key)) {
 			vanillaKeybinds.cyclePlayerPowerHud();
 			event.setCanceled(true);
 			return;
 		}
+		if (event.getAction() == InputConstants.PRESS && PowerHud.isInContainerScreen()) {
+			containerPress = key;
+			return;
+		}
 		handleInputEvent(key, event.getAction(), event.getModifiers(), event);
+	}
+
+	/**
+	 * A key pressed over a container screen is an ability key only when nobody takes it as text. A field that another mod
+	 * draws over the screen has taken the press by now, and a taken press never comes here. A field in the screen's own
+	 * code answers to that screen alone ({@link ScreenLetsUseWASD#mayHideTextField}): there the press, and then its
+	 * character, must first come back from the screen.
+	 */
+	@SubscribeEvent(priority = EventPriority.LOWEST)
+	public void handleContainerKey(ScreenEvent.KeyPressed.Pre event) {
+		if (!ScreenLetsUseWASD.mayHideTextField(event.getScreen())) {
+			pressOverContainer(event.getModifiers(), event);
+		}
+	}
+
+	@SubscribeEvent(priority = EventPriority.LOWEST)
+	public void handleContainerKey(ScreenEvent.KeyPressed.Post event) {
+		if (typesCharacter(event.getKeyCode(), event.getModifiers())) {
+			typedPress = containerPress;
+			containerPress = null;
+		}
+		else {
+			pressOverContainer(event.getModifiers(), event);
+		}
+	}
+
+	@SubscribeEvent(priority = EventPriority.LOWEST)
+	public void handleContainerKey(ScreenEvent.CharacterTyped.Post event) {
+		ClientKey press = typedPress;
+		typedPress = null;
+		if (press != null) {
+			takeInput(press, InputConstants.PRESS, event.getModifiers());
+		}
+	}
+
+	private void pressOverContainer(int modifiers, ICancellableEvent event) {
+		ClientKey press = containerPress;
+		containerPress = null;
+		if (press != null) {
+			handleInputEvent(press, InputConstants.PRESS, modifiers, event);
+		}
+	}
+
+	// Ctrl alone turns a letter into a command; Ctrl with Alt is AltGr, which types. The keypad types while NumLock is on, and
+	// no event tells whether it is: with it off a key of the keypad waits for its character in vain.
+	private static boolean typesCharacter(int keyCode, int modifiers) {
+		boolean letter = keyCode >= GLFW.GLFW_KEY_SPACE && keyCode <= GLFW.GLFW_KEY_WORLD_2;
+		boolean keypad = keyCode >= GLFW.GLFW_KEY_KP_0 && keyCode <= GLFW.GLFW_KEY_KP_EQUAL && keyCode != GLFW.GLFW_KEY_KP_ENTER;
+		return (letter || keypad) && ((modifiers & GLFW.GLFW_MOD_CONTROL) == 0 || (modifiers & GLFW.GLFW_MOD_ALT) != 0);
 	}
 	
 	@SubscribeEvent(priority = EventPriority.LOW)
@@ -362,13 +445,32 @@ public class InputHandler {
 			case InputConstants.PRESS -> rawMouseClicks.rawPress(button);
 			case InputConstants.RELEASE -> rawMouseClicks.rawRelease(button);
 		}
+		boolean wheelBefore = mc.screen instanceof AbilitySelectionWheel;
 		handleInputEvent(button, event.getAction(), event.getModifiers(), event);
+		// vanilla hands the press on to the screen open now: the wheel this press opened would take it as a pick and close
+		if (WheelPressRules.endsOpeningPress(event.getAction(), wheelBefore, mc.screen instanceof AbilitySelectionWheel)) {
+			event.setCanceled(true);
+		}
 	}
 	
 	public void handleInputEvent(ClientKey key, int action, int modifiers, ICancellableEvent event) {
-		if (input(key, action, modifiers)) {
+		if (takeInput(key, action, modifiers)) {
 			event.setCanceled(true);
 		}
+	}
+
+	// F3 with a key is a combination of the game's debug screen (G: the chunk borders), heard while no screen is open. Taken from
+	// the game, or answered with a screen (C: the ability wheel), it is lost, and F3 opens the debug screen as it is let go.
+	private boolean isDebugCombination(ClientKey key) {
+		return mc.screen == null && key.type == InputConstants.Type.KEYSYM && !key.equals(F3)
+				&& InputConstants.isKeyDown(mc.getWindow().getWindow(), GLFW.GLFW_KEY_F3);
+	}
+
+	private boolean takeInput(ClientKey key, int action, int modifiers) {
+		// typed into a container screen's text field, or pressed with F3, a key is no ability key; a release still ends what it held
+		boolean notOurs = action == InputConstants.PRESS && (isDebugCombination(key)
+				|| key.type != InputConstants.Type.MOUSE && ScreenLetsUseWASD.isTyping(mc.screen));
+		boolean taken = !notOurs && input(key, action, modifiers);
 		
 		Key vanillaKey = key.getVanillaKey();
 		if (vanillaKey != null) {
@@ -377,6 +479,7 @@ public class InputHandler {
 				case InputConstants.RELEASE -> removeKeyModifier(vanillaKey);
 			}
 		}
+		return taken;
 	}
 	
 	
@@ -385,7 +488,8 @@ public class InputHandler {
 	}
 	
 	protected void tickReleaseEventQueue() {
-		if (!keyReleaseEventQueue.isEmpty() && mc.getConnection() != null && !shouldQueueInput()) {
+		if (!keyReleaseEventQueue.isEmpty() && mc.getConnection() != null
+				&& (!shouldQueueInput() || TimeStopRestrictions.isHeldByAbsoluteStop(mc.player))) {
 			for (DelayedInput keyRelease : keyReleaseEventQueue) {
 				input(keyRelease.key, keyRelease.action, keyRelease.modifiers);
 			}
@@ -482,6 +586,34 @@ public class InputHandler {
 			return AllControlSchemes.getForPowerType(curPower.getPowerType());
 		}
 		return null;
+	}
+
+	/** The bar a leap goes by, 1.16's HUD mode: only the open bar's power leaps, none with no bar open. */
+	public LeapChoice.Bar leapBar() {
+		ClientControlScheme controlScheme = getActiveControlScheme();
+		if (controlScheme == null) {
+			return LeapChoice.Bar.NONE;
+		}
+		if (controlScheme.powerClassCosmetic == PowerClass.STAND) {
+			return LeapChoice.Bar.STAND;
+		}
+		return controlScheme.powerClassCosmetic == PowerClass.PLAYER_POWER ? LeapChoice.Bar.PLAYER_POWER : LeapChoice.Bar.NONE;
+	}
+
+	/** On the ground for a leap: the player or his vehicle, as {@link LeapChoice#onGround} rules for the vehicle. */
+	public static boolean leapOnGround(Player player) {
+		Entity vehicle = player.getVehicle();
+		boolean glider = vehicle instanceof LeavesGliderEntity;
+		return LeapChoice.onGround(player.onGround(), vehicle != null && vehicle.onGround(),
+				vehicle instanceof RoadRollerEntity, glider, glider && withinOneBlockOfGround(vehicle));
+	}
+
+	// as LeavesGliderEntity measures its gap to the ground
+	private static boolean withinOneBlockOfGround(Entity entity) {
+		Vec3 downward = new Vec3(0.0D, -1.0D, 0.0D);
+		double groundGap = -Entity.collideBoundingBox(entity, downward, entity.getBoundingBox(), entity.level(),
+				entity.level().getEntityCollisions(entity, entity.getBoundingBox().expandTowards(downward))).y;
+		return groundGap < 1.0D;
 	}
 
 	private record SpectatorZeroingControls(List<Ability> abilities, ClientControlScheme scheme, Hotbar hotbar) {}
@@ -641,17 +773,8 @@ public class InputHandler {
 		if (customKeyScheme != null) {
 			return customKeyScheme;
 		}
-		if (activeControlScheme != null) {
-			return activeControlScheme;
-		}
-		if (curPowerClassToggle != null || !shouldAllowUnsummonedStandHotbarInput(key, heldModifiers)) {
-			return null;
-		}
-		StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
-		if (standPower != null && standPower.hasPower() && standPower.canUsePower() && !standPower.isSummoned()) {
-			return AllControlSchemes.getForPowerType(standPower.getPowerType());
-		}
-		return null;
+		// 1.16 ActionsOverlayGui#isActive: with no bar open the bars' keys belong to the game and to other mods
+		return activeControlScheme;
 	}
 
 	boolean shouldPreserveSemanticVanillaUsePress() {
@@ -854,51 +977,6 @@ public class InputHandler {
 				&& _heldKeys.containsKey(ClientKey.fromVanillaKeybind(vanillaKeybinds.hamonBreath));
 	}
 
-	private boolean shouldAllowUnsummonedStandHotbarInput(ClientKey key, HeldModifiers heldModifiers) {
-		if (vanillaKeybinds == null) {
-			return false;
-		}
-		if (
-				new ClientInputBind(vanillaKeybinds.useAbility).keyMatches(key, heldModifiers)
-				|| new ClientInputBind(vanillaKeybinds.switchSpecial).keyMatches(key, heldModifiers)
-				|| !hotbarsSelection.isEmpty() && hotbarNumberKey(key) >= 0) {
-			return true;
-		}
-		StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
-		if (standPower == null || !standPower.hasPower()) {
-			return false;
-		}
-		ClientControlScheme controlScheme = AllControlSchemes.getForPowerType(standPower.getPowerType());
-		if (controlScheme == null) {
-			return false;
-		}
-		for (Hotbar hotbar : controlScheme.getCurGroup().hotbars) {
-			if (hotbar.useAbilityKey != null && hotbar.useAbilityKey.keyMatches(key, heldModifiers)) {
-				return true;
-			}
-			if (hotbar.switchAbilityKey != null && hotbar.switchAbilityKey.keyMatches(key, heldModifiers)) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	@Nullable
-	ClientControlScheme getActiveControlSchemeForHotbarOperation() {
-		ClientControlScheme activeControlScheme = getActiveControlScheme();
-		if (activeControlScheme != null) {
-			return activeControlScheme;
-		}
-		if (curPowerClassToggle != null) {
-			return null;
-		}
-		StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
-		if (standPower != null && standPower.hasPower() && standPower.canUsePower() && !standPower.isSummoned()) {
-			return AllControlSchemes.getForPowerType(standPower.getPowerType());
-		}
-		return null;
-	}
-	
 	/**
 	 * Handles the direct events of keyboard/mouse inputs to trigger abilities from the player's moveset.
 	 * @return true if the vanilla input should be cancelled.
@@ -911,7 +989,7 @@ public class InputHandler {
 		boolean cancelVanilla = false;
 		short keyId = key.keyId();
 		
-		if (shouldQueueInput()) {
+		if (shouldQueueInput() && (inputType != InputConstants.RELEASE || !TimeStopRestrictions.isHeldByAbsoluteStop(mc.player))) {
 			if (inputType == InputConstants.RELEASE) {
 				keyReleaseEventQueue.add(new DelayedInput(key, inputType, modifiers));
 			}
@@ -924,6 +1002,10 @@ public class InputHandler {
 			case InputConstants.PRESS -> {
 				HeldModifiers heldModifiers = getHeldModifiers();
 				KeyModifier keyModifier = heldModifiers.physical();
+				if (WheelRingControls.onPress(this, key, keyModifier)) {
+					keysPressedWithAbility.add(key);
+					return true;
+				}
 				// an add-on's row on the bar's keys takes its own presses first (SkillBarExtraRows)
 				ExtraRowControls.Press extraRowPress = ExtraRowControls.onPress(this, key, keyModifier);
 				if (extraRowPress != ExtraRowControls.Press.PASS) {
@@ -934,11 +1016,6 @@ public class InputHandler {
 				if (controlScheme == null) {
 					keysPressedWithAbility.remove(key);
 					return false;
-				}
-				
-				if (handleDefaultJojoLmbRmb(key, controlScheme)) {
-					cancelVanilla = true;
-					return true;
 				}
 				
 				boolean secondKeyInDualPress = checkDualPress(key);
@@ -961,7 +1038,8 @@ public class InputHandler {
 					if (held != null) {
 						return cancelVanilla || held.cancelVanilla;
 					}
-					if (freshDown && input.temporal.canPress() && mc.player != null) {
+					if (freshDown && input.temporal.canPress() && mc.player != null
+							&& !TimeStopRestrictions.blocksAbility(mc.player, input.temporal.baseAbility())) {
 						long generation = AbilityInput.nextInputGeneration(mc.player, keyId);
 						var snapshot = input.temporal.snapshot();
 						PacketDistributor.sendToServer(ClAbilityInputPacket.temporalPress(keyId, generation,
@@ -990,31 +1068,15 @@ public class InputHandler {
 					ambiguousKeyPress = isGuardClickAmbiguity(heldAbility, clickAbility)
 							? new AmbiguousKeyPress(AmbiguousKeyPress.guardClickTimeAssumeHold, AmbiguousKeyPress.guardClickTimeIsHold)
 							: new AmbiguousKeyPress();
-					// 1.16 judged a press at the press: the running action's own press refused now stays refused when the key
-					// resolves after that action has ended
-					boolean holdRefusedAtPress = heldAbility != null && AvailableAbilities.refusesOwnPressOfReleasedAction(
-							ClientPowerCache.getPower(heldAbility.baseAbility.abilityId.powerClass()), heldAbility.curActiveAbility);
-					boolean clickRefusedAtPress = clickAbility != null && AvailableAbilities.refusesOwnPressOfReleasedAction(
-							ClientPowerCache.getPower(clickAbility.baseAbility.abilityId.powerClass()), clickAbility.curActiveAbility);
-					
-					if (heldAbility != null) {
-						Ability heldBaseAbility = heldAbility.baseAbility;
-						ambiguousKeyPress.onHold = (float ticksToResolveHeld) -> {
-							if (holdRefusedAtPress) return;
-							AvailableAbilities curAbilities = ClientPowerCache.getAvailableAbilities(heldBaseAbility.abilityId.powerClass());
-							AbilityConditionCheck abilityResolved = curAbilities.getContextVariationContainer(heldBaseAbility);
-							doClickInput(InputEventType.PRESS_HOLD, key, heldBaseAbility, abilityResolved, ticksToResolveHeld);
-						};
+					if (heldAbility != null && !TimeStopRestrictions.blocksAbility(mc.player, heldAbility.curActiveAbility.ability)) {
+						ambiguousKeyPress.onHold = AmbiguousKeyPress.atPress(
+								ClientPowerCache.getPower(heldAbility.baseAbility.abilityId.powerClass()), heldAbility.curActiveAbility,
+								new DeferredPress(InputEventType.PRESS_HOLD, key, heldAbility));
 					}
-					
-					if (clickAbility != null) {
-						Ability clickBaseAbility = clickAbility.baseAbility;
-						ambiguousKeyPress.onClick = (float ticksToResolveClick) -> {
-							if (clickRefusedAtPress) return;
-							AvailableAbilities curAbilities = ClientPowerCache.getAvailableAbilities(clickBaseAbility.abilityId.powerClass());
-							AbilityConditionCheck abilityResolved = curAbilities.getContextVariationContainer(clickBaseAbility);
-							doClickInput(InputEventType.PRESS_CLICK, key, clickBaseAbility, abilityResolved, ticksToResolveClick);
-						};
+					if (clickAbility != null && !TimeStopRestrictions.blocksAbility(mc.player, clickAbility.curActiveAbility.ability)) {
+						ambiguousKeyPress.onClick = AmbiguousKeyPress.atPress(
+								ClientPowerCache.getPower(clickAbility.baseAbility.abilityId.powerClass()), clickAbility.curActiveAbility,
+								new DeferredPress(InputEventType.PRESS_CLICK, key, clickAbility));
 					}
 				}
 				
@@ -1082,32 +1144,47 @@ public class InputHandler {
 				&& heldAbility.baseAbility.isGuard();
 	}
 	
-	// 1.16 InputHandler (:343-349) posed only for both buttons clicked in the same client tick, not for a press while the
-	// other button was held (a bow drawn, a shield up)
-	private boolean handleDefaultJojoLmbRmb(ClientKey key, ClientControlScheme controlScheme) {
-		if (vanillaKeybinds == null || !vanillaKeybinds.jojoLmbRmb.isDefault()
-				|| controlScheme.powerClassCosmetic != PowerClass.STAND) {
-			return false;
+	private final class DeferredPress implements AmbiguousKeyPress.InputResolved {
+		private final InputEventType type;
+		private final ClientKey key;
+		private final Ability base;
+		private final Ability active;
+		private final boolean onlyInContainer;
+
+		private DeferredPress(InputEventType type, ClientKey key, BaseAndActiveAbility choice) {
+			this.type = type;
+			this.key = key;
+			base = choice.baseAbility;
+			active = choice.curActiveAbility.ability;
+			onlyInContainer = AbilityInputState.withValue(choice.curActiveAbility.clientInputState)
+					.getFlag(AbilityInputState.ONLY_IN_CONTAINER);
 		}
-		if (key.equals(LMB)) {
-			return rawMouseClicks.pressedThisTick(RMB) && doTheThing();
+
+		@Override
+		public void handleInput(float timeTook) {
+			AvailableAbilities abilities = ClientPowerCache.getAvailableAbilities(base.abilityId.powerClass());
+			AbilityConditionCheck choice = abilities.getContextVariationContainer(base);
+			// meant for the item under the mouse, which has left it since
+			if (onlyInContainer && choice != null && choice.ability != active) return;
+			doClickInput(type, key, base, choice, timeTook);
 		}
-		if (key.equals(RMB)) {
-			return rawMouseClicks.pressedThisTick(LMB) && doTheThing();
-		}
-		return false;
 	}
-	
-	public boolean doTheThing() {
-		if (ZeroingSpectatorAccess.isRestricted(mc.player)) return false;
-		ClientControlScheme controlScheme = getActiveControlScheme();
-		if (controlScheme != null && controlScheme.powerClassCosmetic == PowerClass.STAND) {
-			mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.ARROW_HIT_PLAYER, 1.0F));
-			return true;
+
+	// Drop only the blocked branch of an unresolved click/hold. The physical key still needs its release.
+	private void discardBlockedPresses() {
+		if (_heldKeys.isEmpty() || !TimeStopRestrictions.isHeldByAbsoluteStop(mc.player)) return;
+		for (HeldKeyTimer timer : _heldKeys.values()) {
+			AmbiguousKeyPress press = timer.getAmbiguousInputMethod();
+			if (press == null) continue;
+			if (press.onClick instanceof DeferredPress click && TimeStopRestrictions.blocksAbility(mc.player, click.active)) {
+				press.onClick = null;
+			}
+			if (press.onHold instanceof DeferredPress hold && TimeStopRestrictions.blocksAbility(mc.player, hold.active)) {
+				press.onHold = null;
+			}
 		}
-		return false;
 	}
-	
+
 	private final FriendlyByteBuf extraInputBuf = new FriendlyByteBuf(
 			Unpooled.buffer(
 					256,
@@ -1116,7 +1193,7 @@ public class InputHandler {
 			Ability baseAbility, AbilityConditionCheck abilityResolved, 
 			float clickHoldResolveTime) {
 		Player player = mc.player;
-		if (abilityResolved == null || player == null) return;
+		if (abilityResolved == null || player == null || TimeStopRestrictions.blocksAbility(player, abilityResolved.ability)) return;
 		if (ZeroingSpectatorAccess.isRestricted(player)) {
 			StandPower power = StandPower.get(player);
 			if (power == null || !power.canUsePower(baseAbility) || !power.canUsePower(abilityResolved.ability)) return;
@@ -1125,11 +1202,16 @@ public class InputHandler {
 				|| abilityResolved.ability != baseAbility && TemporalSuspensionClientState.hasSession(abilityResolved.ability.abilityId)) {
 			return;
 		}
+		ConditionCheck conditionCheck = abilityResolved.conditionCheck;
+		InputMethod inputMethod = type.inputMethod;
+		// the server would only tell the user why the skill is refused, and the click was never meant for it
+		if (baseAbility.abilityId.powerClass() == PowerClass.STAND && !abilityPressGoesOff(conditionCheck, inputMethod)
+				&& goesToSteeredPuppet(key)) {
+			return;
+		}
 		short keyId = key.keyId();
 		long inputGeneration = AbilityInput.nextInputGeneration(player, keyId);
 
-		ConditionCheck conditionCheck = abilityResolved.conditionCheck;
-		InputMethod inputMethod = type.inputMethod;
 		if (abilityPressGoesOff(conditionCheck, inputMethod)) {
 			BufferingState bufferingState = BufferingState.clickCanBuffer();
 			Ability ability = abilityResolved.ability;
@@ -1148,7 +1230,18 @@ public class InputHandler {
 		PacketDistributor.sendToServer(ClAbilityInputPacket.keyPress(keyId, inputGeneration, player, baseAbility, abilityResolved.ability, type, clickHoldResolveTime,
 				ClientsideAim.playerAim.getTarget(), ClientsideAim.standAim.getTarget()));
 	}
-	
+
+	// a mapping with a held modifier (the grab's Shift) takes the press from the attack and use keys (KeyMappingLookup)
+	private boolean goesToSteeredPuppet(ClientKey key) {
+		if (mc.screen != null || !HierophantPuppetAbility.isSteeringItsPuppet(mc.player)) {
+			return false;
+		}
+		Key pressed = key.getVanillaKey();
+		return (mc.options.keyAttack.isActiveAndMatches(pressed) || mc.options.keyUse.isActiveAndMatches(pressed))
+				&& Arrays.stream(mc.options.keyMappings).noneMatch(mapping ->
+						mapping.getKeyModifier() != KeyModifier.NONE && mapping.isActiveAndMatches(pressed));
+	}
+
 	private void doReleaseInput(short keyId) {
 		Player player = mc.player;
 		long inputGeneration = AbilityInput.keyReleaseAndGetGeneration(
@@ -1295,6 +1388,92 @@ public class InputHandler {
 		return getHeldModifiers(modifiersQueue);
 	}
 
+	/** The modifiers the skill bar shows its slots for: none while the keys go to a text or a screen (Ctrl+C in the chat). */
+	@ApiStatus.Internal
+	public HeldModifiers getShownModifiers() {
+		return keysReachGame() ? getHeldModifiers() : HeldModifiers.NONE;
+	}
+
+	// A modifier whose release never came stays held and every key bound without it misses (the wheel after an Alt-Tab
+	// with Ctrl held). All of them go with the window's focus; as a screen opens or closes, those no longer down go, as
+	// vanilla's KeyMapping.releaseAll and setAll follow a screen.
+	private final FocusLoss focusLoss = new FocusLoss();
+
+	private void forgetModifiersOnFocusLoss() {
+		if (focusLoss.lost(mc.isWindowActive()) && !modifiersQueue.isEmpty()) {
+			modifiersQueue.clear();
+			syncVariationKey(false);
+		}
+	}
+
+	@SubscribeEvent
+	public void onScreenOpening(ScreenEvent.Opening event) {
+		dropReleasedModifiers();
+	}
+
+	@SubscribeEvent
+	public void onScreenClosing(ScreenEvent.Closing event) {
+		dropReleasedModifiers();
+		addHeldModifiers();
+	}
+
+	private void dropReleasedModifiers() {
+		if (dropReleasedModifiers(modifiersQueue, this::isDown)) {
+			syncVariationKey(false);
+		}
+	}
+
+	// Another mod's field over a container had their press for itself (handleContainerKey): held for a text there, they are the
+	// game's once the screen is gone. The Variation key goes first, since as a Ctrl behind a Shift it would hide the Shift.
+	private void addHeldModifiers() {
+		addIfDown(vanillaKeybinds.variationKey.getKey());
+		for (KeyModifier modifier : KeyModifier.MODIFIER_VALUES) {
+			for (Key key : modifier.codes()) {
+				addIfDown(key);
+			}
+		}
+	}
+
+	private void addIfDown(Key key) {
+		// GLFW cannot be asked about no key, nor about one it knows by its scan code alone
+		if (!key.equals(InputConstants.UNKNOWN) && key.getType() != InputConstants.Type.SCANCODE && isDown(key)) {
+			addKeyModifier(key);
+		}
+	}
+
+	private boolean isDown(Key key) {
+		long window = mc.getWindow().getWindow();
+		return isDown(key, code -> InputConstants.isKeyDown(window, code),
+				button -> GLFW.glfwGetMouseButton(window, button) == GLFW.GLFW_PRESS);
+	}
+
+	@ApiStatus.Internal
+	public static boolean dropReleasedModifiers(List<Key> modifiersQueue, Predicate<Key> down) {
+		return modifiersQueue.removeIf(key -> !down.test(key));
+	}
+
+	/** Whether the key is down: a key asked of the keyboard, a button of the mouse; any other counts as down. */
+	@ApiStatus.Internal
+	public static boolean isDown(Key key, IntPredicate keyDown, IntPredicate buttonDown) {
+		return switch (key.getType()) {
+			case KEYSYM -> keyDown.test(key.getValue());
+			case MOUSE -> buttonDown.test(key.getValue());
+			default -> true;
+		};
+	}
+
+	/** The moment the window loses its focus, from its state read every frame and tick. */
+	@ApiStatus.Internal
+	public static final class FocusLoss {
+		private boolean active = true;
+
+		public boolean lost(boolean activeNow) {
+			boolean lost = active && !activeNow;
+			active = activeNow;
+			return lost;
+		}
+	}
+
 	static HeldModifiers getHeldModifiers(List<Key> modifiersQueue) {
 		KeyModifier physical = KeyModifier.NONE;
 		boolean variationHeld = false;
@@ -1315,8 +1494,15 @@ public class InputHandler {
 		return new HeldModifiers(physical, variationHeld, variationLast);
 	}
 
+	/** Whether the Variation key is held for the game, and not for a text or a screen that has all keys for itself. */
 	public boolean isVariationKeyHeld() {
-		return isVariationKeyHeld(modifiersQueue);
+		return isVariationKeyHeld(modifiersQueue) && keysReachGame();
+	}
+
+	// the game lets go of its own keys under a screen; a sign, a book or a mod's page types with no field to ask
+	private boolean keysReachGame() {
+		return mc.screen == null || (mc.screen instanceof ScreenLetsUseWASD || PowerHud.isInContainerScreen())
+				&& !ScreenLetsUseWASD.isTyping(mc.screen);
 	}
 
 	static boolean isVariationKeyHeld(List<Key> modifiersQueue) {
@@ -1465,6 +1651,11 @@ public class InputHandler {
 		if (!hotbarsSelection.isEmpty()) {
 			boolean releaseToUse = ClientModSettings.getSettingsReadOnly().releaseToUseAbility;
 			List<Hotbar> useOnRelease = null;
+			// an add-on's ring takes the release over it: no ability of the bars is used by it as well
+			if (mc.screen instanceof AbilitySelectionWheel wheel && releasedKey.equals(hotbarsSelection.get(wheel.abilities))
+					&& wheel.letGoOnRing()) {
+				releaseToUse = false;
+			}
 			var iter = hotbarsSelection.entrySet().iterator();
 			while (iter.hasNext()) {
 				var entry = iter.next();
@@ -1473,7 +1664,7 @@ public class InputHandler {
 					if (mc.screen instanceof AbilitySelectionWheel wheel && wheel.abilities == entry.getKey()) {
 						wheel.commitHoveredSelection();
 					}
-					if (releaseToUse) {
+					if (releaseToUse && !blockedSelection(entry.getKey())) {
 						if (useOnRelease == null) useOnRelease = new ArrayList<>(1);
 						useOnRelease.add(entry.getKey());
 					}
@@ -1534,11 +1725,12 @@ public class InputHandler {
 		// turned off on its own. Inside the wheel the scroll still moves the highlight, since there the wheel itself
 		// is the mechanism the player asked for.
 		if (curWheel == null && !ClientModSettings.getSettingsReadOnly().abilitySelectionScroll) return false;
+		if (curWheel != null && curWheel.scrollThroughRing(scrollDelta > 0)) return true;
 		// an add-on's row beside the bar takes its turn in the scroll, with the wheel open too (H1-D19: the wheel shows it)
 		if (!inputsDisabled && ExtraRowControls.onScroll(this, scrollDelta, curWheel)) return true;
 		
 		boolean scrolledAHotbar = false;
-		ClientControlScheme controlScheme = getActiveControlSchemeForHotbarOperation();
+		ClientControlScheme controlScheme = getActiveControlScheme();
 		if (controlScheme != null) {
 			ClientControlScheme.MoveGroup curControls = controlScheme.getCurGroup();
 			for (Hotbar hotbar : curControls.hotbars) {
@@ -1573,7 +1765,7 @@ public class InputHandler {
 		int newIndex = numberKey;
 
 		boolean pickedAHotbarSlot = false;
-		ClientControlScheme controlScheme = getActiveControlSchemeForHotbarOperation();
+		ClientControlScheme controlScheme = getActiveControlScheme();
 		if (controlScheme != null) {
 			ClientControlScheme.MoveGroup curControls = controlScheme.getCurGroup();
 			@Nullable AbilitySelectionWheel curWheel = mc.screen instanceof AbilitySelectionWheel w ? w : null;
@@ -1622,7 +1814,7 @@ public class InputHandler {
 		if (inputsDisabled || mc.player == null) {
 			return false;
 		}
-		ClientControlScheme controlScheme = getActiveControlSchemeForHotbarOperation();
+		ClientControlScheme controlScheme = getActiveControlScheme();
 		if (controlScheme != null) {
 			for (Hotbar hotbar : controlScheme.getCurGroup().hotbars) {
 				if (isSelectingAbility(hotbar)) {
@@ -1792,49 +1984,46 @@ public class InputHandler {
 				.orElse(false);
 	}
 
+	// 1.16: the open bar's power leaps, with jump and sneak on foot, with jump alone while riding (the mount leaps)
 	private void handleStandLeapInput(Player player, Input input, float movementMultiplier) {
 		Entity playerVehicle = player.getVehicle();
-		boolean onGround = player.onGround() || playerVehicle != null && playerVehicle.onGround();
-		if (player.isFallFlying() || movementMultiplier < 1 || !onGround) {
+		// on foot a held jump still hops on landing, as in vanilla and 1.16
+		boolean jumpHeldFromLeap = leapJumpLatch.swallow(input.jumping);
+		if (playerVehicle != null && jumpHeldFromLeap) {
+			input.jumping = false;
 			return;
 		}
-		if (!(player.isPassenger() || input.shiftKeyDown) || !input.jumping) {
+		if (player.isFallFlying() || movementMultiplier < 1 || !leapOnGround(player)) {
 			return;
 		}
-		PacketType leapPacketType = null;
-		float leapStrength = 0.0F;
-		PlayerPower playerPower = null;
+		if (!LeapChoice.triggers(player.isPassenger(), input.shiftKeyDown, input.jumping)) {
+			return;
+		}
 		StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
-		if (standPower != null && standPower.canLeap()) {
-			leapPacketType = PacketType.STAND_LEAP;
-			leapStrength = standPower.leapStrength();
-		}
-		else {
-			playerPower = ClientPowerCache.getPower(PowerClass.PLAYER_POWER);
-			if (playerPower != null && playerPower.canLeap()) {
-				leapPacketType = PacketType.PLAYER_POWER_LEAP;
-				leapStrength = playerPower.leapStrength();
-			}
-		}
-		if (leapPacketType == null || leapStrength <= 0) {
+		PlayerPower playerPower = ClientPowerCache.getPower(PowerClass.PLAYER_POWER);
+		LeapChoice.Pick pick = LeapChoice.pick(leapBar(),
+				standPower != null && standPower.canLeap(), playerPower != null && playerPower.canLeap());
+		float leapStrength = switch (pick) {
+			case STAND -> standPower.leapStrength();
+			case PLAYER_POWER -> playerPower.leapStrength();
+			case NONE -> 0.0F;
+		};
+		if (leapStrength <= 0) {
 			return;
 		}
 		if (!player.isPassenger()) {
 			input.shiftKeyDown = false;
 		}
 		input.jumping = false;
-		if (playerPower != null) {
+		if (pick == LeapChoice.Pick.PLAYER_POWER) {
 			playerPower.setLeapCooldown(playerPower.getLeapCooldownPeriod());
 		}
-		PacketDistributor.sendToServer(ClNoParamsPacket.of(leapPacketType));
+		PacketDistributor.sendToServer(ClNoParamsPacket.of(
+				pick == LeapChoice.Pick.STAND ? PacketType.STAND_LEAP : PacketType.PLAYER_POWER_LEAP));
 		PowerHud.Leap.onClientLeap();
 		IPlayerLeap.onLeapFixWrongMovement(player);
-		if (playerVehicle != null) {
-			StandUtil.leap(playerVehicle, leapStrength);
-		}
-		else {
-			StandUtil.leap(player, leapStrength);
-		}
+		StandUtil.leap(playerVehicle != null ? playerVehicle : player, leapStrength);
+		leapJumpLatch.onLeap();
 	}
 	
 	private static class DoubleShiftDetector {

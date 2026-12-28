@@ -5,6 +5,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
@@ -307,10 +308,14 @@ public final class PunchComboGameTests {
 		helper.succeed();
 	}
 
-	// stand_default's four punches open on its own stance: in another Stand's file they start and end on that Stand's idle
+	/*
+	 * The third and fourth punches are made from the Stand's own punch and punch2 (gen_unify.py's rule 7, second version): they open as
+	 * those do, so the hand-off from punch2 is the one the Stand already has, and every follow-up closes on the Stand's idle.
+	 */
 	@GameTest(template = "empty", timeoutTicks = 20)
 	public static void theClipsTheRuleBringsMeetTheStandsIdle(GameTestHelper helper) {
 		float[] level = new float[2];
+		Map<String, String> openAs = Map.of("punch2", "idle", "punch3", "punch", "punch4", "punch2");
 		for (String id : List.of("the_world", "gold_experience", "magicians_red")) {
 			JsonObject anims = StandClipPoses116GameTests.readJson(helper, "stand_skins/" + id + "/assets/jojo_ripples/animations/" + id + ".animation.json")
 					.getAsJsonObject("animations");
@@ -318,17 +323,20 @@ public final class PunchComboGameTests {
 			for (String name : List.of("punch2", "punch3", "punch4")) {
 				helper.assertTrue(anims.has(name), id + " has no clip " + name);
 				JsonObject clip = anims.getAsJsonObject(name);
+				JsonObject opener = anims.getAsJsonObject(openAs.get(name));
 				float end = clip.get("animation_length").getAsFloat();
 				for (String bone : clip.getAsJsonObject("bones").keySet()) {
 					if (bone.equals("head") || bone.equals("head_rot") || !clip.getAsJsonObject("bones").getAsJsonObject(bone).has("rotation")) {
 						continue;
 					}
-					float[] want = StandClipPoses116GameTests.rotationAt(idle, bone, 0, level);
-					for (float time : new float[] { 0, end }) {
-						float[] at = StandClipPoses116GameTests.rotationAt(clip, bone, time, level);
+					float[][] want = { StandClipPoses116GameTests.rotationAt(opener, bone, 0, level), StandClipPoses116GameTests.rotationAt(idle, bone, 0, level) };
+					float[] times = { 0, end };
+					for (int i = 0; i < 2; i++) {
+						float[] at = StandClipPoses116GameTests.rotationAt(clip, bone, times[i], level);
 						for (int axis = 0; axis < 3; axis++) {
-							helper.assertTrue(Math.abs(at[axis] - want[axis]) <= 5.05F, id + " " + name + " " + bone + " at " + time + " s is "
-									+ java.util.Arrays.toString(at) + ", its idle " + java.util.Arrays.toString(want));
+							helper.assertTrue(Math.abs(at[axis] - want[i][axis]) <= 5.05F, id + " " + name + " " + bone + " at " + times[i] + " s is "
+									+ java.util.Arrays.toString(at) + ", where " + (i == 0 ? openAs.get(name) + " opens" : "the idle stands") + " at "
+									+ java.util.Arrays.toString(want[i]));
 						}
 					}
 				}

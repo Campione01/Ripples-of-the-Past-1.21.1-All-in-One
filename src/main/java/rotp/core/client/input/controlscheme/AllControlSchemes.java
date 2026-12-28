@@ -268,19 +268,21 @@ public class AllControlSchemes {
 		return InputMethod.CLICK;
 	}
 
-	public static ClientInputBind toInput(String keyName, String modifierName) {
+	/** An unknown key name is no key, an unknown modifier name no modifier; null counts as unknown. */
+	public static ClientInputBind toInput(@Nullable String keyName, @Nullable String modifierName) {
 		InputConstants.Key key;
 		try {
-			key = InputConstants.getKey(keyName);
+			key = keyName != null ? InputConstants.getKey(keyName) : InputConstants.UNKNOWN;
 		}
-		catch (RuntimeException e) {
+		// a name cut off after its prefix ("key.keyboard") ends in the second
+		catch (IllegalArgumentException | StringIndexOutOfBoundsException e) {
 			key = InputConstants.UNKNOWN;
 		}
 		KeyModifier modifier;
 		try {
-			modifier = KeyModifier.valueOf(modifierName);
+			modifier = modifierName != null ? KeyModifier.valueOf(modifierName) : KeyModifier.NONE;
 		}
-		catch (RuntimeException e) {
+		catch (IllegalArgumentException e) {
 			modifier = KeyModifier.NONE;
 		}
 		return toInput(key, modifier);

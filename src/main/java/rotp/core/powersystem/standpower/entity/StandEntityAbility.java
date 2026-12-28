@@ -4,6 +4,7 @@ import java.util.function.Function;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.stand.StandSkillWalls;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
@@ -130,8 +131,7 @@ public class StandEntityAbility extends EntityActionAbility {
 	private static void takeUsersPressAim(LivingEntity user, StandEntity standEntity) {
 		ActionTargetAim userAim = LivingComponentAction.getAim(user);
 		if (userAim != null) {
-			LivingComponentAction.getComponent(standEntity).entityAim.setTarget(userAim.getTarget().copy(),
-					userAim.isClientEntityMissing());
+			LivingComponentAction.getComponent(standEntity).entityAim.restore(userAim.snapshot());
 		}
 	}
 
@@ -190,7 +190,7 @@ public class StandEntityAbility extends EntityActionAbility {
 
 	public static boolean canDefaultTargetEntityForAiming(StandEntity standEntity, Entity target) {
 		return target.isAlive() && canPickEntityForAiming(target)
-				&& standEntity.canAttackEntity(target);
+				&& standEntity.canAttackEntity(TargetContacts.owner(target));
 	}
 
 	public boolean canTargetEntityForAiming(StandEntity standEntity, Entity target) {
@@ -323,7 +323,7 @@ public class StandEntityAbility extends EntityActionAbility {
 		if (target.getType() != ActionTarget.TargetType.ENTITY) {
 			return true;
 		}
-		Entity entity = target.getEntity();
+		Entity entity = target.getMainEntity();
 		return entity != null && keepsTaskTargetEntity(standEntity, entity);
 	}
 
@@ -358,7 +358,8 @@ public class StandEntityAbility extends EntityActionAbility {
 	 * the eyes of the user's summoned Stand, or the user's own while none is out (StandAction.getPerformer), along its
 	 * look, as far as its pick range: the entity it meets, else the block with a collision shape, else nothing. An entity
 	 * behind such a block stays hidden unless walls hide no entity for the skill (the owner's wall rule); the user is not
-	 * taken. Any other target is returned as it is.
+	 * taken. Any other target is returned as it is, a block in a chunk the level has not loaded too
+	 * ({@link #isBlockWithoutCollision}).
 	 */
 	public static ActionTarget pastBlockWithoutCollision(LivingEntity user, ActionTarget pressed, boolean wallsHideEntities) {
 		if (pressed == null || !isBlockWithoutCollision(user.level(), pressed)) {
@@ -371,12 +372,16 @@ public class StandEntityAbility extends EntityActionAbility {
 				wallsHideEntities, 0, ClipContext.Block.COLLIDER);
 	}
 
+	/**
+	 * Whether the target is a block without a collision shape. Not a block in a chunk the level has not loaded, which is
+	 * not read: a client's aim can name any block, and reading it would load its chunk.
+	 */
 	public static boolean isBlockWithoutCollision(Level level, ActionTarget target) {
 		if (target.getType() != ActionTarget.TargetType.BLOCK || target.getBlockPos() == null) {
 			return false;
 		}
 		BlockPos pos = target.getBlockPos();
-		return level.getBlockState(pos).getCollisionShape(level, pos).isEmpty();
+		return level.hasChunkAt(pos) && level.getBlockState(pos).getCollisionShape(level, pos).isEmpty();
 	}
 
 	// 1.16 MCUtil.getPickRange: REACH_DISTANCE, 5 without one, half a block less for a player out of Creative, which a 1.21
@@ -395,7 +400,7 @@ public class StandEntityAbility extends EntityActionAbility {
 	 * removed or has lain dead for 20 ticks, never the Stand itself, only one the action keeps
 	 * ({@link #keepsTaskTargetEntity}); the action keeps that kind of target ({@link #keepsTaskTargetType}); and it is
 	 * within the action's range of the Stand (Action.checkRangeAndTarget: 8 blocks to an entity, 4 without a line of
-	 * sight, 10 to a block that is not air). Server side.
+	 * sight, 10 to a block that is not air, by the size of the Stand's user). Server side.
 	 */
 	public boolean keepsTaskTarget(StandEntity standEntity, @Nullable ActionTarget target) {
 		Level level = standEntity.level();
@@ -404,13 +409,13 @@ public class StandEntityAbility extends EntityActionAbility {
 			return false;
 		}
 		if (kept.getType() == ActionTarget.TargetType.ENTITY) {
-			Entity entity = kept.getEntity();
+			Entity entity = kept.getMainEntity();
 			if (entity == standEntity || entity instanceof LivingEntity living && living.deathTime >= 20
 					|| !keepsTaskTargetEntity(standEntity, entity)) {
 				return false;
 			}
 		}
-		return ActionTargetRange.isTargetWithinRange(standEntity, kept, level);
+		return ActionTargetRange.isStandTargetWithinRange(standEntity, kept, level);
 	}
 
 	public enum AutoSummonMode {

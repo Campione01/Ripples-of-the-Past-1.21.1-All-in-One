@@ -11,6 +11,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
 
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModBlocks;
 import rotp.core.init.ModCriteriaTriggers;
@@ -27,6 +28,7 @@ import net.minecraft.nbt.NbtUtils;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -68,6 +70,7 @@ public class MrPresidentRoomStateOwner extends SavedData {
 	static final TicketType<UUID> ROOM_WORK_TICKET =
 			TicketType.create("jojo_ripples_room_work", Comparator.<UUID>naturalOrder());
 
+	private final ResourceKey<Level> entryDimension;
 	private final Map<UUID, RoomRecord> roomsByTurtle = new HashMap<>();
 	private final Set<UUID> lockedRooms = new HashSet<>();
 	private final Map<UUID, RoomWorkKind> queuedRoomWork = new LinkedHashMap<>();
@@ -78,6 +81,14 @@ public class MrPresidentRoomStateOwner extends SavedData {
 	// and the key marker he left where he went in (the rotp_mrpresident add-on)
 	private final Map<UUID, Map<UUID, Integer>> kidnappedByOwner = new HashMap<>();
 	private final Map<UUID, UUID> markerByOwner = new HashMap<>();
+
+	public MrPresidentRoomStateOwner() {
+		this(ModDimensions.MR_PRESIDENT);
+	}
+
+	private MrPresidentRoomStateOwner(ResourceKey<Level> entryDimension) {
+		this.entryDimension = entryDimension;
+	}
 
 	private static List<BlockPos> makeWallOffsets(boolean ceiling) {
 		List<BlockPos> offsets = new ArrayList<>();
@@ -110,7 +121,11 @@ public class MrPresidentRoomStateOwner extends SavedData {
 	}
 
 	public static MrPresidentRoomStateOwner load(CompoundTag nbt, HolderLookup.Provider registries) {
-		MrPresidentRoomStateOwner data = new MrPresidentRoomStateOwner();
+		return loadRooms(nbt, ModDimensions.MR_PRESIDENT);
+	}
+
+	private static MrPresidentRoomStateOwner loadRooms(CompoundTag nbt, ResourceKey<Level> entryDimension) {
+		MrPresidentRoomStateOwner data = new MrPresidentRoomStateOwner(entryDimension);
 		ListTag rooms = nbt.getList("Rooms", Tag.TAG_COMPOUND);
 		for (Tag element : rooms) {
 			if (element instanceof CompoundTag roomNbt) {
@@ -367,6 +382,11 @@ public class MrPresidentRoomStateOwner extends SavedData {
 				if (inside != null && isInRoom(server, owner, inside)) {
 					returnEntity(server, owner, inside);
 				}
+				else if (inside != null && retiringCopyRooms.contains(owner)) {
+					// back online outside: the retired room waits for them no longer
+					RoomRecord room = roomsByTurtle.get(owner);
+					if (room != null) markEntityReturned(room, victim);
+				}
 			}
 			if (entries.isEmpty()) {
 				kidnappedByOwner.remove(owner);
@@ -414,16 +434,46 @@ public class MrPresidentRoomStateOwner extends SavedData {
 		return null;
 	}
 
+	/**
+	 * Whether the entity is in a room now. Death, a command or another Stand takes somebody out without a return, so a
+	 * record that names them while they stand elsewhere is put right here and keeps nobody out.
+	 */
+	private boolean isHeldInARoom(MinecraftServer server, Entity entity) {
+		UUID id = entity.getUUID();
+		for (RoomRecord record = findRoomByEntity(id); record != null; record = findRoomByEntity(id)) {
+			if (isInRoom(server, record.turtleUuid(), entity)) {
+				return true;
+			}
+			markEntityReturned(record, id);
+		}
+		return false;
+	}
+
+	/** The entity ended in the rooms' dimension (it died, an item was picked up): no record waits for its return. */
+	void forgetEnded(Entity entity) {
+		if (entity.level().dimension() != entryDimension) {
+			return;
+		}
+		UUID id = entity.getUUID();
+		for (RoomRecord record = findRoomByEntity(id); record != null; record = findRoomByEntity(id)) {
+			markEntityReturned(record, id);
+		}
+	}
+
 	public boolean enterRoom(ServerPlayer player, UUID turtleUuid) {
-		if (findRoomByEntity(player.getUUID()) != null) {
+		if (isHeldInARoom(player.server, player)) {
 			return false;
 		}
 		RoomRecord existing = roomsByTurtle.get(turtleUuid);
 		if (existing == null || isClearingRoom(turtleUuid)) {
 			return false;
 		}
+		ServerLevel roomLevel = findRoomLevelForEntry(player.server, existing);
+		if (roomLevel == null) {
+			roomUnavailable(player);
+			return false;
+		}
 		existing = ensureRoomSectionAllocated(existing);
-		ServerLevel roomLevel = findRoomLevelForEntry(player.server, existing, player.serverLevel());
 		double[] inside = roomInsidePosFor(existing);
 		boolean generated = existing.generated();
 		if (!generated) {
@@ -474,12 +524,26 @@ public class MrPresidentRoomStateOwner extends SavedData {
 
 	/** Takes the targets into the room of its owner, a turtle or a player who holds Mr. President. */
 	public boolean enterTargets(ServerLevel level, UUID ownerUuid, List<Entity> targets) {
+		// before the record is read: this may put that very record right
+		List<Entity> entering = targets.stream().filter(target -> !isHeldInARoom(level.getServer(), target)).toList();
 		RoomRecord existing = roomsByTurtle.get(ownerUuid);
 		if (existing == null || targets.isEmpty() || isClearingRoom(ownerUuid)) {
 			return false;
 		}
+		ServerLevel roomLevel = findRoomLevelForEntry(level.getServer(), existing);
+		if (roomLevel == null) {
+			ServerPlayer owner = level.getServer().getPlayerList().getPlayer(ownerUuid);
+			if (owner != null) {
+				roomUnavailable(owner);
+			}
+			else {
+				for (Entity target : targets) {
+					if (target instanceof ServerPlayer player) roomUnavailable(player);
+				}
+			}
+			return false;
+		}
 		existing = ensureRoomSectionAllocated(existing);
-		ServerLevel roomLevel = findRoomLevelForEntry(level.getServer(), existing, level);
 		boolean generated = existing.generated();
 		if (!generated) {
 			generated = ensureRoomGenerated(roomLevel, existing);
@@ -492,10 +556,7 @@ public class MrPresidentRoomStateOwner extends SavedData {
 		List<UUID> enteredEntities = existing.enteredEntities();
 		UUID occupyingPlayer = existing.occupyingPlayer();
 		boolean changed = generated != existing.generated() || !roomLevelId.equals(existing.roomLevel());
-		for (Entity target : targets) {
-			if (findRoomByEntity(target.getUUID()) != null) {
-				continue;
-			}
+		for (Entity target : entering) {
 			if (!teleportEntityToTarget(target, new ReturnTarget(roomLevel, roomLevelId, inside[0], inside[1], inside[2]))) {
 				continue;
 			}
@@ -661,7 +722,8 @@ public class MrPresidentRoomStateOwner extends SavedData {
 			switch (work.advance(server)) {
 				case WORKING -> work.lastProgress = tick;
 				case WAITING -> {
-					if (tick - work.lastProgress >= ROOM_WORK_WAIT_TICKS) deferRoomWork(work, tick);
+					if (work.loadingAdvanced()) work.lastProgress = tick;
+					else if (tick - work.lastProgress >= ROOM_WORK_WAIT_TICKS) deferRoomWork(work, tick);
 				}
 				case DONE -> {
 					queuedRoomWork.remove(work.owner, work.kind);
@@ -748,6 +810,11 @@ public class MrPresidentRoomStateOwner extends SavedData {
 			if (!inRoom) return;
 			MrPresidentPlayerRooms.entityFx(entity);
 		}
+		// as 1.16.5: whoever already left the rooms' dimension some other way is not fetched from where they are
+		if (!inRoom && entity.level() != findRoomLevel(server, record)) {
+			markEntityReturned(record, id);
+			return;
+		}
 		returnEntityFromRoom(server, record, entity, target);
 	}
 
@@ -761,7 +828,8 @@ public class MrPresidentRoomStateOwner extends SavedData {
 		}
 		ServerLevel roomLevel = findRoomLevel(server, record);
 		if (roomLevel != null) {
-			entities.addAll(roomLevel.getEntities((Entity) null, roomBounds(record), filter));
+			entities.addAll(roomLevel.getEntities((Entity) null, roomBounds(record),
+					entity -> TargetContacts.owner(entity) == entity && filter.test(entity)));
 		}
 		return entities;
 	}
@@ -920,6 +988,7 @@ public class MrPresidentRoomStateOwner extends SavedData {
 		private List<Entity> returning;
 		private int blockCursor;
 		private int entityCursor;
+		private int bestLoadProgress;
 		private long lastProgress;
 
 		ActiveRoomWork(RoomRecord room, RoomWorkKind kind, long tick, ServerLevel roomLevel) {
@@ -941,6 +1010,19 @@ public class MrPresidentRoomStateOwner extends SavedData {
 			return room != null && room.roomId().equals(roomId) && room.generated() == generated && queuedRoomWork.get(owner) == kind;
 		}
 
+		// Dropping the only ticket can cancel generation. Count completed stages, not time spent
+		// with a pending future, so stalled loads still yield the worker and release both leases.
+		boolean loadingAdvanced() {
+			int progress = roomLease == null ? 0 : roomLease.completedStages();
+			for (ChunkPos chunk : footprint) {
+				if (roomLevel.areEntitiesLoaded(chunk.toLong())) progress++;
+			}
+			if (returnLease != null) progress += returnLease.completedStages();
+			if (progress <= bestLoadProgress) return false;
+			bestLoadProgress = progress;
+			return true;
+		}
+
 		WorkStep advance(MinecraftServer server) {
 			RoomRecord room = roomsByTurtle.get(owner);
 			if ((room.generated() && roomLease == null) || (roomLease != null
@@ -958,7 +1040,12 @@ public class MrPresidentRoomStateOwner extends SavedData {
 					var chunk = roomLevel.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
 					if (chunk == null) return WorkStep.WAITING;
 					BlockState state = chunk.getBlockState(pos);
-					if (!state.isAir() && state.getDestroySpeed(roomLevel, pos) >= 0.0F) {
+					// The shell is unbreakable and drops nothing, as 1.16's: only this work takes it down. What guests
+					// built comes back as drops; the unbreakable gems stay.
+					if (state.is(ModBlocks.COCO_JUMBO_SHELL.get())) {
+						JojoModUtil.destroyBlock(roomLevel, pos, false, null);
+					}
+					else if (!state.isAir() && state.getDestroySpeed(roomLevel, pos) >= 0.0F) {
 						JojoModUtil.destroyBlock(roomLevel, pos, true, null);
 					}
 					blockCursor++;
@@ -1002,6 +1089,17 @@ public class MrPresidentRoomStateOwner extends SavedData {
 
 		boolean ready() {
 			return chunksReady(level, chunks);
+		}
+
+		int completedStages() {
+			int stages = 0;
+			var map = level.getChunkSource().chunkMap;
+			for (ChunkPos chunk : chunks) {
+				var holder = map.getVisibleChunkIfPresent(chunk.toLong());
+				var status = holder == null ? null : holder.getLatestStatus();
+				if (status != null) stages += status.getIndex() + 1;
+			}
+			return stages;
 		}
 
 		@Override
@@ -1128,6 +1226,8 @@ public class MrPresidentRoomStateOwner extends SavedData {
 	}
 
 	private static boolean teleportEntityToTarget(Entity entity, ReturnTarget target) {
+		// A dimension transfer reconstructs the entity by type. A limb shares the type of its whole body.
+		if (TargetContacts.owner(entity) != entity) return false;
 		return entity.teleportTo(target.level(), target.x(), target.y(), target.z(), Set.of(), entity.getYRot(), entity.getXRot());
 	}
 
@@ -1180,16 +1280,19 @@ public class MrPresidentRoomStateOwner extends SavedData {
 		return null;
 	}
 
-	private static ServerLevel findRoomLevelForEntry(MinecraftServer server, RoomRecord record, ServerLevel fallback) {
-		ServerLevel existingRoomLevel = findRoomLevel(server, record);
-		if (existingRoomLevel != null) {
-			return existingRoomLevel;
+	private static void roomUnavailable(ServerPlayer player) {
+		player.displayClientMessage(Component.translatable("jojo.message.action_condition.mr_president_room_unavailable"), true);
+	}
+
+	private ServerLevel findRoomLevelForEntry(MinecraftServer server, RoomRecord record) {
+		ServerLevel roomLevel = server.getLevel(entryDimension);
+		if (roomLevel == null) return null;
+		// Never treat a room saved in another dimension as generated here. Exits still use the legacy lookup.
+		if (record.roomLevel() != null) {
+			return record.roomLevel().equals(roomLevel.dimension().location().toString()) ? roomLevel : null;
 		}
-		if (record.generated()) {
-			return fallback;
-		}
-		ServerLevel mrPresidentLevel = server.getLevel(ModDimensions.MR_PRESIDENT);
-		return mrPresidentLevel != null ? mrPresidentLevel : fallback;
+		if (record.generated() && findRoomLevel(server, record) != roomLevel) return null;
+		return roomLevel;
 	}
 
 	private RoomRecord ensureRoomSectionAllocated(RoomRecord record) {

@@ -45,19 +45,20 @@ public final class ResolveHurtTimingGameTests {
 
 	private ResolveHurtTimingGameTests() {}
 
-	@GameTest(template = "empty", timeoutTicks = 80)
+	// a batch of its own: what a neighbour cell does to time would hold the shield's ticks back
+	@GameTest(template = "empty", timeoutTicks = 80, batch = "resolve_shield")
 	public static void shieldBlockedHitGivesNoResolve(GameTestHelper helper) {
 		Zombie zombie = zombie(helper, targetPos(helper));
 		zombie.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.SHIELD));
 		zombie.startUsingItem(InteractionHand.OFF_HAND);
 		// a raised shield blocks after 5 ticks of use; the attacker summons its Stand only in the tick of the hits, so
 		// no idle tick of the Stand (where it stands, what reaches it there) comes before them
-		helper.runAfterDelay(8, () -> {
+		helper.startSequence().thenWaitUntil(() -> helper.assertTrue(zombie.isBlocking(), "The zombie's shield is not raised"))
+				.thenExecute(() -> {
 			Attacker a = null;
 			try {
 				a = new Attacker(helper);
 				a.faceZombie(zombie);
-				helper.assertTrue(zombie.isBlocking(), "The zombie's shield is not raised");
 				float before = zombie.getHealth();
 				float gained = a.hit(zombie, 6);
 				helper.assertTrue(zombie.getHealth() == before, "The shield did not take the hit");
@@ -76,8 +77,7 @@ public final class ResolveHurtTimingGameTests {
 					a.close();
 				}
 			}
-			helper.succeed();
-		});
+		}).thenSucceed();
 	}
 
 	private static Vec3 targetPos(GameTestHelper helper) {

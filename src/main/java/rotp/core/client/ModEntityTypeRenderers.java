@@ -47,6 +47,7 @@ import rotp.core.impl.stands.crazydiamond.client.CrazyDBlockBulletRenderer;
 import rotp.core.impl.stands.hierophant.client.HGBarrierRenderer;
 import rotp.core.impl.stands.hierophant.client.HGGrappleRenderer;
 import rotp.core.impl.stands.hierophant.client.HGStringRenderer;
+import rotp.core.impl.stands.hierophant.client.HierophantGreenRenderer;
 import rotp.core.impl.stands.goldexperience.client.GETransformationRenderer;
 import rotp.core.impl.stands.magiciansred.client.MRCrossfireHurricaneRenderer;
 import rotp.core.impl.stands.magiciansred.client.MRDetectorRenderer;
@@ -117,7 +118,7 @@ public class ModEntityTypeRenderers {
 		event.registerEntityRenderer(ModEntityTypes.HUMANOID_STAND.get(), StandEntityRenderer::new);
 		event.registerEntityRenderer(ModEntityTypes.STAR_PLATINUM_STAND.get(), StandEntityRenderer::new);
 		event.registerEntityRenderer(ModEntityTypes.THE_WORLD_STAND.get(), StandEntityRenderer::new);
-		event.registerEntityRenderer(ModEntityTypes.HIEROPHANT_GREEN_STAND.get(), StandEntityRenderer::new);
+		event.registerEntityRenderer(ModEntityTypes.HIEROPHANT_GREEN_STAND.get(), HierophantGreenRenderer::new);
 		event.registerEntityRenderer(ModEntityTypes.SILVER_CHARIOT_STAND.get(), StandEntityRenderer::new);
 		event.registerEntityRenderer(ModEntityTypes.MAGICIANS_RED_STAND.get(), StandEntityRenderer::new);
 		event.registerEntityRenderer(ModEntityTypes.CRAZY_DIAMOND_STAND.get(), StandEntityRenderer::new);
@@ -155,8 +156,7 @@ public class ModEntityTypeRenderers {
 		event.registerEntityRenderer(ModEntityTypes.SNAKE_MUFFLER.get(), SnakeMufflerRenderer::new);
 		event.registerEntityRenderer(ModEntityTypes.CD_BLOOD_CUTTER.get(), ctx -> new SimpleEntityRenderer<>(ctx)
 				.initTexture(JojoMod.resLoc("textures/entity/blood_cutter.png"), true)
-				.initResourceModel(JojoMod.resLoc("blood_cutter"), SimpleEntityModel::new, true)
-				.offsetModelByEntityHeight(false));
+				.initResourceModel(JojoMod.resLoc("blood_cutter"), SimpleEntityModel::new, true));
 		event.registerEntityRenderer(ModEntityTypes.RPS_KID.get(), RockPaperScissorsKidRenderer::new);
 		event.registerEntityRenderer(ModEntityTypes.CD_BLOCK_BULLET.get(), ctx -> new CrazyDBlockBulletRenderer(ctx)
 				.initResourceModel(JojoMod.resLoc("block_bullet"), SimpleEntityModel::new, true));
@@ -304,10 +304,11 @@ public class ModEntityTypeRenderers {
 	}
 	
 	private static <T extends LivingEntity, M extends HumanoidModel<T>> void addHumanoidLayers(LivingEntityRenderer<T, M> renderer) {
-		renderer.addLayer(new FrozenLayer<>(renderer, FrozenLayer.BIPED_PATH));
 		renderer.addLayer(new HumanoidClothesLayer<>(renderer));
 		renderer.addLayer(new PillarmanStoneFormLayer<>(renderer));
 		renderer.addLayer(new ZombieLayer<>(renderer));
+		// after the skins, as 1.16.5: a shader pack may write the depth of the ice's faint pixels, and a skin drawn later is refused there
+		renderer.addLayer(new FrozenLayer<>(renderer, FrozenLayer.BIPED_PATH));
 		renderer.addLayer(new PillarmanBladesLayer<>(renderer,
 				new PillarmanBladesModel<>(Minecraft.getInstance().getEntityModels().bakeLayer(PILLARMAN_BLADES))));
 	}

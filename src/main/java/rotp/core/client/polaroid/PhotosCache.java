@@ -8,6 +8,7 @@ import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
@@ -352,10 +353,15 @@ public class PhotosCache {
 
 		public static PhotoInstance create(NativeImage image, UUID serverUuid, long photoId) {
 			DynamicTexture texture = new DynamicTexture(image);
-			ResourceLocation path = JojoMod.resLoc(String.format("dynamic/jojo_photo_%d_%d", serverUuid.hashCode(), photoId));
+			ResourceLocation path = JojoMod.resLoc(texturePath(serverUuid, photoId));
 			Minecraft.getInstance().getTextureManager().register(path, texture);
 			RenderType renderType = RenderType.text(path);
 			return new PhotoInstance(image, texture, renderType);
+		}
+
+		/** A photo's texture path, in ASCII digits whatever the player's locale: a ResourceLocation takes no others. */
+		static String texturePath(UUID serverUuid, long photoId) {
+			return String.format(Locale.ROOT, "dynamic/jojo_photo_%d_%d", serverUuid.hashCode(), photoId);
 		}
 
 		private PhotoInstance(NativeImage image, DynamicTexture texture, RenderType renderType) {

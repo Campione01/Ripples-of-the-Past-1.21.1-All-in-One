@@ -83,7 +83,7 @@ public class TommyGunBulletRenderer extends EntityRenderer<TommyGunBulletEntity>
 				traceLen -= len;
 			}
 			float u0 = (float) (traceLen / MAX_TRAIL_LEN);
-			trailSegment(posPrev, posCur, u0, u1, poseStack, vertexBuilder, first);
+			trailSegment(posPrev, posCur, u0, u1, poseStack, vertexBuilder, first, BEAM_WIDTH * entity.getSizeScale());
 			first = false;
 		}
 		poseStack.popPose();
@@ -91,7 +91,7 @@ public class TommyGunBulletRenderer extends EntityRenderer<TommyGunBulletEntity>
 	}
 
 	private static void trailSegment(Vec3 pos1, Vec3 pos2, float u0, float u1, PoseStack poseStack,
-			VertexConsumer vertexBuilder, boolean first) {
+			VertexConsumer vertexBuilder, boolean first, float width) {
 		poseStack.pushPose();
 		Vec3 trailSegmentVec = pos1.subtract(pos2);
 		if (trailSegmentVec.lengthSqr() < 1.0E-7D) {
@@ -102,7 +102,7 @@ public class TommyGunBulletRenderer extends EntityRenderer<TommyGunBulletEntity>
 		float xRot = MathUtil.xRotDegFromVec(trailSegmentVec);
 		poseStack.mulPose(Axis.YP.rotationDegrees(-90.0F - yRot));
 		poseStack.mulPose(Axis.ZP.rotationDegrees(-xRot));
-		poseStack.scale(1.0F, BEAM_WIDTH, BEAM_WIDTH);
+		poseStack.scale(1.0F, width, width);
 		PoseStack.Pose pose = poseStack.last();
 		// 1.16 lit every trail vertex as world-up, so the normal is not turned by the segment's pose
 		TommyGunTrailShell.emit((float) trailSegmentVec.length(), u0, u1, first, (x, y, z, u, v) ->

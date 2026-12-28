@@ -6,8 +6,10 @@ import java.util.function.IntUnaryOperator;
 
 /**
  * Where a line of Chinese, Japanese or mixed text may end. A line breaks between Han characters and kana, but not inside a
- * number, a unit or an English word, not between a number and its unit, and not where the kinsoku rules forbid: no line starts
- * with a closing mark ({@code 』」）。，、！？；：…}) or ends with an opening one ({@code 『「（}). A mark that would be left
+ * number, a unit or an English word, not between a number and its unit, not inside an ordinal ({@code 第}, its number in digits
+ * or Chinese numerals and the measure word after it, spaces between them or not: {@code 第 5 课}, {@code 第三次}, which goes down
+ * whole when it does not fit), and not where the kinsoku rules forbid: no line starts with a closing mark
+ * ({@code 』」）。，、！？；：…}) or ends with an opening one ({@code 『「（}). A mark that would be left
  * alone at the start of a line takes the character before it down with it. Spaces next to Han text are not places to break:
  * a line is filled to the edge and breaks there, not at an earlier space. No client classes here, so a smoke test can load it.
  */
@@ -16,6 +18,8 @@ public final class CjkWrap {
 	private static final String NO_END = "『「（(【〈《〔［｛“‘";
 	// the characters a number is not parted from
 	private static final String UNITS = "秒格個个級级次下把倍點点分米天日%％";
+	private static final int ORDINAL = '第';
+	private static final String NUMERALS = "零〇一二三四五六七八九十百千万萬两兩";
 
 	private CjkWrap() {}
 
@@ -61,8 +65,8 @@ public final class CjkWrap {
 			}
 			lines.add(new int[] { start, end });
 			start = end;
-			// a space the line broke at starts nothing
-			while (start < to && c[start] == ' ' && end < to && isCjk(c[Math.max(0, end - 1)])) {
+			// a space the line broke at starts nothing, after Chinese or after a word that filled the line
+			while (start < to && c[start] == ' ' && end < to) {
 				start++;
 			}
 		}
@@ -72,7 +76,7 @@ public final class CjkWrap {
 	static boolean allowedBreak(int[] c, int i, int lineStart) {
 		int before = c[i - 1];
 		int next = c[i];
-		if (NO_START.indexOf(next) >= 0 || NO_END.indexOf(before) >= 0) {
+		if (NO_START.indexOf(next) >= 0 || NO_END.indexOf(before) >= 0 || insideOrdinal(c, i)) {
 			return false;
 		}
 		if (next == ' ') {
@@ -93,6 +97,41 @@ public final class CjkWrap {
 			return false;
 		}
 		return !(Character.isDigit(before) && UNITS.indexOf(next) >= 0);
+	}
+
+	// whether c[i] is inside an ordinal that starts before it: only spaces and numerals lie between its 第 and c[i]
+	private static boolean insideOrdinal(int[] c, int i) {
+		int p = i - 1;
+		while (p >= 0 && (c[p] == ' ' || isNumeral(c[p]))) {
+			p--;
+		}
+		return p >= 0 && c[p] == ORDINAL && i < ordinalEnd(c, p);
+	}
+
+	/**
+	 * Where the ordinal whose {@code 第} is at {@code p} ends: after its measure word, else after its number; just after the
+	 * {@code 第} when no number follows it ({@code 门第}, {@code 落第}).
+	 */
+	static int ordinalEnd(int[] c, int p) {
+		int j = p + 1;
+		while (j < c.length && c[j] == ' ') {
+			j++;
+		}
+		if (j >= c.length || !isNumeral(c[j])) {
+			return p + 1;
+		}
+		while (j < c.length && isNumeral(c[j])) {
+			j++;
+		}
+		int k = j;
+		while (k < c.length && c[k] == ' ') {
+			k++;
+		}
+		return k < c.length && Character.UnicodeScript.of(c[k]) == Character.UnicodeScript.HAN ? k + 1 : j;
+	}
+
+	private static boolean isNumeral(int cp) {
+		return Character.isDigit(cp) || NUMERALS.indexOf(cp) >= 0;
 	}
 
 	public static boolean isCjk(int cp) {

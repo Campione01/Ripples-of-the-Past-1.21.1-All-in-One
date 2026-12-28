@@ -78,7 +78,8 @@ public final class StandNullificationAnswers {
 		}
 		int casterId = event.getCaster().getId();
 		return level.getData(type).interruptWithoutRefund(event.getRegion(),
-				instance -> instance.userId() == casterId || resistsStandNullification(instance));
+				instance -> instance.userId() == casterId || event.isCaster(level.getEntity(instance.userId()))
+						|| resistsStandNullification(instance));
 	}
 
 	private static boolean resistsStandNullification(TimeStopState.Instance instance) {
@@ -138,7 +139,8 @@ public final class StandNullificationAnswers {
 		}
 		for (StandEffectInstance effect : StandEffectsTarget.getEffectsReadOnly(target).toList()) {
 			StandPower power = effect.getUserPower();
-			if (power != null && !event.isCastersOwn(power.getUser()) && !effect.isStopped() && effect.endsOnNullification()) {
+			if (power != null && !event.isCastersOwn(power.getUser()) && !effect.isStopped() && effect.endsOnNullification()
+					&& !(event.sparesHelp() && effect.helpsTarget())) {
 				if (effect instanceof GEHealingEffect healing) {
 					healing.keepUntrackedRegenerationOnStop();
 				}
@@ -169,9 +171,9 @@ public final class StandNullificationAnswers {
 		releaseTargetCarriers(event, target);
 		removeEffects(target, effect -> isLegacyStandOnlyEffect(event, target, effect)
 				&& !StandStatusOrigins.hasTrackedEffect(target, effect));
-		StandStatusOrigins.clear(target, event::isProtectedOwner);
+		StandStatusOrigins.clear(target, event::isProtectedOwner, event.sparesHelp());
 		TimeStopState timeStop = ComponentUtil.getExistingDataOrNull(event.getLevel(), ModDataAttachmentTypes.TIME_STOP);
-		if (timeStop != null) {
+		if (timeStop != null && !event.sparesHelp()) {
 			timeStop.releaseTargetFromOtherStandStops(target, event::isProtectedOwner);
 		}
 		if (event.getLandingsToProtect().contains(target) && target.hasEffect(MobEffects.SLOW_FALLING)) {
@@ -433,6 +435,7 @@ public final class StandNullificationAnswers {
 					if (!clearAll && effect.value().getCategory() != MobEffectCategory.BENEFICIAL) {
 						return false;
 					}
+					if (StandStatusOrigins.keepProtected(living, effect, event::isProtectedOwner) != null) return false;
 					// The movement effect belongs to the owner of the protected stop.
 					return !effect.is(ModStatusEffects.TIME_STOP) || timeStops == null
 							|| timeStops.getInstances().stream().noneMatch(instance -> instance.userId() == living.getId()

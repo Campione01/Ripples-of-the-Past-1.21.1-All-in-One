@@ -4,6 +4,8 @@ import javax.annotation.Nullable;
 
 import org.joml.Matrix4f;
 
+import rotp.core.api.client.render.BodyPartLayers;
+import rotp.core.api.client.render.ClothesLookPolicies;
 import rotp.core.api.client.render.FirstPersonStandRenderPolicies;
 import rotp.core.api.client.render.FirstPersonPostArmLayers;
 import rotp.core.client.entityanim.IHumanoidAnimModel;
@@ -15,6 +17,9 @@ import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.init.ModItems;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.item.GlovesItem;
+import rotp.core.mechanics.clothes.client.layer.BodyPartClothes;
+import rotp.core.mechanics.clothes.client.layer.HumanoidClothesLayer;
+import rotp.core.mechanics.clothes.itemdata.ClothesSlotType;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entity_possessionv2.LivingComponentPossession;
@@ -29,6 +34,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.model.geom.PartPose;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.ItemInHandRenderer;
@@ -46,7 +52,6 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.entity.player.PlayerModelPart;
 import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
@@ -590,8 +595,7 @@ public class FirstPersonRender {
 						case LEFT -> playerModel.leftSleeve;
 						case RIGHT -> playerModel.rightSleeve;
 					};
-					rendererArmwear.visible = entity instanceof Player player ? player.isModelPartShown(
-							handSide == HumanoidArm.LEFT ? PlayerModelPart.LEFT_SLEEVE : PlayerModelPart.RIGHT_SLEEVE) : true;
+					rendererArmwear.visible = showsOuterSleeve(entity, handSide);
 					if (ripplesAnimPlaying) {
 						rendererArmwear.copyFrom(rendererArm);
 					}
@@ -606,10 +610,92 @@ public class FirstPersonRender {
 		}
 	}
 	
+	/** Whether an arm drawn in first person shows the skin's outer sleeve: worn chest clothes take its place, as on vanilla's hand. */
+	public static boolean showsOuterSleeve(LivingEntity entity, HumanoidArm handSide) {
+		return BodyPartLayers.showsOuterLayer(entity, BodyPartLayers.Part.arm(handSide), true);
+	}
+
+	/**
+	 * {@link #renderLayers} for an arm that its own renderer draws at a place of its own, so that a worn sleeve and every
+	 * other arm layer lie on it too.
+	 *
+	 * @param poseStack the arm's space inside its pose: the shoulder pivot is the origin and the box is the player model's
+	 */
+	public static void renderLayersOnArm(LivingEntity entity, PoseStack poseStack, MultiBufferSource buffer, int light,
+			HumanoidArm handSide, float partialTick) {
+		renderLayersOnArm(entity, poseStack, buffer, light, handSide, partialTick, OverlayTexture.NO_OVERLAY, 0xFFFFFFFF);
+	}
+
+	/**
+	 * @param overlay with {@code color}, what the arm was drawn with: its sleeve takes them too, the layers over its skin the
+	 * overlay, as on the body
+	 */
+	public static void renderLayersOnArm(LivingEntity entity, PoseStack poseStack, MultiBufferSource buffer, int light,
+			HumanoidArm handSide, float partialTick, int overlay, int color) {
+		renderLayersOnArm(entity, poseStack, buffer, light, handSide, partialTick, overlay, color, false);
+	}
+
+	/** @param firstPerson whether the arm is the wearer's own view of it, in whose clothes a disguise may leave him */
+	public static void renderLayersOnArm(LivingEntity entity, PoseStack poseStack, MultiBufferSource buffer, int light,
+			HumanoidArm handSide, float partialTick, int overlay, int color, boolean firstPerson) {
+		LivingEntityRenderer renderer = getLivingRenderer(entity);
+		if (renderer.getModel() instanceof HumanoidModel model) {
+			poseStack.pushPose();
+			FirstPersonModelLayer.PlacedArm.drawing = true;
+			FirstPersonModelLayer.PlacedArm.overlay = overlay;
+			try {
+				FirstPersonModelLayer.setupForFirstPersonRender(model, entity, partialTick);
+				ModelPart arm = FirstPersonModelLayer.getArm(model, handSide);
+				arm.visible = true;
+				arm.xRot = 0.0F;
+				if (model instanceof PlayerModel playerModel) {
+					FirstPersonModelLayer.getArmOuter(playerModel, handSide).visible
+							= BodyPartLayers.showsOuterLayer(entity, BodyPartLayers.Part.arm(handSide), firstPerson);
+				}
+				enterArmSpace(poseStack, arm, handSide);
+				PartPose armPose = arm.storePose();
+				renderLayers(renderer, entity, poseStack, buffer, light, handSide, partialTick, () -> {
+					// a suit is one of these layers and lies on the arm as on the first-person hand
+					if (ClothesLookPolicies.covered(entity, true).contains(ClothesSlotType.CHEST)) return;
+					poseStack.pushPose();
+					arm.loadPose(armPose);
+					arm.translateAndRotate(poseStack);
+					BodyPartClothes.render(entity, BodyPartLayers.Part.arm(handSide), poseStack, buffer, light, overlay, color,
+							firstPerson);
+					poseStack.popPose();
+				});
+			}
+			finally {
+				FirstPersonModelLayer.PlacedArm.drawing = false;
+				FirstPersonModelLayer.PlacedArm.overlay = OverlayTexture.NO_OVERLAY;
+				poseStack.popPose();
+			}
+		}
+	}
+
+	/** Undoes the pose of {@code arm}, through which the layers draw, and grows them around the middle of the arm's box. */
+	static void enterArmSpace(PoseStack poseStack, ModelPart arm, HumanoidArm handSide) {
+		BodyPartLayers.Part.arm(handSide).growLayers(poseStack);
+		PoseStack armPose = new PoseStack();
+		arm.translateAndRotate(armPose);
+		poseStack.mulPose(armPose.last().pose().invert());
+	}
+
 	public static void renderLayers(LivingEntityRenderer renderer, LivingEntity entity, PoseStack poseStack, 
 			MultiBufferSource buffer, int light, HumanoidArm handSide, float partialTick) {
+		renderLayers(renderer, entity, poseStack, buffer, light, handSide, partialTick, null);
+	}
+
+	/** @param placedSleeve for an arm drawn at a place of its own, draws the sleeve there in the clothes layer's turn */
+	private static void renderLayers(LivingEntityRenderer renderer, LivingEntity entity, PoseStack poseStack,
+			MultiBufferSource buffer, int light, HumanoidArm handSide, float partialTick, @Nullable Runnable placedSleeve) {
 		for (FirstPersonModelLayer layer : ((FirstPersonLayersAccess) renderer).jojo_ripples$firstPersonHandLayers()) {
-			layer.renderHandFirstPerson(handSide, poseStack, buffer, light, entity, renderer, partialTick);
+			if (placedSleeve != null && layer instanceof HumanoidClothesLayer) {
+				placedSleeve.run();
+			}
+			else {
+				layer.renderHandFirstPerson(handSide, poseStack, buffer, light, entity, renderer, partialTick);
+			}
 		}
 		if (renderer.getModel() instanceof HumanoidModel<?> humanoidModel) {
 			FirstPersonPostArmLayers.render(
@@ -619,7 +705,8 @@ public class FirstPersonRender {
 					poseStack,
 					buffer,
 					light,
-					partialTick);
+					partialTick,
+					placedSleeve != null);
 		}
 	}
 

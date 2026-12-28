@@ -8,6 +8,8 @@ import rotp.core.powersystem.standpower.StandInstance.StandPart;
 
 import org.spongepowered.include.com.google.common.base.Objects;
 
+import rotp.core.api.entity.LivingRevivalBlockers;
+import rotp.core.api.entity.LivingRevivalKind;
 import rotp.core.api.healing.CrazyDiamondRestoreExtensions;
 import rotp.core.api.healing.ExternalRestoreContext;
 import rotp.core.api.healing.ExternalRestoreResult;
@@ -105,7 +107,7 @@ public class CrazyDHealAbility extends StandEntityAbility {
 		Level level = user.level();
 		ActionTarget aimedTarget = getAimedTarget(user, crosshairAimingEntity(user, summonedStand(user)), level);
 		if (aimedTarget.getType() == TargetType.ENTITY
-				&& !ActionTargetRange.isTargetWithinRange(ActionTargetRange.standPerformer(user), aimedTarget, level)) {
+				&& !ActionTargetRange.isStandTargetWithinRange(ActionTargetRange.standPerformer(user), aimedTarget, level)) {
 			return ConditionCheck.createNegative("target_too_far");
 		}
 		ActionTarget target = getCurrentEntityTarget(user, level);
@@ -169,6 +171,12 @@ public class CrazyDHealAbility extends StandEntityAbility {
 	 */
 	static ActionTarget getCrosshairEntityTarget(LivingEntity user, Level level, Predicate<Entity> worksOn,
 			boolean pressedBlockGivesWay) {
+		ActionTarget target = getCrosshairTarget(user, level, pressedBlockGivesWay);
+		return isValidEntityTarget(user, target, level, worksOn) ? target : ActionTarget.EMPTY;
+	}
+
+	/** What {@link #getCrosshairEntityTarget} looks at before it asks for an entity in range: an entity, a block or nothing. */
+	static ActionTarget getCrosshairTarget(LivingEntity user, Level level, boolean pressedBlockGivesWay) {
 		if (user == null) {
 			return ActionTarget.EMPTY;
 		}
@@ -189,7 +197,7 @@ public class CrazyDHealAbility extends StandEntityAbility {
 		if (pressedBlockGivesWay) {
 			target = pastBlockWithoutCollision(user, target, wallsHideEntities);
 		}
-		return isValidEntityTarget(user, target, level, worksOn) ? target : ActionTarget.EMPTY;
+		return target;
 	}
 
 	// the camera entity of 1.16's crosshair: the Stand under manual control, otherwise its user
@@ -230,7 +238,7 @@ public class CrazyDHealAbility extends StandEntityAbility {
 								.canTarget(target));
 	}
 
-	private static boolean isValidEntityTarget(LivingEntity user, ActionTarget target, Level level,
+	static boolean isValidEntityTarget(LivingEntity user, ActionTarget target, Level level,
 			Predicate<Entity> worksOn) {
 		if (target.getType() != TargetType.ENTITY || target.isEmpty(level)) {
 			return false;
@@ -241,7 +249,7 @@ public class CrazyDHealAbility extends StandEntityAbility {
 				&& worksOn.test(targetEntity)
 				// 1.16 Action.checkRangeAndTarget: from the Stand while it is out, less without a line of sight
 				&& ActionTargetRange.isEntityWithinRange(ActionTargetRange.standPerformer(user), targetEntity,
-						ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ);
+						ActionTargetRange.scaledStandRangeSq(user, ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ));
 	}
 
 	@Override
@@ -601,7 +609,8 @@ public class CrazyDHealAbility extends StandEntityAbility {
 					Level level = targetEntity.level();
 					LivingEntity user = getPowerUser();
 					
-					if (targetEntity == performer || targetEntity == user) {
+					if (targetEntity == performer || targetEntity == user
+							|| targetEntity instanceof LivingEntity living && revivalBlocked(living, StandUtil.getStandUser(living))) {
 						return result;
 					}
 
@@ -696,8 +705,18 @@ public class CrazyDHealAbility extends StandEntityAbility {
 			}
 		}
 
+		// Check before external restore callbacks and at the shared heal entry used directly by Revert.
+		// Health reaches zero before the first death tick, and a Stand can lead us to its dying user.
+		private static boolean revivalBlocked(LivingEntity entity, LivingEntity toHeal) {
+			return !entity.level().isClientSide() && (entity.deathTime > 0 || toHeal.isDeadOrDying())
+					&& LivingRevivalBlockers.isBlocked(toHeal, LivingRevivalKind.CRAZY_DIAMOND_RESTORE);
+		}
+
 		public HealResult healLivingEntity(Level level, LivingEntity entity, StandEntity crazyDiamond, HealResult result) {
 			LivingEntity toHeal = StandUtil.getStandUser(entity);
+			if (revivalBlocked(entity, toHeal)) {
+				return result;
+			}
 			if (entity.deathTime > 0) {
 				// boolean resolveEffect = standEntity.getUser() != null && ResolveModeEffect.isInResolveEffect(standEntity.getUser());
 				// if (!resolveEffect && entity.deathTime > 1 || entity.deathTime > 15) {

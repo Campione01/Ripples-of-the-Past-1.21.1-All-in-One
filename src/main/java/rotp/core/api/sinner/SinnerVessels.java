@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 import javax.annotation.Nullable;
 
@@ -69,6 +70,31 @@ public final class SinnerVessels {
 			return player;
 		}
 		return null;
+	}
+
+	/**
+	 * The vessel that the death listener would credit this kill to, found as it finds it but without crediting: empty
+	 * when no vessel would take the soul (no player responsible, not a sinner, no vessel found, or the vessel found is
+	 * done or full for the victim's kind).
+	 */
+	public static Optional<ResourceLocation> harvestingVessel(LivingEntity victim, DamageSource source) {
+		if (victim.level().isClientSide() || !victim.getType().is(SinnerQuotas.SINNERS)) {
+			return Optional.empty();
+		}
+		Kind kind = SinnerQuotas.kindOf(victim.getType()).orElse(null);
+		Player killer = responsiblePlayer(source);
+		if (killer == null || kind == null) {
+			return Optional.empty();
+		}
+		for (Vessel vessel : vessels) {
+			ItemStack stack = vessel.finder().find(killer, victim);
+			if (!stack.isEmpty()) {
+				SinnerSoulLedger.Result result = SinnerSoulLedger.preview(stack, victim);
+				return result == SinnerSoulLedger.Result.CREDITED_KIND || result == SinnerSoulLedger.Result.CREDITED_WILDCARD
+						? Optional.of(vessel.id()) : Optional.empty();
+			}
+		}
+		return Optional.empty();
 	}
 
 	@SubscribeEvent(priority = EventPriority.LOWEST)

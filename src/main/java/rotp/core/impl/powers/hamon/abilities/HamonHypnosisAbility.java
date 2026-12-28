@@ -2,8 +2,10 @@ package rotp.core.impl.powers.hamon.abilities;
 
 import java.util.Optional;
 
+import rotp.core.api.hamon.HamonTargetRedirects;
 import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.input.ClientsideAim;
 import rotp.core.client.particle.CustomParticlesHelper;
 import rotp.core.client.sound.HamonSparksLoopSound;
@@ -18,6 +20,7 @@ import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
 import rotp.core.subsystems.target.ActionTargetRange;
+import rotp.core.subsystems.target.StandPrecisionRay;
 import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.hamon.HamonHypnosisState;
 import rotp.core.impl.powers.hamon.HamonHypnosisState.HypnosisTargetCheck;
@@ -58,7 +61,7 @@ public class HamonHypnosisAbility extends HamonActionRuntimeAbility {
 
 	private static ConditionCheck checkAimTarget(Power<?> context) {
 		LivingEntity user = context != null ? context.getUser() : null;
-		return user != null ? checkHypnosisTarget(HamonAbilityHelpers.getAimTarget(user, user.level()), user)
+		return user != null ? checkHypnosisTarget(HamonAbilityHelpers.getAimTargetBySize(user), user)
 				: ConditionCheck.NEGATIVE;
 	}
 
@@ -68,7 +71,7 @@ public class HamonHypnosisAbility extends HamonActionRuntimeAbility {
 	protected ConditionCheck checkHeldTickConditions(HamonHeldActionInstance action, LivingEntity user, Power<?> context) {
 		ConditionCheck check = checkConditions(context);
 		if (check.isPositive() && action instanceof HypnosisInstance hypnosis) {
-			ActionTarget target = HamonAbilityHelpers.getAimTarget(user, user.level());
+			ActionTarget target = HamonAbilityHelpers.getAimTargetBySize(user);
 			if (target.getMainEntity() instanceof LivingEntity livingTarget
 					&& PowerEffectImmunity.isImmune(livingTarget, user, PowerClass.PLAYER_POWER,
 					HamonPowerType.HAMON_HYPNOSIS.getId(), Kind.CONTROL)) {
@@ -92,6 +95,9 @@ public class HamonHypnosisAbility extends HamonActionRuntimeAbility {
 			// as the 1.16 client checked its own mouse target.
 			if (isClientPlayer(user)) {
 				ActionTarget target = clientPlayerAim(level);
+				if (target.getType() == TargetType.EMPTY) {
+					target = StandPrecisionRay.powerPickBySize(user);
+				}
 				if (target.getType() == TargetType.ENTITY && target.getMainEntity() instanceof LivingEntity livingTarget
 						&& checkConditions(context, target, user).isPositive()) {
 					hypnosisClientFeedback(user, livingTarget);
@@ -128,7 +134,9 @@ public class HamonHypnosisAbility extends HamonActionRuntimeAbility {
 			return ConditionCheck.NEGATIVE;
 		}
 		// 1.16 Action.checkRangeAndTarget, before HamonHypnosis.checkTarget
-		if (!ActionTargetRange.isEntityWithinRange(user, target.getMainEntity(), ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ)) {
+		if (!ActionTargetRange.isEntityWithinRange(user, target.getMainEntity(),
+				ActionTargetRange.scaledRangeSq(user, ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ))
+				&& !HamonTargetRedirects.isReachable(user, target.getMainEntity())) {
 			return ConditionCheck.createNegative("target_too_far");
 		}
 		if (!(target.getMainEntity() instanceof LivingEntity livingTarget)) {
@@ -147,7 +155,7 @@ public class HamonHypnosisAbility extends HamonActionRuntimeAbility {
 		Vec3 targetPos = userPos.add(user.getLookAngle().scale(distanceToTarget));
 		Vec3 particlesPos = userPos.add(targetPos.subtract(userPos).scale(0.5D));
 		HamonSparksLoopSound.playSparkSound(user, particlesPos, 1.0F, true);
-		CustomParticlesHelper.createHamonSparkParticles(null, particlesPos, 1);
+		CustomParticlesHelper.createHamonSparkParticles(null, particlesPos, 1, StandUserSize.power(user).fxScale());
 	}
 
 	// 1.16 JojoModUtil.getDistance: from the eyes to where a line towards the box's eye-level centre enters it.
@@ -171,7 +179,7 @@ public class HamonHypnosisAbility extends HamonActionRuntimeAbility {
 		public void onActionSet(EntityActionInstance prevAction) {
 			LivingEntity user = getPowerUser();
 			if (user != null) {
-				captureActionTargetFromAim(user);
+				setActionTargetSnapshot(HamonAbilityHelpers.getAimTargetBySize(user));
 			}
 		}
 

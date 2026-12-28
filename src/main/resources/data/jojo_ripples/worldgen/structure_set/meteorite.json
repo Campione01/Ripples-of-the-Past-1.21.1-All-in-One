@@ -6,9 +6,10 @@
     }
   ],
   "placement": {
-    "type": "minecraft:random_spread",
-    "spacing": 40,
-    "separation": 12,
+    "type": "jojo_ripples:configured_spread",
+    "settings": "jojo_ripples:meteorite",
+    "spacing": 96,
+    "separation": 48,
     "salt": 286704381
   }
 }

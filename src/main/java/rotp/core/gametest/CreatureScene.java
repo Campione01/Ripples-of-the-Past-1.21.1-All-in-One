@@ -20,6 +20,7 @@ import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.creature.CreatureOrderType;
 import rotp.core.api.creature.CreatureOrders;
 import rotp.core.api.creature.CreaturePanels;
+import rotp.core.api.creature.CreatureWornSlots;
 import rotp.core.api.creature.FollowerMode;
 import rotp.core.api.creature.FollowerRow;
 import rotp.core.api.creature.FollowerRules;
@@ -64,6 +65,7 @@ import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.animal.Cat;
@@ -103,6 +105,9 @@ final class CreatureScene implements GameTestListener, AutoCloseable {
 	static final FollowerRules FOLLOWER_RULES = new FollowerRules(true, true, true, 2.0D, 4.0D, 10.0D, 6.0D);
 	static final String BACKPACK_TAG = "jojo_ripples_creature_test_backpack";
 	static final String SMALL_BACKPACK_TAG = "jojo_ripples_creature_test_small_backpack";
+	/** A creature with a worn slot for a carved pumpkin, on its head; with the locked tag it does not come off. */
+	static final String WORN_TAG = "jojo_ripples_creature_test_worn";
+	static final String WORN_LOCKED_TAG = "jojo_ripples_creature_test_worn_locked";
 	static final int BACKPACK_SLOTS = 18;
 	static final int SMALL_BACKPACK_SLOTS = 9;
 	/** A creature its owner's plain right-click opens (a registered opener). */
@@ -237,12 +242,55 @@ final class CreatureScene implements GameTestListener, AutoCloseable {
 				.build());
 		CreatureBackpacks.register(JojoMod.resLoc("creature_test_backpack"), mob -> mob.getTags().contains(BACKPACK_TAG)
 				? BACKPACK_SLOTS : mob.getTags().contains(SMALL_BACKPACK_TAG) ? SMALL_BACKPACK_SLOTS : 0);
+		CreatureWornSlots.register(JojoMod.resLoc("creature_test_worn"), new WornPumpkin());
 		CreaturePanels.registerOpener(JojoMod.resLoc("creature_test_opener"), mob -> mob.getTags().contains(OPENER_TAG),
 				false);
 		CreaturePanels.registerOpener(JojoMod.resLoc("creature_test_sneak_opener"),
 				mob -> mob.getTags().contains(SNEAK_OPENER_TAG), true);
 		CreaturePanels.registerRosterSource(JojoMod.resLoc("creature_test_roster"),
 				player -> player.getTags().contains(ROSTER_SOURCE_TAG) ? List.of(storedRow(player)) : List.of());
+	}
+
+	private static final class WornPumpkin implements CreatureWornSlots.WornSlot {
+		@Override
+		public boolean has(Mob creature) {
+			return creature.getTags().contains(WORN_TAG);
+		}
+
+		@Override
+		public boolean fits(ItemStack stack) {
+			return stack.is(Items.CARVED_PUMPKIN);
+		}
+
+		@Override
+		public ResourceLocation icon() {
+			return ResourceLocation.withDefaultNamespace("item/empty_armor_slot_helmet");
+		}
+
+		@Override
+		public Component name() {
+			return Items.CARVED_PUMPKIN.getDescription();
+		}
+
+		@Override
+		public ItemStack get(Mob creature) {
+			return creature.getItemBySlot(EquipmentSlot.HEAD);
+		}
+
+		@Override
+		public boolean mayPut(ServerPlayer player, Mob creature) {
+			return player.getTags().contains(COMMANDER_TAG);
+		}
+
+		@Override
+		public boolean mayTake(ServerPlayer player, Mob creature) {
+			return !creature.getTags().contains(WORN_LOCKED_TAG);
+		}
+
+		@Override
+		public void set(ServerPlayer player, Mob creature, ItemStack stack) {
+			creature.setItemSlot(EquipmentSlot.HEAD, stack);
+		}
 	}
 
 	// a follower an add-on keeps stored, far from its owner
@@ -508,7 +556,7 @@ final class CreatureScene implements GameTestListener, AutoCloseable {
 
 		/** From now on keeps what the server sends him, as a fake player's connection would not. */
 		void recordPackets() {
-			new RecordingListener(this);
+			new RecordingListener(this, sent);
 		}
 
 		<T extends CustomPacketPayload> List<T> sent(Class<T> type) {
@@ -577,16 +625,21 @@ final class CreatureScene implements GameTestListener, AutoCloseable {
 		}
 	}
 
-	/** A test player's connection that keeps the payloads sent him and, as a fake player's, sends nothing. */
-	private static final class RecordingListener extends ServerGamePacketListenerImpl {
+	/** A fake player's connection that keeps the payloads sent to them; it sends nothing, but counts as a client's. */
+	static final class RecordingListener extends ServerGamePacketListenerImpl {
 		private final List<CustomPacketPayload> sent;
 
-		RecordingListener(TestPlayer player) {
+		RecordingListener(ServerPlayer player, List<CustomPacketPayload> sent) {
 			super(player.server, new Connection(PacketFlow.SERVERBOUND) {
 				@Override
 				public void setListenerForServerboundHandshake(PacketListener listener) {}
 			}, player, CommonListenerCookie.createInitial(player.getGameProfile(), false));
-			this.sent = player.sent;
+			this.sent = sent;
+		}
+
+		@Override
+		public boolean isAcceptingMessages() {
+			return true;
 		}
 
 		@Override

@@ -47,12 +47,9 @@ public record DeflectedBulletPacket(int entityId, Vec3 deflectVec, Vec3 deflecte
 			Entity entity = ClientProxy.getEntityById(payload.entityId);
 			if (entity instanceof ModdedProjectileEntity modProjectile) {
 				entity.syncPacketPositionCodec(payload.bulletPos.x, payload.bulletPos.y, payload.bulletPos.z);
-				entity.xo = payload.deflectVec.x;
-				entity.yo = payload.deflectVec.y;
-				entity.zo = payload.deflectVec.z;
-				entity.xOld = payload.deflectVec.x;
-				entity.yOld = payload.deflectVec.y;
-				entity.zOld = payload.deflectVec.z;
+				entity.xo = entity.xOld = payload.deflectedPos.x;
+				entity.yo = entity.yOld = payload.deflectedPos.y;
+				entity.zo = entity.zOld = payload.deflectedPos.z;
 				entity.setPos(payload.bulletPos.x, payload.bulletPos.y, payload.bulletPos.z);
 				modProjectile.setIsDeflected(payload.deflectVec, payload.deflectedPos);
 			}

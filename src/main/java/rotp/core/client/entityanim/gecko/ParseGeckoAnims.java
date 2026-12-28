@@ -10,11 +10,15 @@ import java.util.function.IntFunction;
 import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
 
+import javax.annotation.Nullable;
+
 import rotp.core.client.entityanim.RotpAnimDefinition;
 import rotp.core.client.entityanim.action.AnimActionPhase;
 import rotp.core.client.entityanim.molang.animelement.AnimationChannelQuery;
 import rotp.core.client.entityanim.molang.animelement.KeyframeQuery;
+import rotp.core.core.JojoMod;
 import rotp.core.powersystem.entityaction.ActionPhase;
+import rotp.core.util.mod.LogOnce;
 import com.google.common.collect.Streams;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -143,45 +147,57 @@ public class ParseGeckoAnims {
 			String targetName, AnimationChannel.Target target, String boneName) {
 		JsonElement element = boneTfJson.get(targetName);
 		if (element == null) return;
+		// Bedrock and GeckoLib read a scale given as one value as that scale on all three axes
+		boolean uniformScalar = target == AnimationChannel.Targets.SCALE;
 		Float2ObjectMap<KeyframeQuery> timeline = new Float2ObjectArrayMap<>();
 		
-		if (element.isJsonObject()) {
-			JsonObject keyframesJson = element.getAsJsonObject();
-			for (Map.Entry<String, JsonElement> rotationJson : keyframesJson.entrySet()) {
-				float time;
-				JsonElement rotation;
-				try {
-					time = Float.parseFloat(rotationJson.getKey());
-					rotation = rotationJson.getValue();
+		try {
+			if (element.isJsonObject()) {
+				JsonObject keyframesJson = element.getAsJsonObject();
+				for (Map.Entry<String, JsonElement> rotationJson : keyframesJson.entrySet()) {
+					float time;
+					JsonElement rotation;
+					try {
+						time = Float.parseFloat(rotationJson.getKey());
+						rotation = rotationJson.getValue();
+					}
+					catch (NumberFormatException singleKeyframeFormat) {
+						time = 0;
+						rotation = keyframesJson;
+					}
+					parseKeyframe(timeline, time, rotation, uniformScalar);
 				}
-				catch (NumberFormatException singleKeyframeFormat) {
-					time = 0;
-					rotation = keyframesJson;
-				}
-				parseKeyframe(timeline, time, rotation);
+			}
+			else {
+				parseKeyframe(timeline, 0, element, uniformScalar);
 			}
 		}
-		else {
-			parseKeyframe(timeline, 0, element);
+		catch (RuntimeException e) {
+			// the loader's log names the file and the clip, this the bone and the channel
+			throw new IllegalArgumentException(String.format("bone %s, channel %s: %s", boneName, targetName,
+					e.getMessage() != null ? e.getMessage() : e.toString()), e);
 		}
 		
 		KeyframeQuery[] keyframeQueries = keyframesToArray(timeline, KeyframeQuery[]::new);
 		anim.addAnimation(boneName, new AnimationChannelQuery(target, keyframeQueries));
 	}
 	
-	private static void parseKeyframe(Float2ObjectMap<KeyframeQuery> keyframesTimeline, float time, JsonElement keyframeValue) {
+	private static void parseKeyframe(Float2ObjectMap<KeyframeQuery> keyframesTimeline, float time, JsonElement keyframeValue,
+			boolean uniformScalar) {
 		Optional<JsonObject> keyframeObj = keyframeValue.isJsonObject() ? Optional.of(keyframeValue.getAsJsonObject()) : Optional.empty();
 		
-		JsonArray rotVecJson = keyframeObj.map(keyframe -> {
-			JsonElement rotVecJsonElem = keyframe.get("vector"); // Geckolib format
+		JsonElement rotVecJsonElem = keyframeValue;
+		if (keyframeObj.isPresent()) {
+			JsonObject keyframe = keyframeObj.get();
+			rotVecJsonElem = keyframe.get("vector"); // Geckolib format
 			if (rotVecJsonElem == null && keyframe.has("post")) { // Bedrock format
 				rotVecJsonElem = keyframe.get("post"); // idgaf about pre and post keyframes, be normal
 				if (rotVecJsonElem.isJsonObject()) {
 					rotVecJsonElem = rotVecJsonElem.getAsJsonObject().get("vector");
 				}
 			}
-			return rotVecJsonElem.getAsJsonArray();
-		}).orElseGet(() -> keyframeValue.isJsonArray() ? keyframeValue.getAsJsonArray() : null);
+		}
+		JsonArray rotVecJson = keyframeVector(rotVecJsonElem, uniformScalar, time);
 		
 		String easingName = keyframeObj.map(keyframe -> {
 			if (keyframe.has("easing")) { // Geckolib format
@@ -206,6 +222,23 @@ public class ParseGeckoAnims {
 		keyframesTimeline.put(time, rotVec);
 	}
 	
+	/** The keyframe's x, y and z; one number or Molang string stands for all three where {@code uniformScalar} allows it. */
+	private static JsonArray keyframeVector(@Nullable JsonElement value, boolean uniformScalar, float time) {
+		if (value != null && value.isJsonArray() && value.getAsJsonArray().size() >= 3) {
+			return value.getAsJsonArray();
+		}
+		if (uniformScalar && value != null && value.isJsonPrimitive()
+				&& (value.getAsJsonPrimitive().isNumber() || value.getAsJsonPrimitive().isString())) {
+			JsonArray uniform = new JsonArray(3);
+			uniform.add(value);
+			uniform.add(value);
+			uniform.add(value);
+			return uniform;
+		}
+		throw new IllegalArgumentException(String.format("the keyframe at %s needs %s, not %s",
+				time, uniformScalar ? "three values or one" : "three values", value));
+	}
+	
 	public static <T> T[] keyframesToArray(Float2ObjectMap<T> parsedTimeline, IntFunction<T[]> arrayConstructor) {
 		return parsedTimeline.float2ObjectEntrySet().stream()
 				.sorted(Comparator.comparingDouble(e -> e.getFloatKey()))
@@ -221,7 +254,10 @@ public class ParseGeckoAnims {
 				assignmentMap.remove("phase.loopBack");
 				return AnimActionPhase.loopBack(phase, loopBackTo);
 			}
-			catch (NumberFormatException e) {}
+			catch (NumberFormatException e) {
+				String value = assignmentMap.get("phase.loopBack");
+				LogOnce.warn(JojoMod.getLogger(), value, "An animation's phase.loopBack \"{}\" is no number and is left out", value);
+			}
 		}
 		
 		AnimActionPhase.Mode mode = AnimActionPhase.Mode.FIT_PHASE_LENGTH;

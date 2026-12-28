@@ -63,18 +63,6 @@ public final class LifeformBudgets {
 		return Component.translatable("jojo.message.action_condition.ge_lifeform_humanoid", kind);
 	}
 
-	/**
-	 * What a creating press is told about its choice, in the order the server asks: a humanoid without Requiem, then the
-	 * points against the budget (a boss needs them all free). Null when it may be created.
-	 */
-	@Nullable
-	public static Component choiceRefusal(LifeformBudget budget, int points, boolean humanoid, boolean createsHumanoids,
-			boolean boss, Component kind) {
-		if (humanoid && !createsHumanoids) return humanoidMessage(kind);
-		Refusal refusal = boss ? bossRefusal(budget) : refusal(budget, points);
-		return refusal != null ? refusal.message(kind) : null;
-	}
-
 	public static List<Held> held(StandPower power) {
 		long now = power.getUser().level().getGameTime();
 		return active(power).filter(effect -> effect.getTargetUUID() != null).limit(MAX_HELD)

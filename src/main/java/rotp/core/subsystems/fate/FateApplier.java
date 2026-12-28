@@ -9,6 +9,7 @@ import org.slf4j.Logger;
 
 import com.mojang.logging.LogUtils;
 
+import rotp.core.api.damage.LimitBreakingHits;
 import rotp.core.api.fate.CauseVisual;
 import rotp.core.api.fate.FateCause;
 import rotp.core.api.fate.FateKinds;
@@ -36,6 +37,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.effect.MobEffect;
@@ -292,13 +294,25 @@ final class FateApplier {
 
 	// ---- death and injury
 
-	/** @return false when an answer avoided the death: nothing was forced on its subject */
+	/**
+	 * @return false when an answer avoided the death: nothing was forced on its subject. A creature that lives on after a
+	 *         settled one ({@link FateKinds#SETTLED}) has met it all the same
+	 */
 	private static boolean kill(LivingEntity subject, FateNode node) {
 		ServerLevel level = (ServerLevel) subject.level();
 		Holder<DamageType> type = level.registryAccess().registryOrThrow(Registries.DAMAGE_TYPE)
 				.getHolderOrThrow(FateLedger.FATE_DAMAGE);
 		FateDamageSource source = new FateDamageSource(type, find(subject, node.cause()), node);
-		subject.hurt(source, Float.MAX_VALUE);
+		// a cause that carries the tag itself kills past the same answers without a fate
+		if (subject instanceof Mob mob && node.payload().getBoolean(FateKinds.SETTLED)
+				&& !pictureSource(level, node.cause()).is(DamageTypeTags.BYPASSES_INVULNERABILITY)) {
+			if (LimitBreakingHits.settledDeath(mob, source, Float.MAX_VALUE)) {
+				return true;
+			}
+		}
+		else {
+			subject.hurt(source, Float.MAX_VALUE);
+		}
 		if (source.avoided()) {
 			// an answer took him out of reach and cancelled the hit: a death nobody dealt is not forced on him
 			return false;
@@ -348,7 +362,7 @@ final class FateApplier {
 		return recordedMax > 0.0F && Math.abs(recordedMax - max) > 1.0E-4F ? recorded / recordedMax * max : recorded;
 	}
 
-	// a source of the recorded damage type that blames nobody, for the hurt animation and its sound only
+	// a source of the recorded damage type that blames nobody: its hurt animation, its sound and its tags
 	private static DamageSource pictureSource(ServerLevel level, FateCause cause) {
 		if (cause.damageType() != null) {
 			Optional<Holder.Reference<DamageType>> type = level.registryAccess().registryOrThrow(Registries.DAMAGE_TYPE)

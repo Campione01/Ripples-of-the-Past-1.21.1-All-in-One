@@ -1,0 +1,8 @@
+{
+  "values": [
+    "#minecraft:is_fall",
+    "#minecraft:is_explosion",
+    "minecraft:fly_into_wall",
+    "minecraft:cramming"
+  ]
+}

@@ -37,6 +37,7 @@ import rotp.core.powersystem.standpower.StandUtil.StandRandomPoolFilter;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.StoryPart;
+import rotp.core.subsystems.entity_playerwrapper.EntityAsPlayerWrapper;
 import rotp.core.subsystems.uniqueness.StandUniqueness;
 import rotp.core.util.functions.DamageUtil;
 import rotp.core.util.functions.MathUtil;
@@ -233,11 +234,12 @@ public class StandArrowItem extends ArrowItem implements ProjectileItem {
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand usedHand) {
         ItemStack arrowItem = player.getItemInHand(usedHand);
 
-        if (!level.isClientSide()) {
+        if (!level.isClientSide() && !refusesBorrowedHands(player)) {
         	boolean pierced = StandArrowItem.onPiercedByArrow(player, arrowItem, level, Optional.of(player));
         	if (pierced) {
         		if (!StandArrowItem.isInvulnerable(player)) {
-        			player.hurt(player.damageSources().playerAttack(player), Math.min(1.0F, Math.max(player.getHealth() - 1.0F, 0)));
+					DamageSource ownHand = player.damageSources().playerAttack(player);
+					player.hurt(ownHand, DamageUtil.amountLeavingHealth(player, ownHand, 1.0F, 1.0F));
         		}
         		ServerLevel serverLevel = (ServerLevel) level;
         		ItemStack arrowSaved = arrowItem.copy();
@@ -250,6 +252,18 @@ public class StandArrowItem extends ArrowItem implements ProjectileItem {
         	}
         }
         return InteractionResultHolder.fail(arrowItem);
+    }
+
+    /**
+     * Whether these are the hands of a Stand or of a creature that somebody steers, which awaken nobody: that somebody has a
+     * Stand already, and is told so.
+     */
+    static boolean refusesBorrowedHands(Player player) {
+        if (!(player instanceof EntityAsPlayerWrapper)) {
+            return false;
+        }
+        player.displayClientMessage(Component.translatable("jojo.chat.message.already_have_stand"), true);
+        return true;
     }
 
     public static boolean onPiercedByArrow(Entity target, ItemStack arrowItem, Level level, Optional<Entity> arrowShooter) {
@@ -328,12 +342,8 @@ public class StandArrowItem extends ArrowItem implements ProjectileItem {
                 tellCocoArrowOutcome(arrowShooter.orElse(null), livingEntity, "held");
                 return false;
             }
-            int amplifier = arrowVirusLevel(level, arrowItem);
-            boolean pierced = applyStandVirusFromArrow(livingEntity, arrowItem, arrowShooter, standToGive, 600, amplifier, null, null);
-            if (pierced && amplifier < StandVirusActualEffect.MAX_VIRUS_INHIBITION) {
-                tellCocoArrowOutcome(arrowShooter.orElse(null), livingEntity, "inhibited");
-            }
-            return pierced;
+            return applyStandVirusFromArrow(livingEntity, arrowItem, arrowShooter, standToGive, 600,
+                    arrowVirusLevel(level, arrowItem), null, null);
         }
         return StandVirusMobGivers.find(livingEntity)
                 .map(match -> applyStandVirusFromArrow(
@@ -460,7 +470,7 @@ public class StandArrowItem extends ArrowItem implements ProjectileItem {
     			6000 /* it'll heal anyway */, bleedingEffect, false, false, true));
     	DamageSource dmgSource = DamageUtil.make(entity.level(), ModDamageTypes.STAND_ARROW, directEntity, responsibleEntity);
     	if (gaveStand) {
-    		dmgAmount = Math.min(dmgAmount, entity.getHealth() - 1.0F);
+			dmgAmount = DamageUtil.amountLeavingHealth(entity, dmgSource, dmgAmount, 1.0F);
     	}
     	entity.hurt(dmgSource, dmgAmount);
     }

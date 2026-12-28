@@ -1,6 +1,7 @@
 package rotp.core.client.ui.hud_power;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
@@ -14,6 +15,7 @@ import java.util.function.Supplier;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 
+import rotp.core.api.client.hud.SkillFrames;
 import rotp.core.api.client.render.AbilitySelectionSurface;
 import rotp.core.api.client.render.AbilitySelectionVisualPolicies;
 import rotp.core.api.client.render.HeldItemButtonClaims;
@@ -43,8 +45,15 @@ import rotp.core.client.standskin.StandSkinsLoader;
 import rotp.core.client.standskin.sprites.AbilityIconSprites;
 import rotp.core.client.textsymbols.IconSymbols;
 import rotp.core.client.ui.AbilitySelectionWheel;
+import rotp.core.client.ui.ScreenLetsUseWASD;
+import rotp.core.client.ui.UiLook;
+import rotp.core.client.ui.hud_layout.CoreHudLayout;
+import rotp.core.client.ui.hud_layout.HudBox;
+import rotp.core.client.ui.hud_layout.HudSpec;
 import rotp.core.client.ui.hud_power.PowerHud.AbilityHud;
 import rotp.core.client.ui.utils.BlitFloat;
+import rotp.core.client.ui.utils.CjkText;
+import rotp.core.client.ui.utils.CoolingIcon;
 import rotp.core.client.ui.utils.GuiIcon;
 import rotp.core.client.ui.utils.GuiItemIcon;
 import rotp.core.client.ui.utils.TextUtil;
@@ -70,6 +79,7 @@ import com.mojang.datafixers.util.Pair;
 import org.joml.Vector2i;
 
 import net.minecraft.ChatFormatting;
+import net.minecraft.Util;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -120,7 +130,6 @@ public class PowerHudControlsElement extends HudElement {
 		return elementCount > 0 ? HOTBARS[Math.min(elementCount, HOTBARS.length) - 1] : null;
 	}
 	
-	public static final GuiIcon HOTBAR_SELECTION = new GuiIcon(HOTBARS_TEX, 450, 10, 52, 52, 512, 512);
 	private static final GuiIcon WARNING_ICON = new GuiIcon(JojoMod.resLoc("textures/gui/sprites/warning.png"), 16, 16);
 
 	public PowerHudControlsElement(String name, int x0, int y0, int width, int height) { super(name, x0, y0, width, height); }
@@ -177,11 +186,15 @@ public class PowerHudControlsElement extends HudElement {
 		this.prepareExtraRow(shownExtraRow, input, font);
 		// warnings stay tied to an open HUD
 		if (shown.hudOpen()) this.updateWarnings(mc.player);
+		this.placeWarnings(font, guiGraphics.guiWidth());
 		// XXX (controls HUD) update size
-		this.renderControls(this.getX(), this.getY(), mc, guiGraphics, deltaTracker, font, textColor, partialTick);
-		drawnAtNanos = System.nanoTime();
-		int alpha = InputHandler.inputsDisabled ? 0x40FFFFFF : BlitFloat.NO_TINT;
-		this.renderWarnings(this.getX(), this.getY() + controlsHeight + 6, guiGraphics, font, alpha);
+		// under a selection wheel only the drawing stops: the keys' state above and the bar's room in the layout stay
+		if (!ScreenLetsUseWASD.skillBarHiddenBy(mc.screen)) {
+			this.renderControls(this.getX(), this.getY(), mc, guiGraphics, deltaTracker, font, textColor, partialTick);
+			int alpha = InputHandler.inputsDisabled ? 0x40FFFFFF : BlitFloat.NO_TINT;
+			this.renderWarnings(guiGraphics, font, alpha);
+			drawnBox = drawnBox(font.lineHeight);
+		}
 		if (!shown.hudOpen()) {
 			// 1.16 getSelectedEnabledActions: no HUD open, nothing selected (AbilityHud#isAbilitySelected reads these)
 			binds.clear();
@@ -244,9 +257,10 @@ public class PowerHudControlsElement extends HudElement {
 		}
 	}
 
-	/** A slot's tooltip below it as vanilla puts it, else beside it where it does not lie on the warnings drawn under the bar. */
+	/** A slot's tooltip below it as vanilla puts it, else beside it where it does not lie on the warnings. */
 	private ClientTooltipPositioner offTheWarnings(ScreenRectangle slot) {
-		HudTooltipRules.Rect at = new HudTooltipRules.Rect(slot.left(), slot.top(), slot.width(), slot.height());
+		ScreenRectangle onScreen = placement().toScreen(slot);
+		HudTooltipRules.Rect at = new HudTooltipRules.Rect(onScreen.left(), onScreen.top(), onScreen.width(), onScreen.height());
 		List<HudTooltipRules.Rect> avoid = warningBounds();
 		return (screenWidth, screenHeight, mouseX, mouseY, width, height) -> {
 			int[] place = HudTooltipRules.place(screenWidth, screenHeight, at, width, height, avoid);
@@ -254,36 +268,94 @@ public class PowerHudControlsElement extends HudElement {
 		};
 	}
 
-	/** Where renderWarnings draws the lines under the bar: an icon and the longest line, 16 high each. */
+	/** Where the warnings are on the screen. */
 	private List<HudTooltipRules.Rect> warningBounds() {
-		if (warningLines.isEmpty()) {
-			return List.of();
+		List<HudTooltipRules.Rect> onScreen = new ArrayList<>();
+		for (HudTooltipRules.Rect warnings : localWarningBounds()) {
+			HudBox box = placement().toScreen(new HudBox(warnings.x(), warnings.y(), warnings.width(), warnings.height()));
+			onScreen.add(new HudTooltipRules.Rect(box.x(), box.y(), box.w(), box.h()));
 		}
-		Font font = Minecraft.getInstance().font;
-		int widest = 0;
-		for (Component warning : warningLines) {
-			widest = Math.max(widest, font.width(warning));
-		}
-		return List.of(new HudTooltipRules.Rect(getX(), getY() + controlsHeight + 4, 18 + widest, warningLines.size() * 16));
+		return onScreen;
 	}
 
-	/**
-	 * What the shown skill bar covers on the screen, a rectangle per row with its keys, for the selection wheel to keep its
-	 * ring off (WheelPlacementRules); empty when the HUD has not drawn it lately.
-	 */
-	public List<ScreenRectangle> barBounds(int lineHeight) {
-		List<ScreenRectangle> bounds = new ArrayList<>();
-		if (System.nanoTime() - drawnAtNanos > DRAWN_RECENTLY_NANOS) {
-			return bounds;
+	/** Where renderWarnings draws the warnings at the bar's default place: an icon and the longest line each. */
+	private List<HudTooltipRules.Rect> localWarningBounds() {
+		List<HudTooltipRules.Rect> bounds = new ArrayList<>();
+		for (WarningUI warning : warnings) {
+			bounds.add(new HudTooltipRules.Rect(warning.x(), warning.y(), warning.width(), warning.height()));
 		}
+		return bounds;
+	}
+
+	/** Before the bar ever drew: room for one row, so that it does not jump the frame it first shows. */
+	private static HudBox firstBox() {
+		return CoreHudLayout.skillBar(PowerHudControlsElement.SLOT_WIDTH * 4 + 21, PowerHudControlsElement.SLOT_HEIGHT + 2,
+				UiLook.classic());
+	}
+	@Nullable private HudBox drawnBox;
+
+	/** What the bar covered when it last drew: its rows and the warnings, at its default place. */
+	@Override
+	public HudBox occupiedBox() {
+		return drawnBox != null && !drawnBox.isEmpty() ? drawnBox : firstBox();
+	}
+
+	// the bars above it in its column move it down: it packs as wide as they are
+	@Override
+	public HudBox reservedBox() {
+		return CoreHudLayout.skillBarReserved(occupiedBox().h(), UiLook.classic());
+	}
+
+	@Override
+	protected void layoutSpec(HudSpec.Builder spec) {
+		spec.relevant(() -> CoreHudSpecs.hasAnyPower() || ExtraRowControls.row() != null);
+	}
+
+	// a key's row of four empty slots
+	@Override
+	public void renderPreview(GuiGraphics guiGraphics, DeltaTracker deltaTracker) {
+		int x = getX();
+		int y = getY();
+		Font font = Minecraft.getInstance().font;
+		Component key = Component.translatable("jojo.screen.edit_hud_layout.preview.lmb");
+		guiGraphics.drawString(font, key, x + (17 - font.width(key)) / 2, y + (SLOT_HEIGHT - font.lineHeight) / 2 + 2, 0xFFFFFFFF);
+		if (!UiLook.classic()) {
+			SkillBarArt.row(guiGraphics.pose(), x + 17, y, 4, SkillFrames.Material.STONE, BlitFloat.NO_TINT);
+			RenderSystem.disableBlend();
+			return;
+		}
+		RenderSystem.enableBlend();
+		RenderSystem.defaultBlendFunc();
+		ClassicHotbar.drawRow(guiGraphics.pose(), x + 17, y, 4, null, BlitFloat.NO_TINT);
+		RenderSystem.disableBlend();
+	}
+
+	private HudBox drawnBox(int lineHeight) {
+		HudBox box = HudBox.EMPTY;
+		for (ScreenRectangle row : rowBounds(lineHeight)) {
+			box = box.union(new HudBox(row.left(), row.top(), row.width(), row.height()));
+		}
+		for (HudTooltipRules.Rect warnings : localWarningBounds()) {
+			box = box.union(new HudBox(warnings.x(), warnings.y(), warnings.width(), warnings.height()));
+		}
+		return box;
+	}
+
+	public static int lineGap(boolean classic) {
+		return classic ? LINE_GAP : NUMBERS_RISE;
+	}
+
+	/** The rows' rectangles at the bar's default place. */
+	private List<ScreenRectangle> rowBounds(int lineHeight) {
+		List<ScreenRectangle> bounds = new ArrayList<>();
 		for (BindUI bind : binds) {
 			bounds.add(new ScreenRectangle(getX(), getY() + bind.y, bind.keybindWidth + bind.slotCount() * SLOT_WIDTH + 2,
 					SLOT_HEIGHT + 2));
 		}
 		for (HotbarUILine line : hotbars) {
-			boolean hint = line.isSelectingAbility || line.switchHint != null;
-			bounds.add(new ScreenRectangle(getX(), getY() + line.y, line.width,
-					SLOT_HEIGHT + 2 + (hint ? lineHeight + 2 : 0)));
+			int over = line.textOverSlots ? NUMBERS_RISE : 0;
+			bounds.add(new ScreenRectangle(getX(), getY() + line.y - over, line.width,
+					over + SLOT_HEIGHT + 2 + (line.hasTextLine() ? lineHeight + 2 : 0)));
 		}
 		ExtraRowUI row = this.extraRow;
 		if (row != null) {
@@ -303,16 +375,15 @@ public class PowerHudControlsElement extends HudElement {
 					}
 				}
 			}
-			else if (font != null) {
+			if (font != null && row.showsTitle()) {
 				rowWidth = Math.max(rowWidth, font.width(fitted(font, row.active.row().title(), EXTRA_ROW_TITLE_WIDTH)));
 			}
-			bounds.add(new ScreenRectangle(getX(), getY() + row.y, rowWidth, SLOT_HEIGHT + 2 + lineHeight + 2));
+			bounds.add(row.textOverSlots
+					? new ScreenRectangle(getX(), getY() + row.y - NUMBERS_RISE, rowWidth, NUMBERS_RISE + SLOT_HEIGHT + 2)
+					: new ScreenRectangle(getX(), getY() + row.y, rowWidth, SLOT_HEIGHT + 2 + lineHeight + 2));
 		}
 		return bounds;
 	}
-
-	private static final long DRAWN_RECENTLY_NANOS = 250_000_000L;
-	private long drawnAtNanos;
 
 	/** The ability bar's use key, which an add-on's row is used with. */
 	static Component extraRowUseKeyName() {
@@ -326,11 +397,15 @@ public class PowerHudControlsElement extends HudElement {
 
 	public static final int SLOT_WIDTH = 20;
 	public static final int SLOT_HEIGHT = 20;
-	private static final int COOLDOWN_OVERLAY_COLOR = 0x7FFFFFFF;
-	/** 1.16 ActionsOverlayGui.renderActionIcon: fillSingleRect(0, 255, 0, 127) behind a held-ready icon. */
-	public static final int HELD_READY_TO_FIRE_FILL = 0x7F00FF00;
+	/** Between the bar's slots and what is over them in the classic look. */
+	public static final int LINE_GAP = 8;
+	/** The same in the R775 look, whose number keys stand there, three pixels clear of the slots. */
+	public static final int NUMBERS_RISE = 10;
 	public static final int RUNNING_WITH_STAND_RECALLED_FILL = 0x7FFFC000;
-	/** 1.16 HotbarRenderer.renderSlotSelection with greenSelection: the frame tinted (0, 1, 0, hotbar alpha). */
+	/**
+	 * 1.16 HotbarRenderer.renderSlotSelection with greenSelection: the frame tinted (0, 1, 0, hotbar alpha); the classic look
+	 * draws such a selection from the official green sheet (classicGreen).
+	 */
 	public static final int GREEN_SELECTION = 0xFF00FF00;
 	/** R773 TS-SUSPEND: the opener filling a locked Temporary Cancel, and the hold's draining border, in gold. */
 	public static final int TEMPORAL_OPENER_FILL = 0x70FFD24A;
@@ -348,6 +423,13 @@ public class PowerHudControlsElement extends HudElement {
 		@Nullable public TemporalSuspensionClientState.Slot temporal;
 		/** The press this slot stands for goes to a held item (InputHandler.standOutItemTakesPress): drawn as unusable. */
 		public boolean givenToItem;
+		/** The R775 look: its key is down or was just clicked, and the rim that says what the slot does (null at rest). */
+		boolean pressed;
+		@Nullable SkillSprite rim;
+		/** What is left of its skill's time while one runs (Ability#cl_timeLeftShare), 0 when none does. */
+		float timeLeft;
+		/** The classic look: the official selection lies on this key's slot now. */
+		boolean framed;
 	}
 	
 	public static class BindUI {
@@ -380,18 +462,30 @@ public class PowerHudControlsElement extends HudElement {
 
 		public boolean isSelectingAbility;
 		public boolean highlight;
-		/** The switch hint line stands for a Temporary Cancel the opening still locks (TemporalSlotHint). */
-		public boolean hintDimmed;
 		@Nullable public Hotbar source;
 		/** The use key acts on an add-on's row picked after this one: no key beside it, its selection dimmed. */
 		public boolean yieldsUseKey;
+		/** Its last slots are an add-on's row that joined it ({@link SkillBarExtraRow#joined}). */
+		public boolean hasJoinedRow;
 		/** The compact bar hides slots on this side, marked by an arrow beside it (CompactStandHotbarWindow). */
 		public boolean hiddenBefore;
 		public boolean hiddenAfter;
+		/** The room an arrow takes in the look the bar is drawn in. */
+		public int markerWidth = CompactStandHotbarWindow.MARKER_WIDTH;
+		/**
+		 * The R775 look: the number keys stand in the gap over the slots, which is always there, so they move nothing and keep
+		 * no line under the bar, as they do in the classic look.
+		 */
+		public boolean textOverSlots;
 
 		/** Where the first slot starts, after the key and the arrow for slots hidden before it. */
 		public int slotsX() {
-			return keybindWidth + (hiddenBefore ? CompactStandHotbarWindow.MARKER_WIDTH : 0);
+			return keybindWidth + (hiddenBefore ? markerWidth : 0);
+		}
+
+		/** Whether the bar keeps a line of text under it. */
+		public boolean hasTextLine() {
+			return !textOverSlots && (isSelectingAbility || switchHint != null);
 		}
 	}
 
@@ -408,6 +502,13 @@ public class PowerHudControlsElement extends HudElement {
 		public boolean highlight;
 		/** The number key of each slot while the bar selects (0 is the first key), -1 for none. */
 		public int[] numberKeys = new int[0];
+		/** The R775 look: the number keys over the slots ({@link HotbarUILine#textOverSlots}), no title and no line under them. */
+		public boolean textOverSlots;
+
+		/** The classic look's: a title says what the player sees of himself anyway (owner 12-22). */
+		boolean showsTitle() {
+			return !textOverSlots && !selecting;
+		}
 	}
 
 	/** The share of its alpha the selection keeps on the row the use key has left. */
@@ -421,6 +522,15 @@ public class PowerHudControlsElement extends HudElement {
 		public BindUI bind;
 		public AbilityBindUI sprite;
 		public Map<InputMethod, AbilityBindUI> abilities = new EnumMap<>(InputMethod.class);
+		/** The slot of an add-on's row that stands here, behind the bar's own ones; it has no ability. */
+		@Nullable public SkillBarExtraRow.Slot extra;
+		/** The R775 look: an add-on's slot that was just used. */
+		boolean extraPressed;
+
+		@Nullable
+		SkillSprite rim() {
+			return sprite != null ? sprite.rim : extra != null ? SkillBarFrames.extraRim(extra, extraPressed) : null;
+		}
 	}
 
 
@@ -430,6 +540,9 @@ public class PowerHudControlsElement extends HudElement {
 	public List<Pair<SkillBarExtraRow.Slot, ScreenRectangle>> hoverableExtraSlots = new ArrayList<>();
 	@Nullable public ExtraRowUI extraRow;
 	public List<Component> warningLines = new ArrayList<>();
+	/** A warning in its place at the bar's default one: its box, and its text's lines right of its icon. */
+	private record WarningUI(int x, int y, int width, int height, List<FormattedCharSequence> lines) {}
+	private final List<WarningUI> warnings = new ArrayList<>();
 	private int controlsHeight;
 
 	public void clear() {
@@ -439,6 +552,7 @@ public class PowerHudControlsElement extends HudElement {
 		hoverableExtraSlots.clear();
 		extraRow = null;
 		warningLines.clear();
+		warnings.clear();
 		controlsHeight = 0;
 	}
 
@@ -450,7 +564,7 @@ public class PowerHudControlsElement extends HudElement {
 		
 		InputHandler modInput = InputHandler.getInstance();
 		// each key and slot shows the route its press takes (InputsByKeyModifier#resolveModifier): Variation or a chord
-		HeldModifiers held = modInput.getHeldModifiers();
+		HeldModifiers held = modInput.getShownModifiers();
 
 		// separate keybinds
 		Map<ClientKey, InputsByKeyModifier> binds = curGroup.getBinds();
@@ -520,7 +634,6 @@ public class PowerHudControlsElement extends HudElement {
 				hotbarUI.isSelectingAbility = modInput.isSelectingAbility(hotbar);
 				hotbarUI.highlight = hotbarUI.isSelectingAbility && !hotbar.alwaysSwitchAbility();
 				boolean[] selectable = hotbar.selectableSlots();
-				TemporalSuspensionClientState.Slot rowTemporal = null;
 
 				for (ClientControlScheme.HotbarSlot slot : hotbar.slots) {
 					HotbarSlotUI slotUI = new HotbarSlotUI();
@@ -537,6 +650,10 @@ public class PowerHudControlsElement extends HudElement {
 						AbilityControlsEntry abilityEntry = slot.getBinds().getFirst(slotRoute, inputMethod);
 						if (abilityEntry != null) {
 							AbilityConditionCheck ability = abilityEntry.getAbility();
+							// an add-on's display setting keeps it off the bar; the key goes on as before
+							if (!HotbarSlot.visibleOnBar(ability)) {
+								continue;
+							}
 							AbilityBindUI bind = makeAbilityBindUI(key, null, 
 									inputMethod, ability, 
 									abilityIconSprites, standSkin, 
@@ -557,9 +674,6 @@ public class PowerHudControlsElement extends HudElement {
 						slotUI.sprite = temporalBind;
 						slotUI.bind.abilities.clear();
 						slotUI.bind.abilities.putAll(slotUI.abilities);
-						if (rowTemporal == null) {
-							rowTemporal = temporalBind.temporal;
-						}
 					}
 					// the row shows what can be used: a slot with nothing to draw takes no room, while selecting neither
 					if (!slotUI.abilities.isEmpty()) {
@@ -569,11 +683,15 @@ public class PowerHudControlsElement extends HudElement {
 						}
 					}
 				}
+				if (!hotbarUI.slots.isEmpty() && shownExtraRow != null && ExtraRowControls.joins(modInput, hotbar)) {
+					addJoinedSlots(hotbarUI, hotbar, shownExtraRow.row());
+				}
 				CompactStandHotbarWindow.Range visibleRange = CompactStandHotbarWindow.visibleRange(
 						hotbarUI.slots.size(), hotbarUI.slots.indexOf(hotbarUI.selected), compactHotbarDisplay);
 				hotbarUI.slots = new ArrayList<>(hotbarUI.slots.subList(visibleRange.startInclusive(), visibleRange.endExclusive()));
 				hotbarUI.hiddenBefore = visibleRange.hiddenBefore();
 				hotbarUI.hiddenAfter = visibleRange.hiddenAfter();
+				hotbarUI.markerWidth = CompactStandHotbarWindow.markerWidth(UiLook.classic());
 				// nothing unlocked yet: no key, no hint and no room for them
 				if (hotbarUI.slots.isEmpty()) {
 					continue;
@@ -582,7 +700,8 @@ public class PowerHudControlsElement extends HudElement {
 				ClientKey hotbarKey = input.getKey();
 				hotbarUI.keybind = getKeyName(hotbarKey, KeyModifier.NONE);
 				hotbarUI.switchHint = null;
-				if (hotbar.switchAbilityKey != null) {
+				hotbarUI.textOverSlots = !UiLook.classic();
+				if (hotbar.switchAbilityKey != null && UiLook.classic()) {
 					ClientKey boundKey = hotbar.switchAbilityKey.getKey();
 					if (boundKey != null) {
 						ClientModSettings.Settings settings = ClientModSettings.getSettingsReadOnly();
@@ -591,7 +710,6 @@ public class PowerHudControlsElement extends HudElement {
 								getKeyName(boundKey, hotbar.switchAbilityKey.getInputModifier()));
 					}
 				}
-				applyTemporalHint(hotbarUI, rowTemporal, hotbarKey);
 
 				hotbarUI.keybindWidth = font.width(hotbarUI.keybind) + 4;
 
@@ -610,7 +728,7 @@ public class PowerHudControlsElement extends HudElement {
 		for (var hotbarUI : this.hotbars) {
 			hotbarUI.keybindWidth = maxHotbarKeybindWidth;
 			hotbarUI.width = hotbarUI.slotsX() + hotbarUI.slots.size() * SLOT_WIDTH
-					+ (hotbarUI.hiddenAfter ? CompactStandHotbarWindow.MARKER_WIDTH : 4);
+					+ (hotbarUI.hiddenAfter ? hotbarUI.markerWidth : 4);
 			if (hotbarUI.isSelectingAbility) {
 				int labelX = 18 + hotbarUI.slotsX() - hotbarUI.keybindWidth;
 				for (HotbarSlotUI slot : hotbarUI.slots) {
@@ -636,35 +754,54 @@ public class PowerHudControlsElement extends HudElement {
 			y += SLOT_HEIGHT + 2;
 		}
 		for (HotbarUILine hotbar : this.hotbars) {
-			y += 8;
+			y += lineGap(UiLook.classic());
 			hotbar.y = y;
 			int x = hotbar.slotsX();
 			for (HotbarSlotUI slot : hotbar.slots) {
+				ScreenRectangle onScreen = new ScreenRectangle(this.getX() + x, this.getY() + y, SLOT_WIDTH + 2, SLOT_HEIGHT + 2);
 				if (slot.bind != null) {
-					hoverableAbilities.add(Pair.of(slot.bind, new ScreenRectangle(
-							this.getX() + x, 
-							this.getY() + y, 
-							SLOT_WIDTH + 2, SLOT_HEIGHT + 2)));
+					hoverableAbilities.add(Pair.of(slot.bind, onScreen));
+				}
+				if (slot.extra != null) {
+					hoverableExtraSlots.add(Pair.of(slot.extra, onScreen));
 				}
 				x += SLOT_WIDTH;
 			}
 			y += SLOT_HEIGHT + 2;
-			if (hotbar.isSelectingAbility || hotbar.switchHint != null) {
+			if (hotbar.hasTextLine()) {
 				y += font.lineHeight + 2;
 			}
 		}
 		controlsHeight = y;
 	}
 
+	/** Puts the slots of an add-on's row that joins this bar behind the bar's own: one line with one selection and one count of number keys. */
+	private static void addJoinedSlots(HotbarUILine line, Hotbar hotbar, SkillBarExtraRow row) {
+		boolean focused = ExtraRowControls.isFocused(hotbar);
+		int powerSelectable = ExtraRowControls.powerSelectable(hotbar);
+		for (int i = 0; i < row.slots().size(); i++) {
+			HotbarSlotUI slotUI = new HotbarSlotUI();
+			slotUI.extra = row.slots().get(i);
+			slotUI.numberKey = ExtraRowRules.numberKeyOfSlot(i, powerSelectable);
+			line.slots.add(slotUI);
+			if (focused && i == ExtraRowControls.selectedSlot()) {
+				line.selected = slotUI;
+			}
+		}
+		line.hasJoinedRow = true;
+	}
+
 	/**
 	 * An add-on's row under the HUD's own (SkillBarExtraRows), as a hotbar line: the use key beside whichever row it acts
-	 * on, the number keys going on from the HUD's bar into the row while the bar selects, else the row's title under it.
+	 * on, the number keys going on from the HUD's bar into the row while the bar selects, else the row's title under it (in
+	 * the R775 look the keys over the row, no title). One that has joined the Stand's bar has no line of its own.
 	 */
 	void prepareExtraRow(@Nullable SkillBarExtraRows.Active active, InputHandler input, Font font) {
-		if (active == null) return;
+		if (active == null || this.hotbars.stream().anyMatch(line -> line.hasJoinedRow)) return;
 		Hotbar primary = ExtraRowControls.primaryHotbar(input);
 		ExtraRowUI row = new ExtraRowUI();
 		row.active = active;
+		row.textOverSlots = !UiLook.classic();
 		row.focused = ExtraRowControls.isFocused(primary);
 		row.selecting = ExtraRowControls.isSelecting(input, primary);
 		row.selected = ExtraRowControls.selectedSlot();
@@ -687,14 +824,14 @@ public class PowerHudControlsElement extends HudElement {
 			}
 		}
 		row.keybindWidth = this.hotbars.stream().mapToInt(line -> line.keybindWidth).max().orElse(font.width(useKey) + 4);
-		int y = controlsHeight + 8;
+		int y = controlsHeight + lineGap(UiLook.classic());
 		row.y = y;
 		int x = row.keybindWidth;
 		for (SkillBarExtraRow.Slot slot : active.row().slots()) {
 			hoverableExtraSlots.add(Pair.of(slot, new ScreenRectangle(getX() + x, getY() + y, SLOT_WIDTH + 2, SLOT_HEIGHT + 2)));
 			x += SLOT_WIDTH;
 		}
-		controlsHeight = y + SLOT_HEIGHT + 2 + font.lineHeight + 2;
+		controlsHeight = y + SLOT_HEIGHT + 2 + (row.textOverSlots ? 0 : font.lineHeight + 2);
 		this.extraRow = row;
 	}
 
@@ -715,23 +852,21 @@ public class PowerHudControlsElement extends HudElement {
 		for (HotbarUILine hotbar : this.hotbars) {
 			if (hotbar.selected != null) {
 				for (AbilityBindUI ability : hotbar.selected.abilities.values()) {
-					appendWarnings(ability, player, seenWarnings, true);
+					appendWarnings(ability, player, seenWarnings);
 				}
 			}
 		}
 		for (BindUI bind : this.binds) {
 			for (AbilityBindUI ability : bind.abilities.values()) {
-				appendWarnings(ability, player, seenWarnings, false);
+				appendWarnings(ability, player, seenWarnings);
 			}
 		}
 	}
 
-	// the mouse buttons' abilities warn; a bar's selected slot also when its ability asks to, whatever key the bar uses
-	private void appendWarnings(AbilityBindUI abilityUi, Player player, Set<String> seenWarnings, boolean selectedOnBar) {
-		if (abilityUi == null) return;
-		Ability ability = abilityUi.ability.ability;
-		if (!isPrimaryClick(abilityUi.key) && !(selectedOnBar && ability.warnsWhileSelected())) return;
+	private void appendWarnings(AbilityBindUI abilityUi, Player player, Set<String> seenWarnings) {
+		if (abilityUi == null || !isPrimaryClick(abilityUi.key)) return;
 
+		Ability ability = abilityUi.ability.ability;
 		Power<?> power = ClientPowerCache.getPower(ability.abilityId.powerClass());
 		List<Component> warnings = new ArrayList<>();
 		ability.appendWarnings(warnings, power, player);
@@ -741,6 +876,45 @@ public class PowerHudControlsElement extends HudElement {
 				warningLines.add(warning);
 			}
 		}
+	}
+
+	/** Puts the warnings beside the key rows as far as they hold them, the rest under the bar ({@link SkillBarWarnings}). */
+	private void placeWarnings(Font font, int screenWidth) {
+		warnings.clear();
+		int rowsRight = 0;
+		for (BindUI bind : this.binds) {
+			rowsRight = Math.max(rowsRight, getX() + bind.keybindWidth + bind.slotCount() * SLOT_WIDTH + 2);
+		}
+		int rowsHeight = this.binds.size() * (SLOT_HEIGHT + 2);
+		int room = UiLook.classic() || this.binds.isEmpty() ? 0 : SkillBarWarnings.textRoom(rowsRight, screenWidth);
+		List<List<FormattedCharSequence>> wrapped = new ArrayList<>();
+		if (room > 0) {
+			for (Component warning : warningLines) {
+				wrapped.add(CjkText.split(font, warning, room));
+			}
+		}
+		int[] heights = wrapped.stream().mapToInt(lines -> SkillBarWarnings.height(lines.size(), font.lineHeight)).toArray();
+		int beside = SkillBarWarnings.beside(heights, rowsHeight);
+		if (beside > 0) {
+			int y = getY() + SkillBarWarnings.top(heights[0], Arrays.stream(heights, 0, beside).sum(), rowsHeight);
+			for (int i = 0; i < beside; i++) {
+				addWarning(font, SkillBarWarnings.x(rowsRight), y, heights[i], wrapped.get(i));
+				y += heights[i];
+			}
+		}
+		int roomUnder = SkillBarWarnings.textRoomUnder(getX(), screenWidth, UiLook.classic());
+		int y = getY() + controlsHeight + 4;
+		for (Component warning : warningLines.subList(beside, warningLines.size())) {
+			List<FormattedCharSequence> lines = CjkText.split(font, warning, roomUnder);
+			int height = SkillBarWarnings.height(lines.size(), font.lineHeight);
+			addWarning(font, getX(), y, height, lines);
+			y += height;
+		}
+	}
+
+	private void addWarning(Font font, int x, int y, int height, List<FormattedCharSequence> lines) {
+		int widest = lines.stream().mapToInt(font::width).max().orElse(0);
+		warnings.add(new WarningUI(x, y, SkillBarWarnings.TEXT_X + widest, height, lines));
 	}
 
 	private static boolean isPrimaryClick(ClientKey key) {
@@ -794,28 +968,6 @@ public class PowerHudControlsElement extends HudElement {
 		shown.sprite = abilitySprites.getAbilityIcon(temporal.spriteId(),
 				base.abilityId.powerClass() == PowerClass.STAND ? standSkin : null);
 		return shown;
-	}
-
-	/**
-	 * R773 FE redo: while a fully charged session runs, the line under its hotbar tells the rest of the rule (TemporalSlotHint):
-	 * the Temporary Cancels left under the variation key, or the time kept for Swift under the plain key.
-	 */
-	private static void applyTemporalHint(HotbarUILine hotbarUI, @Nullable TemporalSuspensionClientState.Slot temporal,
-			ClientKey hotbarKey) {
-		hotbarUI.hintDimmed = false;
-		if (temporal == null) {
-			return;
-		}
-		TemporalSlotHint.Hint hint = TemporalSlotHint.of(temporal.snapshot());
-		if (hint.kind() == TemporalSlotHint.Kind.NONE) {
-			return;
-		}
-		boolean stored = hint.kind() == TemporalSlotHint.Kind.STORED;
-		Component keyName = getKeyName(hotbarKey, stored ? InputModifier.NONE : InputModifier.VARIATION);
-		Component action = temporalActionName(temporal,
-				stored ? TemporalSuspension.Action.SWIFT : TemporalSuspension.Action.TEMP_CANCEL);
-		hotbarUI.switchHint = Component.translatable(hint.translationKey(), keyName, action, hint.value());
-		hotbarUI.hintDimmed = hint.dimmed();
 	}
 
 	/** A temporal action's name as its Stand's skin words it (as Ability#abilityName does), else the language's. */
@@ -917,7 +1069,9 @@ public class PowerHudControlsElement extends HudElement {
 		boolean controlsEnabled = !InputHandler.inputsDisabled;
 		int alpha = controlsEnabled ? BlitFloat.NO_TINT : 0x40FFFFFF;
 		textColor &= alpha;
-		
+		boolean steel = !UiLook.classic();
+		RunningRims.prepare(this.binds, this.hotbars, mc, partialTick);
+
 		for (BindUI bind : this.binds) {
 			GuiIcon hotbarSprite = getHotbarSprite(bind.slotCount());
 			if (hotbarSprite != null) {
@@ -945,18 +1099,28 @@ public class PowerHudControlsElement extends HudElement {
 
 				RenderSystem.enableBlend();
 				RenderSystem.defaultBlendFunc();
-				hotbarSprite.render(guiGraphics.pose(), x - 14, y - 14, alpha);
+				if (!steel) {
+					renderClassicBindRow(guiGraphics, bind, x, y, mc, alpha);
+				}
+				else {
+					renderSteelBindRow(guiGraphics, bind, x, y, mc, partialTick, alpha, controlsEnabled);
+					x = x0;
+					y = y0;
+					continue;
+				}
 
 				for (Map.Entry<InputMethod, AbilityBindUI> abilitySprite : bind.abilities.entrySet()) {
 					AbilityBindUI ability = abilitySprite.getValue();
-					boolean heldReadyToFire = renderHeldReadyToFire(guiGraphics, x, y, ability, mc);
-					if (!heldReadyToFire) {
-						renderRunningWithStandRecalled(guiGraphics, x, y, ability, mc);
+					boolean heldReadyToFire = slotHeldReadyToFire(ability, mc);
+					if (!heldReadyToFire && goesOn(ability, mc)) {
+						fillRunningWithStandRecalled(guiGraphics, x, y);
 					}
 					ItemStack claimingItem = HeldItemButtonClaims.claimingItem(mc.player, claimedButton(ability.key));
 					if (!claimingItem.isEmpty()) {
 						// the held item takes this button's press: its slot shows the item, not the Stand move
-						GuiItemIcon.render(guiGraphics, null, claimingItem, x + 3, y + 3, alpha);
+						if (!renderClaimPicture(guiGraphics, mc, ability, claimingItem, x + 3, y + 3, alpha)) {
+							GuiItemIcon.render(guiGraphics, null, claimingItem, x + 3, y + 3, alpha);
+						}
 						RenderSystem.enableBlend();
 						RenderSystem.defaultBlendFunc();
 					}
@@ -964,15 +1128,7 @@ public class PowerHudControlsElement extends HudElement {
 						renderAbility(guiGraphics, x, y, ability, mc, partialTick, alpha);
 					}
 
-					boolean isClicked = controlsEnabled && switch (ability.inputMethod) {
-						case CLICK -> {
-							yield modInput.wasKeyClickedRecently(ability.key);
-						}
-						case HOLD -> {
-							HeldKeyTimer heldKeyTimer = modInput.getHeldKeyTimer(ability.key);
-							yield heldKeyTimer != null && heldKeyTimer.isDefinitelyHold();
-						}
-					};
+					boolean isClicked = controlsEnabled && isPressed(ability, modInput);
 					AbilityConditionCheck condition = ability.ability;
 					Power<?> power = ClientPowerCache.getPower(
 							condition.ability.abilityId.powerClass());
@@ -986,11 +1142,10 @@ public class PowerHudControlsElement extends HudElement {
 													.DIRECT_BIND_ACTIVE,
 											alpha);
 					int frameTint = selectionTint.isPresent() ? selectionTint.getAsInt() : alpha;
-					if (heldReadyToFire) {
-						frameTint = ARGB32.multiply(alpha, GREEN_SELECTION);
-					}
-					if (selectionTint.isPresent() || isClicked) {
-						HOTBAR_SELECTION.render(guiGraphics.pose(), x - 15, y - 15, frameTint);
+					ability.framed = selectionTint.isPresent() || isClicked;
+					if (ability.framed) {
+						boolean green = classicGreen(heldReadyToFire, frameTint, alpha);
+						ClassicHotbar.drawSelection(guiGraphics.pose(), green, x, y, green ? alpha : frameTint);
 					}
 					renderTemporalHoldBorder(guiGraphics, x, y, ability, partialTick, alpha);
 
@@ -1006,6 +1161,7 @@ public class PowerHudControlsElement extends HudElement {
 				y = y0;
 			}
 		}
+		RunningRims.drawOnKeys(guiGraphics, this.binds, x, y, alpha);
 
 		for (HotbarUILine hotbar : this.hotbars) {
 			int x0 = x;
@@ -1024,61 +1180,71 @@ public class PowerHudControlsElement extends HudElement {
 
 				RenderSystem.enableBlend();
 				RenderSystem.defaultBlendFunc();
-				hotbarSprite.render(guiGraphics.pose(), x - 14, y - 14, alpha);
+				if (!steel) {
+					renderClassicHotbarRow(guiGraphics, hotbar, x, y, mc, alpha);
+				}
+				else {
+					renderSteelHotbarRow(guiGraphics, hotbar, x, y, mc, partialTick, alpha, controlsEnabled);
+				}
 				renderOverflowMarkers(guiGraphics, hotbar, x, y, textColor);
 
-				for (HotbarSlotUI slot : hotbar.slots) {
-					boolean heldReadyToFire = slot.sprite != null
-							&& renderHeldReadyToFire(guiGraphics, x, y, slot.sprite, mc);
-					if (slot.sprite != null && !heldReadyToFire) {
-						renderRunningWithStandRecalled(guiGraphics, x, y, slot.sprite, mc);
-					}
-					if (slot.sprite != null) {
-						renderAbility(guiGraphics, x, y, slot.sprite, mc, partialTick, alpha);
-					}
-					if (slot == hotbar.selected) {
-						int selectionTint = alpha;
+				if (!steel) {
+					for (HotbarSlotUI slot : hotbar.slots) {
+						boolean heldReadyToFire = slot.sprite != null
+								&& slotHeldReadyToFire(slot.sprite, mc);
+						if (slot.sprite != null && !heldReadyToFire && goesOn(slot.sprite, mc)) {
+							fillRunningWithStandRecalled(guiGraphics, x, y);
+						}
 						if (slot.sprite != null) {
-							AbilityConditionCheck ability =
-									slot.sprite.ability;
-							Power<?> power = ClientPowerCache.getPower(
-									ability.ability.abilityId.powerClass());
-							selectionTint =
-									AbilitySelectionVisualPolicies
-											.selectionTint(
-													ability.ability,
-													power,
-													drawnCondition(ability),
-													AbilitySelectionSurface
-															.HOTBAR_SELECTED,
-													alpha);
+							renderAbility(guiGraphics, x, y, slot.sprite, mc, partialTick, alpha);
 						}
-						if (heldReadyToFire) {
-							selectionTint = ARGB32.multiply(alpha, GREEN_SELECTION);
+						if (slot.extra != null) {
+							renderClassicExtraSlot(guiGraphics, x, y, mc, slot.extra, alpha);
 						}
-						selectionTint = yieldedSelectionTint(hotbar, selectionTint);
-						HOTBAR_SELECTION.render(
-								guiGraphics.pose(),
-								x - 15,
-								y - 15,
-								selectionTint);
+						if (slot == hotbar.selected) {
+							int selectionTint = alpha;
+							if (slot.sprite != null) {
+								AbilityConditionCheck ability =
+										slot.sprite.ability;
+								Power<?> power = ClientPowerCache.getPower(
+										ability.ability.abilityId.powerClass());
+								selectionTint =
+										AbilitySelectionVisualPolicies
+												.selectionTint(
+														ability.ability,
+														power,
+														drawnCondition(ability),
+														AbilitySelectionSurface
+																.HOTBAR_SELECTED,
+														alpha);
+							}
+							boolean green = classicGreen(heldReadyToFire, selectionTint, alpha);
+							ClassicHotbar.drawSelection(guiGraphics.pose(), green, x, y,
+									yieldedSelectionTint(hotbar, green ? alpha : selectionTint));
 						
-						if (controlsEnabled && hotbar.highlight) {
-							float time = modInput.getHotbarsSelectionTime();
-							int highlightAlpha = (int) (ClientUtil.getHighlightAlpha(time + 20F, 40F, 40F, 0.25F, 0.5F) * 255F);
-							guiGraphics.fill(x - 1, y - 1, x + 23, y + 23, ARGB.white(highlightAlpha));
-							RenderSystem.enableBlend();
+							if (controlsEnabled && hotbar.highlight) {
+								float time = modInput.getHotbarsSelectionTime();
+								int highlightAlpha = (int) (ClientUtil.getHighlightAlpha(time + 20F, 40F, 40F, 0.25F, 0.5F) * 255F);
+								guiGraphics.fill(x - 1, y - 1, x + 23, y + 23, ARGB.white(highlightAlpha));
+								RenderSystem.enableBlend();
 //							ClientUtil.fillSingleRect(x + hotbarFold.getSlotWithIndex(selected).pos - 4, y - 4, 24, 23, 255, 255, 255, highlightAlpha);
+							}
+							if (slot.sprite != null) {
+								RunningRims.draw(guiGraphics, x, y, slot.sprite, true, alpha);
+							}
+							if (slot.extra != null) {
+								RunningRims.drawClassic(guiGraphics, x, y, slot.extra, true, alpha);
+							}
 						}
+						if (slot.sprite != null) {
+							renderTemporalHoldBorder(guiGraphics, x, y, slot.sprite, partialTick, alpha);
+						}
+						x += SLOT_WIDTH;
 					}
-					if (slot.sprite != null) {
-						renderTemporalHoldBorder(guiGraphics, x, y, slot.sprite, partialTick, alpha);
-					}
-					x += SLOT_WIDTH;
 				}
 
 				x = x0;
-				y += SLOT_HEIGHT + 4;
+				y += hotbar.textOverSlots ? -NUMBERS_RISE : SLOT_HEIGHT + 4;
 				if (hotbar.isSelectingAbility) {
 					x += 18 + hotbar.slotsX() - hotbar.keybindWidth;
 					for (HotbarSlotUI slot : hotbar.slots) {
@@ -1091,9 +1257,8 @@ public class PowerHudControlsElement extends HudElement {
 					x = x0;
 				}
 				else if (hotbar.switchHint != null) {
-					guiGraphics.drawString(font, hotbar.switchHint, x, y, TemporalSlotHint.colour(textColor, hotbar.hintDimmed));
+					guiGraphics.drawString(font, hotbar.switchHint, x, y, textColor);
 				}
-				y += font.lineHeight + 4;
 			}
 
 			x = x0;
@@ -1106,6 +1271,17 @@ public class PowerHudControlsElement extends HudElement {
 
 	/** Arrows beside a compact bar where it hides slots; slotsX is where its first slot starts. */
 	private static void renderOverflowMarkers(GuiGraphics guiGraphics, HotbarUILine hotbar, int slotsX, int y, int colour) {
+		if (!UiLook.classic()) {
+			// the R775 arrows keep their own light colour and ink outline, dimmed with the bar
+			int tint = colour | 0xFFFFFF;
+			if (hotbar.hiddenBefore) {
+				SkillBarArt.arrow(guiGraphics.pose(), slotsX, y, hotbar.slots.size(), true, tint);
+			}
+			if (hotbar.hiddenAfter) {
+				SkillBarArt.arrow(guiGraphics.pose(), slotsX, y, hotbar.slots.size(), false, tint);
+			}
+			return;
+		}
 		int markerY = y + (SLOT_HEIGHT - CompactStandHotbarWindow.MARKER_HEIGHT) / 2;
 		if (hotbar.hiddenBefore) {
 			fillMarker(guiGraphics, slotsX - CompactStandHotbarWindow.MARKER_WIDTH, markerY, true, colour);
@@ -1144,42 +1320,65 @@ public class PowerHudControlsElement extends HudElement {
 		x += row.keybindWidth;
 		RenderSystem.enableBlend();
 		RenderSystem.defaultBlendFunc();
-		getHotbarSprite(slots.size()).render(guiGraphics.pose(), x - 14, y - 14, alpha);
-		for (int i = 0; i < slots.size(); i++) {
-			SkillBarExtraRow.Slot slot = slots.get(i);
-			RenderSystem.enableBlend();
-			RenderSystem.defaultBlendFunc();
-			BlitFloat.blit(guiGraphics.pose(), mc, slot.icon(), x + 3, y + 3, 16, 16, 0,
-					slot.usable() ? alpha : ARGB32.multiply(alpha, UNUSABLE_ICON_TINT));
-			renderCooldownFill(guiGraphics, x, y, slot.cooldown());
-			RenderSystem.enableBlend();
-			RenderSystem.defaultBlendFunc();
-			if (i == row.selected) {
-				int frameTint = row.focused ? alpha : ARGB32.multiply(alpha, OTHER_ROW_SELECTION_TINT);
-				HOTBAR_SELECTION.render(guiGraphics.pose(), x - 15, y - 15, frameTint);
-				if (controlsEnabled && row.highlight) {
-					float time = InputHandler.getInstance().getHotbarsSelectionTime();
-					int highlightAlpha = (int) (ClientUtil.getHighlightAlpha(time + 20F, 40F, 40F, 0.25F, 0.5F) * 255F);
-					guiGraphics.fill(x - 1, y - 1, x + 23, y + 23, ARGB.white(highlightAlpha));
-					RenderSystem.enableBlend();
+		if (!UiLook.classic()) {
+			renderSteelExtraRow(guiGraphics, row, x, y, mc, alpha, controlsEnabled);
+		}
+		else {
+			ClassicHotbar.drawRow(guiGraphics.pose(), x, y, slots.size(), null, alpha);
+			for (int i = 0; i < slots.size(); i++) {
+				if (i != row.selected) {
+					RunningRims.drawClassic(guiGraphics, x + i * SLOT_WIDTH, y, slots.get(i), false, alpha);
 				}
 			}
-			x += SLOT_WIDTH;
+			for (int i = 0; i < slots.size(); i++) {
+				SkillBarExtraRow.Slot slot = slots.get(i);
+				renderClassicExtraSlot(guiGraphics, x, y, mc, slot, alpha);
+				if (i == row.selected) {
+					int frameTint = row.focused ? alpha : ARGB32.multiply(alpha, OTHER_ROW_SELECTION_TINT);
+					ClassicHotbar.drawSelection(guiGraphics.pose(), false, x, y, frameTint);
+					if (controlsEnabled && row.highlight) {
+						float time = InputHandler.getInstance().getHotbarsSelectionTime();
+						int highlightAlpha = (int) (ClientUtil.getHighlightAlpha(time + 20F, 40F, 40F, 0.25F, 0.5F) * 255F);
+						guiGraphics.fill(x - 1, y - 1, x + 23, y + 23, ARGB.white(highlightAlpha));
+						RenderSystem.enableBlend();
+					}
+					RunningRims.drawClassic(guiGraphics, x, y, slot, true, alpha);
+				}
+				x += SLOT_WIDTH;
+			}
 		}
-		y += SLOT_HEIGHT + 4;
+		int underY = y + SLOT_HEIGHT + 4;
 		if (row.selecting) {
 			x = x0 + 18;
 			for (int numberKey : row.numberKeys) {
 				String label = InputHandler.getInstance().hotbarNumberKeyLabel(numberKey);
 				if (label != null) {
-					guiGraphics.drawString(font, label, x, y, textColor);
+					guiGraphics.drawString(font, label, x, row.textOverSlots ? y - NUMBERS_RISE : underY, textColor);
 				}
 				x += SLOT_WIDTH;
 			}
 		}
-		else {
-			guiGraphics.drawString(font, fitted(font, row.active.row().title(), EXTRA_ROW_TITLE_WIDTH), x0, y, textColor);
+		if (row.showsTitle()) {
+			guiGraphics.drawString(font, fitted(font, row.active.row().title(), EXTRA_ROW_TITLE_WIDTH), x0, underY, textColor);
 		}
+	}
+
+	/**
+	 * What stands in an add-on's slot in the classic look: its icon, dim while it cannot be used, before the gold of a skill that
+	 * goes on while the slot's does, under the cooldown's fill.
+	 */
+	private static void renderClassicExtraSlot(GuiGraphics guiGraphics, int x, int y, Minecraft mc, SkillBarExtraRow.Slot slot, int alpha) {
+		boolean goesOn = slot.timeLeft() > 0;
+		if (goesOn) {
+			fillRunningWithStandRecalled(guiGraphics, x, y);
+		}
+		RenderSystem.enableBlend();
+		RenderSystem.defaultBlendFunc();
+		BlitFloat.blit(guiGraphics.pose(), mc, slot.icon(), x + 3, y + 3, 16, 16, 0,
+				goesOn || slot.usable() ? alpha : ARGB32.multiply(alpha, unusableIconTint()));
+		renderCooldownFill(guiGraphics, x, y, slot.cooldown());
+		RenderSystem.enableBlend();
+		RenderSystem.defaultBlendFunc();
 	}
 
 	/** The text cut to the width with an ellipsis, whole when it fits. */
@@ -1192,29 +1391,25 @@ public class PowerHudControlsElement extends HudElement {
 		return Language.getInstance().getVisualOrder(FormattedText.composite(cut, ellipsis));
 	}
 
-	private void renderWarnings(int x, int y, GuiGraphics guiGraphics, Font font, int alpha) {
-		if (warningLines.isEmpty()) return;
-
+	private void renderWarnings(GuiGraphics guiGraphics, Font font, int alpha) {
 		int textColor = ARGB32.multiply(0xFFFF5555, alpha);
-		for (Component warning : warningLines) {
-			WARNING_ICON.render(guiGraphics.pose(), x, y - 2, alpha);
-			guiGraphics.drawString(font, warning, x + 18, y + 2, textColor);
-			y += 16;
+		for (WarningUI warning : warnings) {
+			WARNING_ICON.render(guiGraphics.pose(), warning.x(), warning.y() + (warning.height() - SkillBarWarnings.ROW) / 2, alpha);
+			int y = warning.y() + (warning.height() - warning.lines().size() * font.lineHeight + 1) / 2;
+			for (FormattedCharSequence line : warning.lines()) {
+				guiGraphics.drawString(font, line, warning.x() + SkillBarWarnings.TEXT_X, y, textColor);
+				y += font.lineHeight;
+			}
 		}
 	}
 
 	/*
-	 * 1.16 renderActionIcon: a hold-to-fire action held past its getHoldDurationToFire (heldReadyToFire) filled its slot
-	 * green at the icon's position less 2, 20 by 20, before the icon was drawn; renderAbility draws the icon at x + 3.
+	 * 1.16 ActionsOverlayGui.renderActionIcon: a hold-to-fire action held past its getHoldDurationToFire (heldReadyToFire)
+	 * filled its slot green behind its icon. The classic look draws that slot and its selection from the official green
+	 * sheet (classicGreen), the R775 look turns its rim green (steelRim).
 	 */
-	private static boolean renderHeldReadyToFire(GuiGraphics guiGraphics, int x, int y, AbilityBindUI abilityUi, Minecraft mc) {
-		if (mc.player == null || !abilityUi.ability.ability.isHeldReadyToFire(mc.player)) {
-			return false;
-		}
-		guiGraphics.fill(x + 1, y + 1, x + 21, y + 21, HELD_READY_TO_FIRE_FILL);
-		RenderSystem.enableBlend();
-		RenderSystem.defaultBlendFunc();
-		return true;
+	private static boolean slotHeldReadyToFire(AbilityBindUI abilityUi, Minecraft mc) {
+		return mc.player != null && abilityUi.ability.ability.isHeldReadyToFire(mc.player);
 	}
 
 	@Nullable
@@ -1223,19 +1418,330 @@ public class PowerHudControlsElement extends HudElement {
 				: InputHandler.RMB.equals(key) ? HeldItemButtonClaims.Button.RIGHT : null;
 	}
 
+	/** Draws the picture the held item's claim gives for this way of pressing the button; false when it gives none. */
+	private static boolean renderClaimPicture(GuiGraphics guiGraphics, Minecraft mc, AbilityBindUI ability, ItemStack claimingItem,
+			int iconX, int iconY, int alpha) {
+		ResourceLocation picture = HeldItemButtonClaims.claimingPicture(mc.player, claimingItem, claimedButton(ability.key), ability.inputMethod);
+		if (picture == null) {
+			return false;
+		}
+		RenderSystem.enableBlend();
+		RenderSystem.defaultBlendFunc();
+		BlitFloat.blit(guiGraphics.pose(), mc, picture, iconX, iconY, SkillSprite.ICON_SIZE, SkillSprite.ICON_SIZE, 0, alpha);
+		return true;
+	}
+
 	/*
 	 * The owner's 收回仍持續: a skill that goes on with its Stand recalled (Ability#cl_runsWithStandRecalled) has its slot
-	 * lit while the Stand is away, behind the icon as the held-ready fill, in gold.
+	 * lit while the Stand is away: behind the icon in gold in the classic look, by its jade rim in the R775 one. So has one
+	 * whose time runs (RunningRim), which is lit with the Stand out too.
 	 */
-	private static void renderRunningWithStandRecalled(GuiGraphics guiGraphics, int x, int y, AbilityBindUI abilityUi, Minecraft mc) {
+	private static boolean runsWithStandRecalled(AbilityBindUI abilityUi, Minecraft mc) {
 		Ability ability = abilityUi.ability.ability;
-		if (mc.player == null || !showsRunningWithStandRecalled(StandUtil.getSummonedStand(mc.player) != null,
-				ability.abilityId.powerClass() == PowerClass.STAND, () -> ability.cl_runsWithStandRecalled(mc.player))) {
-			return;
-		}
+		return mc.player != null && showsRunningWithStandRecalled(StandUtil.getSummonedStand(mc.player) != null,
+				ability.abilityId.powerClass() == PowerClass.STAND,
+				() -> abilityUi.timeLeft > 0 || ability.cl_runsWithStandRecalled(mc.player));
+	}
+
+	/** The classic look has one sign for both, the gold behind the icon. */
+	private static boolean goesOn(AbilityBindUI ability, Minecraft mc) {
+		return ability.timeLeft > 0 || runsWithStandRecalled(ability, mc);
+	}
+
+	private static void fillRunningWithStandRecalled(GuiGraphics guiGraphics, int x, int y) {
 		guiGraphics.fill(x + 1, y + 1, x + 21, y + 21, RUNNING_WITH_STAND_RECALLED_FILL);
 		RenderSystem.enableBlend();
 		RenderSystem.defaultBlendFunc();
+	}
+
+	private static boolean isPressed(AbilityBindUI ability, InputHandler input) {
+		return switch (ability.inputMethod) {
+			case CLICK -> input.wasKeyClickedRecently(ability.key);
+			case HOLD -> {
+				HeldKeyTimer heldKeyTimer = input.getHeldKeyTimer(ability.key);
+				yield heldKeyTimer != null && heldKeyTimer.isDefinitelyHold();
+			}
+		};
+	}
+
+	/** The same for the R775 look, where a slot also shows its key held down ({@link SkillBarFrames#pressed}). */
+	private static boolean isPressedOrHeld(AbilityBindUI ability, boolean oneSlot, InputHandler input) {
+		return SkillBarFrames.pressed(isPressed(ability, input), input.isHeld(ability.key, null), oneSlot);
+	}
+
+	/** A key's row in the R775 look: the connected row, the rims of what its slots do, their icons, what their lower edges say. */
+	private static void renderSteelBindRow(GuiGraphics guiGraphics, BindUI bind, int x, int y, Minecraft mc, float partialTick,
+			int alpha, boolean controlsEnabled) {
+		SkillBarArt.row(guiGraphics.pose(), x, y, bind.slotCount(), SkillFrames.Material.STONE, alpha);
+		for (AbilityBindUI ability : bind.abilities.values()) {
+			ability.pressed = controlsEnabled && isPressedOrHeld(ability, bind.abilities.size() == 1, InputHandler.getInstance());
+			ability.rim = steelRim(ability, false, selectionTint(ability, AbilitySelectionSurface.DIRECT_BIND_ACTIVE, alpha).isPresent(), mc);
+		}
+		for (int layer = 0; layer < 2; layer++) {
+			int slotX = x;
+			for (AbilityBindUI ability : bind.abilities.values()) {
+				renderSteelRim(guiGraphics, slotX, y, ability.rim, layer == 1, alpha);
+				slotX += SLOT_WIDTH;
+			}
+		}
+		for (AbilityBindUI ability : bind.abilities.values()) {
+			ItemStack claimingItem = HeldItemButtonClaims.claimingItem(mc.player, claimedButton(ability.key));
+			if (!claimingItem.isEmpty()) {
+				// the held item takes this button's press: its slot shows the item, not the Stand move
+				if (!renderClaimPicture(guiGraphics, mc, ability, claimingItem, x + SkillSprite.ICON_OFFSET, iconY(y, ability), alpha)) {
+					GuiItemIcon.render(guiGraphics, null, claimingItem, x + SkillSprite.ICON_OFFSET, iconY(y, ability), alpha);
+				}
+				RenderSystem.enableBlend();
+				RenderSystem.defaultBlendFunc();
+			}
+			else {
+				renderSteelIcon(guiGraphics, x, y, ability, false, partialTick, alpha);
+				renderOpenerEdge(guiGraphics, x, y, ability, partialTick, alpha);
+			}
+			renderTemporalHoldBorder(guiGraphics, x, y, ability, partialTick, alpha);
+			x += SLOT_WIDTH;
+		}
+		if (!bind.standItem.isEmpty()) {
+			guiGraphics.renderItem(bind.standItem, x + SkillSprite.ICON_OFFSET, y + SkillSprite.ICON_OFFSET);
+			RenderSystem.enableBlend();
+			RenderSystem.defaultBlendFunc();
+		}
+	}
+
+	/** A hotbar's row in the R775 look, as a key's; the chosen slot's gold frame over every other one, what it does over that. */
+	private static void renderSteelHotbarRow(GuiGraphics guiGraphics, HotbarUILine hotbar, int x, int y, Minecraft mc,
+			float partialTick, int alpha, boolean controlsEnabled) {
+		SkillBarArt.row(guiGraphics.pose(), x, y, hotbar.slots.size(), SkillFrames.Material.STONE, alpha);
+		for (HotbarSlotUI slot : hotbar.slots) {
+			AbilityBindUI ability = slot.sprite;
+			if (ability != null) {
+				boolean chosen = slot == hotbar.selected;
+				ability.pressed = chosen && !hotbar.yieldsUseKey && controlsEnabled
+						&& isPressedOrHeld(ability, true, InputHandler.getInstance());
+				ability.rim = steelRim(ability, isLocked(slot), chosen && hotbarSelectionTint(ability, alpha).isPresent(), mc);
+			}
+			slot.extraPressed = slot.extra != null && slot == hotbar.selected && controlsEnabled && hotbar.source != null
+					&& InputHandler.getInstance().wasKeyClickedRecently(hotbar.source.useAbilityKey.getKey());
+		}
+		for (int layer = 0; layer < 2; layer++) {
+			int slotX = x;
+			for (HotbarSlotUI slot : hotbar.slots) {
+				renderSteelRim(guiGraphics, slotX, y, slot.rim(), layer == 1, alpha);
+				slotX += SLOT_WIDTH;
+			}
+		}
+		int slotX = x;
+		for (HotbarSlotUI slot : hotbar.slots) {
+			if (slot.sprite != null) {
+				renderSteelIcon(guiGraphics, slotX, y, slot.sprite, isLocked(slot), partialTick, alpha);
+			}
+			if (slot.extra != null) {
+				renderSteelExtraIcon(guiGraphics, slotX, y, mc, slot.extra, slot.extraPressed, alpha);
+			}
+			slotX += SLOT_WIDTH;
+		}
+		RunningRims.drawOnOthers(guiGraphics, hotbar, x, y, alpha);
+		int chosen = hotbar.selected != null ? hotbar.slots.indexOf(hotbar.selected) : -1;
+		if (chosen >= 0) {
+			AbilityBindUI ability = hotbar.selected.sprite;
+			int chosenX = x + chosen * SLOT_WIDTH;
+			if (RunningRims.replacesChosen(ability)) {
+				RunningRims.draw(guiGraphics, chosenX, y, ability, true, alpha);
+				renderOverChosen(guiGraphics, chosenX, y, ability.rim, alpha);
+			}
+			else {
+				renderChosen(guiGraphics, chosenX, y, hotbar.selected.rim(), controlsEnabled && hotbar.highlight,
+						yieldedSelectionTint(hotbar, alpha), alpha);
+			}
+		}
+		for (HotbarSlotUI slot : hotbar.slots) {
+			if (slot.sprite != null) {
+				renderOpenerEdge(guiGraphics, x, y, slot.sprite, partialTick, alpha);
+				renderTemporalHoldBorder(guiGraphics, x, y, slot.sprite, partialTick, alpha);
+			}
+			if (slot.extra != null) {
+				renderExtraTimeLeft(guiGraphics, x, y, slot.extra, alpha);
+			}
+			if (isLocked(slot)) {
+				SkillBarArt.padlock(guiGraphics.pose(), x, y, alpha);
+			}
+			x += SLOT_WIDTH;
+		}
+	}
+
+	/** An add-on's row in the R775 look. */
+	private static void renderSteelExtraRow(GuiGraphics guiGraphics, ExtraRowUI row, int x, int y, Minecraft mc, int alpha,
+			boolean controlsEnabled) {
+		List<SkillBarExtraRow.Slot> slots = row.active.row().slots();
+		SkillBarArt.row(guiGraphics.pose(), x, y, slots.size(), SkillFrames.Material.STONE, alpha);
+		for (int layer = 0; layer < 2; layer++) {
+			for (int i = 0; i < slots.size(); i++) {
+				renderSteelRim(guiGraphics, x + i * SLOT_WIDTH, y, SkillBarFrames.extraRim(slots.get(i), false), layer == 1, alpha);
+			}
+		}
+		for (int i = 0; i < slots.size(); i++) {
+			renderSteelExtraIcon(guiGraphics, x + i * SLOT_WIDTH, y, mc, slots.get(i), false, alpha);
+		}
+		if (row.selected >= 0 && row.selected < slots.size()) {
+			renderChosen(guiGraphics, x + row.selected * SLOT_WIDTH, y, null, controlsEnabled && row.highlight,
+					row.focused ? alpha : ARGB32.multiply(alpha, OTHER_ROW_SELECTION_TINT), alpha);
+		}
+		for (int i = 0; i < slots.size(); i++) {
+			renderExtraTimeLeft(guiGraphics, x + i * SLOT_WIDTH, y, slots.get(i), alpha);
+		}
+	}
+
+	/** The icon of an add-on's slot in the R775 look, as the bar's own: a pixel lower while pressed, the rows that still cool grey. */
+	private static void renderSteelExtraIcon(GuiGraphics guiGraphics, int x, int y, Minecraft mc, SkillBarExtraRow.Slot slot,
+			boolean pressed, int alpha) {
+		int iconX = x + SkillSprite.ICON_OFFSET;
+		int iconY = y + SkillSprite.ICON_OFFSET + (pressed ? SkillSprite.PRESSED_DROP : 0);
+		int tint = SkillBarFrames.extraSlotUsable(slot) ? alpha : ARGB32.multiply(alpha, UNUSABLE_ICON_TINT);
+		CoolingIcon.draw(guiGraphics, iconX, iconY, slot.cooldown(), () -> BlitFloat.blit(guiGraphics.pose(), mc, slot.icon(),
+				iconX, iconY, SkillSprite.ICON_SIZE, SkillSprite.ICON_SIZE, 0, tint));
+	}
+
+	/** What is left of the time of an add-on's slot that goes on, in its lower edge and over the chosen frame's. */
+	private static void renderExtraTimeLeft(GuiGraphics guiGraphics, int x, int y, SkillBarExtraRow.Slot slot, int alpha) {
+		if (slot.timeLeft() > 0) {
+			SkillBarArt.timeEdge(guiGraphics.pose(), x, y, slot.timeLeft(), alpha);
+		}
+	}
+
+	/** Shown but not selectable: a locked ability ("Show locked abilities"). An add-on's slot past the number keys is not. */
+	private static boolean isLocked(HotbarSlotUI slot) {
+		return slot.extra == null && slot.numberKey < 0;
+	}
+
+	/** The rim of a slot in the R775 look, by what it is doing; null at rest, when the row's own frame is all there is. */
+	@Nullable
+	private static SkillSprite steelRim(AbilityBindUI ability, boolean locked, boolean active, Minecraft mc) {
+		boolean heldReadyToFire = slotHeldReadyToFire(ability, mc);
+		return SkillBarFrames.rim(locked, heldReadyToFire, ability.pressed, !heldReadyToFire && runsWithStandRecalled(ability, mc),
+				active || ability.timeLeft > 0, slotUsable(ability), SkillBarFrames.heldLit(Util.getMillis()));
+	}
+
+	private static void renderSteelRim(GuiGraphics guiGraphics, int x, int y, @Nullable SkillSprite rim, boolean over, int alpha) {
+		if (rim != null && SkillBarFrames.liesOver(rim) == over) {
+			SkillBarArt.draw(guiGraphics.pose(), rim, x, y, alpha);
+		}
+	}
+
+	/** A slot's icon in the R775 look: a pixel lower while pressed, the rows its cooldown still holds back grey. */
+	private static void renderSteelIcon(GuiGraphics guiGraphics, int x, int y, AbilityBindUI abilityUi, boolean locked,
+			float partialTick, int alpha) {
+		Ability ability = abilityUi.ability.ability;
+		Power<?> power = ClientPowerCache.getPower(ability.abilityId.powerClass());
+		int tint = locked ? ARGB32.multiply(alpha, LOCKED_ICON_TINT) : slotColor(alpha, abilityUi);
+		int iconX = x + SkillSprite.ICON_OFFSET;
+		int iconY = iconY(y, abilityUi);
+		CoolingIcon.draw(guiGraphics, iconX, iconY, cooldownRatio(ability, power, partialTick),
+				() -> ability.renderAbilityIcon(power, guiGraphics, abilityUi.sprite, iconX, iconY, tint));
+		if (showsReturnArrow(abilityUi.temporal)) {
+			SkillBarArt.returnOutline(guiGraphics.pose(), iconX, iconY, tint);
+		}
+		// item icons end with blending off
+		RenderSystem.enableBlend();
+		RenderSystem.defaultBlendFunc();
+	}
+
+	/** Whether the slot shows a ready Temporary Cancel, the icon with the white arrow. One icon for both its states has none. */
+	private static boolean showsReturnArrow(@Nullable TemporalSuspensionClientState.Slot temporal) {
+		return temporal != null && temporal.spriteId().equals(temporal.icons().temporaryCancel())
+				&& !temporal.icons().temporaryCancel().equals(temporal.icons().temporaryCancelLocked());
+	}
+
+	private static int iconY(int y, AbilityBindUI ability) {
+		return y + SkillSprite.ICON_OFFSET + (ability.pressed ? SkillSprite.PRESSED_DROP : 0);
+	}
+
+	/** How far a locked Temporary Cancel's opener is, in its slot's lower edge. A cooldown is the icon's alone (owner 12-22). */
+	private static void renderOpenerEdge(GuiGraphics guiGraphics, int x, int y, AbilityBindUI abilityUi, float partialTick, int alpha) {
+		float opened = openerShare(abilityUi, partialTick);
+		if (opened >= 0) {
+			SkillBarArt.openerEdge(guiGraphics.pose(), x, y, 1 - opened, alpha);
+		}
+	}
+
+	/**
+	 * The gold frame of the chosen slot, sunk with its key, and over it what else the slot does, which the frame hides
+	 * ({@code rim}). While the bar selects, the gold goes down and up in steps.
+	 */
+	private static void renderChosen(GuiGraphics guiGraphics, int x, int y, @Nullable SkillSprite rim, boolean selecting, int tint,
+			int alpha) {
+		int light = selecting ? SkillBarFrames.chosenPulse(InputHandler.getInstance().getHotbarsSelectionTime()) : BlitFloat.NO_TINT;
+		SkillBarArt.chosen(guiGraphics.pose(), x, y, rim == SkillSprite.PRESSED, ARGB32.multiply(tint, light));
+		renderOverChosen(guiGraphics, x, y, rim, alpha);
+	}
+
+	private static void renderOverChosen(GuiGraphics guiGraphics, int x, int y, @Nullable SkillSprite rim, int alpha) {
+		SkillSprite over = SkillBarFrames.overChosen(rim);
+		if (over != null) {
+			SkillBarArt.overChosen(guiGraphics.pose(), x, y, over, alpha);
+		}
+	}
+
+	/**
+	 * The classic look's green, the official port's green sheet (DrawHotbar), for 1.16's cues: a slot held ready to fire,
+	 * and a selection a policy tints green (greenSelection); the sheet's green is drawn untinted.
+	 */
+	static boolean classicGreen(boolean heldReadyToFire, int selectionTint, int alpha) {
+		return heldReadyToFire || selectionTint == ARGB32.multiply(alpha, GREEN_SELECTION);
+	}
+
+	/** A key's classic row, cut per slot: a slot green as its selection would be (classicGreen) from the green sheet. */
+	private static void renderClassicBindRow(GuiGraphics guiGraphics, BindUI bind, int x, int y, Minecraft mc, int alpha) {
+		boolean[] green = new boolean[bind.slotCount()];
+		int slot = 0;
+		for (AbilityBindUI ability : bind.abilities.values()) {
+			green[slot++] = classicGreen(slotHeldReadyToFire(ability, mc), bindSelectionTint(ability, alpha), alpha);
+		}
+		ClassicHotbar.drawRow(guiGraphics.pose(), x, y, green.length, green, alpha);
+	}
+
+	/** A hotbar's classic row, cut per slot: a held-ready slot, and the selected one under a green selection, green. */
+	private static void renderClassicHotbarRow(GuiGraphics guiGraphics, HotbarUILine hotbar, int x, int y, Minecraft mc, int alpha) {
+		boolean[] green = new boolean[hotbar.slots.size()];
+		for (int slot = 0; slot < green.length; slot++) {
+			AbilityBindUI sprite = hotbar.slots.get(slot).sprite;
+			green[slot] = sprite != null && classicGreen(slotHeldReadyToFire(sprite, mc),
+					hotbar.slots.get(slot) == hotbar.selected ? hotbarSelectionTint(sprite, alpha).orElse(alpha) : alpha, alpha);
+		}
+		ClassicHotbar.drawRow(guiGraphics.pose(), x, y, green.length, green, alpha);
+		RunningRims.drawOnOthers(guiGraphics, hotbar, x, y, alpha);
+	}
+
+	/** The tint a policy gives a key's slot while its bind is active, else the bar's alpha. */
+	private static int bindSelectionTint(AbilityBindUI abilityUi, int alpha) {
+		return selectionTint(abilityUi, AbilitySelectionSurface.DIRECT_BIND_ACTIVE, alpha).orElse(alpha);
+	}
+
+	/** The tint an add-on gives the bar's selected ability, if any (AbilitySelectionVisualPolicies). */
+	private static OptionalInt hotbarSelectionTint(AbilityBindUI abilityUi, int alpha) {
+		return selectionTint(abilityUi, AbilitySelectionSurface.HOTBAR_SELECTED, alpha);
+	}
+
+	private static OptionalInt selectionTint(AbilityBindUI abilityUi, AbilitySelectionSurface surface, int alpha) {
+		Ability ability = abilityUi.ability.ability;
+		return AbilitySelectionVisualPolicies.selectionTintOverride(ability, ClientPowerCache.getPower(ability.abilityId.powerClass()),
+				drawnCondition(abilityUi.ability), surface, alpha);
+	}
+
+	/**
+	 * Whether a slot of the R775 look is drawn usable: its skill's time runs, or it can be used ({@link #drawnUsable}) and its
+	 * press is not given to a held item.
+	 */
+	static boolean slotUsable(AbilityBindUI abilityUi) {
+		return abilityUi.timeLeft > 0 || !abilityUi.givenToItem && drawnUsable(abilityUi.ability);
+	}
+
+	/**
+	 * Whether the R775 look draws the ability as one that can be used: a queued press is only a little dimmed, and a cooldown
+	 * that alone refuses it shows in the icon's grey rows.
+	 */
+	public static boolean drawnUsable(AbilityConditionCheck ability) {
+		ConditionCheck drawn = drawnCondition(ability);
+		return drawn.isPositive() || drawn == ConditionCheck.NEGATIVE_QUEUED || drawn.isCooldownOnly();
 	}
 
 	// only a Stand-power ability, only with no Stand out: with the Stand out its own slot drawing tells the state
@@ -1257,56 +1763,82 @@ public class PowerHudControlsElement extends HudElement {
 	}
 
 	private static void renderAbilityCooldownOverlay(GuiGraphics guiGraphics, float x, float y, Ability ability, Power<?> power, float partialTick) {
-		float ratio;
-		if (power instanceof StandPower standPower) {
-			ratio = standPower.getAbilityCooldownRatio(ability.name(), partialTick);
-		}
-		else if (power instanceof PlayerPower playerPower
-				&& playerPower.getDataForAbility(ability)
-						instanceof PlayerPowerData playerPowerData) {
-			ratio = playerPowerData.getAbilityCooldownRatio(ability.name(), playerPower.getCooldownPartialTick(partialTick));
-		}
-		else {
-			return;
-		}
-		renderCooldownFill(guiGraphics, x, y, ratio);
+		renderCooldownFill(guiGraphics, x, y, cooldownRatio(ability, power, partialTick));
 	}
 
-	/** The cooldown still to run, filled over the slot's icon from below. */
+	/** The share of the ability's cooldown still to run for its power, 0 when none runs. */
+	public static float cooldownRatio(Ability ability, @Nullable Power<?> power, float partialTick) {
+		if (power instanceof StandPower standPower) {
+			return standPower.getAbilityCooldownRatio(ability.name(), partialTick);
+		}
+		if (power instanceof PlayerPower playerPower
+				&& playerPower.getDataForAbility(ability)
+						instanceof PlayerPowerData playerPowerData) {
+			return playerPowerData.getAbilityCooldownRatio(ability.name(), playerPower.getCooldownPartialTick(partialTick));
+		}
+		return 0.0F;
+	}
+
+	/**
+	 * A cooldown still to run, over an icon that is drawn already, at its slot's corner: in the R775 look the rows that wait
+	 * dark, in the classic look the official port's white fill. An icon that draws a cooldown of its own shows it as the
+	 * skill bar does with {@link #renderCoolingIcon}.
+	 */
 	public static void renderCooldownFill(GuiGraphics guiGraphics, float x, float y, float ratio) {
-		ratio = Mth.clamp(ratio, 0.0F, 1.0F);
-		if (ratio <= 0.0F) {
+		if (!UiLook.classic()) {
+			int rows = CoolingIcon.rows(ratio);
+			if (rows > 0) {
+				ClassicHotbar.fillRect(guiGraphics, x + SkillSprite.ICON_OFFSET, y + SkillSprite.ICON_OFFSET, SkillSprite.ICON_SIZE, rows,
+						WAITING_ROWS_VEIL);
+			}
 			return;
 		}
-		float iconXFloat = x + 3.0F;
-		float iconYFloat = y + 3.0F;
-		int iconX = Mth.floor(iconXFloat);
-		int iconY = Mth.floor(iconYFloat);
-		int fillY = Mth.floor(iconYFloat + 16.0F * (1.0F - ratio));
-		int fillHeight = Mth.ceil(16.0F * ratio);
-		guiGraphics.fill(iconX, fillY, iconX + 16, Math.min(iconY + 16, fillY + fillHeight), COOLDOWN_OVERLAY_COLOR);
+		renderClassicCooldownFill(guiGraphics, x, y, ratio);
+	}
+
+	/**
+	 * An ability's icon with a cooldown that is not the ability's own, as the skill bar shows one: in the R775 look the rows
+	 * that still wait grey, in the classic look the white fill over the icon. Client only.
+	 *
+	 * @param iconX the icon's own corner, GUI units
+	 * @param ratio the share of the cooldown still to run, 0 for none
+	 * @param icon  draws the icon there; it may run twice
+	 */
+	public static void renderCoolingIcon(GuiGraphics guiGraphics, float iconX, float iconY, float ratio, Runnable icon) {
+		if (!UiLook.classic()) {
+			CoolingIcon.draw(guiGraphics, iconX, iconY, ratio, icon);
+			return;
+		}
+		icon.run();
+		renderClassicCooldownFill(guiGraphics, iconX - SkillSprite.ICON_OFFSET, iconY - SkillSprite.ICON_OFFSET, ratio);
+	}
+
+	/** The official port's cooldown fill (ClassicHotbar): the classic look's, and in either look a Stand skin's own wheel's. */
+	public static void renderClassicCooldownFill(GuiGraphics guiGraphics, float x, float y, float ratio) {
+		ClassicHotbar.drawCooldown(guiGraphics, x, y, ratio);
 	}
 	
 	/**
-	 * R773 TS-SUSPEND: while the opener plays, the locked Temporary Cancel fills from the bottom as it does. Timing is the
-	 * server's snapshot; the client only eases it between snapshots.
+	 * R773 TS-SUSPEND: while the opener plays, the locked Temporary Cancel fills from the bottom as it does (in the R775 look
+	 * its slot's lower edge does, renderOpenerEdge). Timing is the server's snapshot; the client only eases it between snapshots.
 	 */
 	private static void renderTemporalProgress(GuiGraphics guiGraphics, float x, float y, AbilityBindUI abilityUi,
 			float partialTick, int alpha) {
+		int iconX = Mth.floor(x + 3.0F);
+		int iconY = Mth.floor(y + 3.0F);
+		int height = Math.round(16.0F * openerShare(abilityUi, partialTick));
+		if (height > 0) {
+			guiGraphics.fill(iconX, iconY + 16 - height, iconX + 16, iconY + 16, ARGB32.multiply(TEMPORAL_OPENER_FILL, alpha));
+		}
+	}
+
+	/** How far the opener is that a Temporary Cancel in this slot still waits for, 0 to 1; -1 for none. */
+	private static float openerShare(AbilityBindUI abilityUi, float partialTick) {
 		TemporalSuspensionClientState.Slot temporal = abilityUi.temporal;
-		if (temporal == null) {
-			return;
+		if (temporal == null || !temporal.snapshot().isOpeningLocked(temporal.action())) {
+			return -1;
 		}
-		TemporalSuspension.Snapshot snapshot = temporal.snapshot();
-		if (snapshot.isOpeningLocked(temporal.action())) {
-			float share = TemporalSlotProgress.openerShare(temporal.openingProgress(partialTick), snapshot.openerTotalTicks());
-			int iconX = Mth.floor(x + 3.0F);
-			int iconY = Mth.floor(y + 3.0F);
-			int height = Math.round(16.0F * share);
-			if (height > 0) {
-				guiGraphics.fill(iconX, iconY + 16 - height, iconX + 16, iconY + 16, ARGB32.multiply(TEMPORAL_OPENER_FILL, alpha));
-			}
-		}
+		return TemporalSlotProgress.openerShare(temporal.openingProgress(partialTick), temporal.snapshot().openerTotalTicks());
 	}
 
 	/**
@@ -1355,23 +1887,51 @@ public class PowerHudControlsElement extends HudElement {
 
 
 
-	/** 1.16 ActionsOverlayGui: brightness 0.2 and alpha 0.5 for an action that cannot be used. */
-	public static final int UNUSABLE_ICON_TINT = 0x80333333;
+	/** An action that cannot be used in the R775 look: at 1.16's half alpha, a third as bright (1.16: a fifth). */
+	public static final int UNUSABLE_ICON_TINT = 0x80555555;
+	/** Over the rows of a drawn icon that still wait, as dark as {@link CoolingIcon#DARK} leaves them. */
+	private static final int WAITING_ROWS_VEIL = 0x8C101218;
+	/** The R775 look's icon of what the player has not unlocked. */
+	public static final int LOCKED_ICON_TINT = 0x90606060;
+	/** The official port's abilityColor: an action that cannot be used at brightness 0x60, opaque; the classic look's. */
+	public static final int CLASSIC_UNUSABLE_ICON_TINT = 0xFF606060;
 	/** 1.16 ActionsOverlayGui: brightness 0.75 and alpha 0.75 for a queued action (NEGATIVE_QUEUEABLE). */
 	public static final int QUEUED_ICON_TINT = 0xBFBFBFBF;
 
-	/** A slot's icon tint: as an unusable slot's when its press goes to a held item, else by its ability's condition. */
+	/** The tint of an icon that cannot be used, in the look shown. */
+	public static int unusableIconTint() {
+		return unusableIconTint(UiLook.classic());
+	}
+
+	public static int unusableIconTint(boolean classic) {
+		return classic ? CLASSIC_UNUSABLE_ICON_TINT : UNUSABLE_ICON_TINT;
+	}
+
+	/**
+	 * A slot's icon tint: plain for as long as its skill's time runs, whatever else its user does; as an unusable slot's when its
+	 * press goes to a held item; else by its ability's condition.
+	 */
 	static int slotColor(int alpha, AbilityBindUI abilityUi) {
-		return abilityUi.givenToItem ? ARGB32.multiply(alpha, UNUSABLE_ICON_TINT) : abilityColor(alpha, abilityUi.ability);
+		return slotColor(alpha, abilityUi, UiLook.classic());
+	}
+
+	static int slotColor(int alpha, AbilityBindUI abilityUi, boolean classic) {
+		if (abilityUi.timeLeft > 0) return alpha;
+		return abilityUi.givenToItem ? ARGB32.multiply(alpha, unusableIconTint(classic)) : abilityColor(alpha, abilityUi.ability, classic);
 	}
 
 	public static int abilityColor(int color, AbilityConditionCheck ability) {
+		return abilityColor(color, ability, UiLook.classic());
+	}
+
+	public static int abilityColor(int color, AbilityConditionCheck ability, boolean classic) {
 		ConditionCheck drawn = drawnCondition(ability);
 		if (drawn == ConditionCheck.NEGATIVE_QUEUED) {
 			color = ARGB32.multiply(color, QUEUED_ICON_TINT);
 		}
-		else if (!drawn.isPositive()) {
-			color = ARGB32.multiply(color, UNUSABLE_ICON_TINT);
+		// the R775 look tells a cooldown by the rows that still wait; what is ready again has its full colour
+		else if (!drawn.isPositive() && (classic || !drawn.isCooldownOnly())) {
+			color = ARGB32.multiply(color, unusableIconTint(classic));
 		}
 		return color;
 	}
@@ -1441,6 +2001,8 @@ public class PowerHudControlsElement extends HudElement {
 	}
 
 	public static Component getKeyName(ClientKey key) {
+		// an unbound use key (ClientInputBind.getKey) reaches here from the nullable overloads
+		if (key == null) return NOT_BOUND;
 		if (key == InputHandler.LMB) {
 			return Component.literal(Character.toString(IconSymbols.LMB_CLICK_LARGE));
 		}

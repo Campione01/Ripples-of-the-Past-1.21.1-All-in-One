@@ -16,8 +16,11 @@ public interface ConfigStore {
 	enum Access { EDITABLE, READ_ONLY, NO_WORLD, UNSUPPORTED, LOADING, NO_ANSWER }
 	enum Severity { OK, ERROR }
 
-	/** A line for the screen's status bar. {@code flashKey} names the setting it is about, if one. */
-	record Notice(Severity severity, String textKey, List<Object> args, @Nullable String flashKey) {}
+	/**
+	 * What became of a write. A refusal has a line for the screen's status bar; an accepted write has none ({@code textKey}
+	 * is null) and only takes an earlier refusal's line away. {@code flashKey} names the setting it is about, if one.
+	 */
+	record Notice(Severity severity, @Nullable String textKey, List<Object> args, @Nullable String flashKey) {}
 
 	Access access();
 

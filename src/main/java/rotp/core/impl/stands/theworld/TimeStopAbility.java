@@ -56,6 +56,7 @@ import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility.AutoSummonMode;
 import rotp.core.subsystems.timestop.TimeStopCooldowns;
 import rotp.core.subsystems.timestop.TimeStopLearning;
+import rotp.core.api.timestop.TimeStopRestrictions;
 import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.util.functions.JojoModUtil;
 import rotp.core.util.sound.MultiSoundEventResolver;
@@ -220,6 +221,7 @@ public class TimeStopAbility extends StandEntityAbility implements TrainableAbil
 	@Override
 	public HeldInput onKeyPress(Level level, LivingEntity user, FriendlyByteBuf extraClientInput,
 			InputMethod inputMethod, float clickHoldResolveTime, BufferingState bufferingState) {
+		if (TimeStopRestrictions.isHeldByAbsoluteStop(user)) return null;
 		if (user instanceof ServerPlayer player && temporalSuspensionSnapshot(player) != null) {
 			return null;
 		}
@@ -391,10 +393,14 @@ public class TimeStopAbility extends StandEntityAbility implements TrainableAbil
 		return false;
 	}
 
-	// 1.16 TheWorldTimeStop.autoSummonStand: no Stand summoned from the stored Resolve level 3
+	/** 1.16 TheWorldTimeStop: its add-on variants also need no Stand from stored Resolve level 3. */
+	protected boolean skipsStandFromResolveThree(StandPower power) {
+		return power.getPowerType() == ModStands.THE_WORLD.get();
+	}
+
 	@Override
 	protected AutoSummonMode getAutoSummonMode(StandPower standPower, LivingEntity user) {
-		if (standPower.getPowerType() == ModStands.THE_WORLD.get() && standPower.getResolveLevel() >= 3) {
+		if (skipsStandFromResolveThree(standPower) && standPower.getResolveLevel() >= 3) {
 			return AutoSummonMode.DISABLED;
 		}
 		return super.getAutoSummonMode(standPower, user);
@@ -402,7 +408,7 @@ public class TimeStopAbility extends StandEntityAbility implements TrainableAbil
 
 	private boolean canStartWithoutStand(StandPower power, LivingEntity user) {
 		return power != null
-				&& power.getPowerType() == ModStands.THE_WORLD.get()
+				&& skipsStandFromResolveThree(power)
 				&& power.getResolveLevel() >= 3;
 	}
 
@@ -679,7 +685,8 @@ public class TimeStopAbility extends StandEntityAbility implements TrainableAbil
 	private boolean startTimeStopAfterHold(LivingEntity user, boolean standAlreadySummoned, int requestedTimeStopTicks,
 			float chargeLength, boolean doublePress, boolean fullyCharged) {
 		Level level = user.level();
-		if (level.isClientSide() || !(level instanceof ServerLevel serverLevel) || EntitySimulations.isSimulated(user)) {
+		if (level.isClientSide() || !(level instanceof ServerLevel serverLevel) || EntitySimulations.isSimulated(user)
+				|| TimeStopRestrictions.isHeldByAbsoluteStop(user)) {
 			return false;
 		}
 		StandPower power = PowerClass.STAND.get(user);
@@ -716,7 +723,7 @@ public class TimeStopAbility extends StandEntityAbility implements TrainableAbil
 				.withStartupDelay(TIME_STOP_OPENING_SETTLE_TICKS);
 		TimeStopLifecycleEvent.PreStart startEvent =
 				ModEventHooks.onTimeStopPreStart(serverLevel, instance);
-		if (startEvent.isCanceled()) {
+		if (startEvent.isCanceled() || TimeStopRestrictions.isHeldByAbsoluteStop(user)) {
 			return false;
 		}
 		instance = startEvent.getInstance();

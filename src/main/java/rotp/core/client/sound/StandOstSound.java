@@ -4,6 +4,7 @@ import java.util.ConcurrentModificationException;
 
 import javax.annotation.Nullable;
 
+import rotp.core.client.sound.resolvebgm.MusicHold;
 import rotp.core.core.JojoMod;
 
 import net.minecraft.client.Minecraft;
@@ -15,28 +16,36 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
 
 /**
- * The Resolve OST. Plays on the Records source and, while it plays, holds Minecraft's own Music slider at 0 so
- * the game's music does not play over it.
+ * The Resolve OST, or the player's own Resolve music (resolvebgm.ResolveBgmSound). Plays on the Records source at the
+ * player's Resolve music volume and, while it plays, holds Minecraft's own Music slider at 0 so the game's music does not
+ * play over it.
  * <p>
  * That slider is a persisted option, so whoever sets it to 0 has to be certain it comes back. The instance never
  * decides that on its own: {@link rotp.core.client.ClientTickHandler} calls {@link #muteMusic()} only once the
  * sound engine has accepted the instance, and calls {@link #restoreMusic()} itself when the engine drops it.
  * {@link #tick()} runs only while the engine keeps the instance in its ticking set - one that was never
  * accepted, finished on its own, or was cleared by a resource reload or a disconnect is never ticked again - so
- * nothing here may rely on tick() to put the slider back.
+ * nothing here may rely on tick() to put the slider back. The hold is one for the whole game ({@link MusicHold}): the
+ * settings screen's preview holds it too, and the music comes back when the last holder leaves.
  */
 public class StandOstSound extends AbstractTickableSoundInstance {
+	private static @Nullable MusicHold music;
+
 	private int fadeAwayTicks = -1;
 	private int fadeAwayInitialTicks = -1;
+	private final float fullVolume;
 
 	private final Options options;
-	/** The Music volume to come back to while this instance has it muted; null when untouched or already restored. */
-	@Nullable
-	private Float mutedMusicVolume;
 
 	public StandOstSound(SoundEvent sound, Minecraft mc) {
+		this(sound, mc, 1.0F);
+	}
+
+	/** {@code volume}: the player's Resolve music volume, from which the fade-away goes down. */
+	public StandOstSound(SoundEvent sound, Minecraft mc, float volume) {
 		super(sound, SoundSource.RECORDS, RandomSource.create());
-		this.volume = 1.0F;
+		this.volume = volume;
+		this.fullVolume = volume;
 		this.pitch = 1.0F;
 		this.x = 0;
 		this.y = 0;
@@ -52,7 +61,7 @@ public class StandOstSound extends AbstractTickableSoundInstance {
 	public void tick() {
 		if (!isStopped()) {
 			if (fadeAwayInitialTicks > -1 && fadeAwayTicks > 0) {
-				volume = (float) fadeAwayTicks-- / (float) fadeAwayInitialTicks;
+				volume = fullVolume * fadeAwayTicks-- / fadeAwayInitialTicks;
 			}
 			if (fadeAwayTicks == 0) {
 				stopOst();
@@ -61,23 +70,16 @@ public class StandOstSound extends AbstractTickableSoundInstance {
 	}
 
 	/**
-	 * Mutes Minecraft's music for this OST. The volume to come back to is recorded once; a second call is a
-	 * no-op, so the baseline can never become the 0 this instance itself set.
+	 * Mutes Minecraft's music for this OST. A second call is a no-op, so the volume to come back to can never become the 0
+	 * this instance itself set.
 	 */
 	public void muteMusic() {
-		if (mutedMusicVolume == null) {
-			mutedMusicVolume = options.getSoundSourceVolume(SoundSource.MUSIC);
-			setMusicVolume(0.0D);
-		}
+		music(options).hold(this);
 	}
 
-	/** Puts the Music slider back where {@link #muteMusic()} found it. Safe to call any number of times. */
+	/** Lets go of the music; the last holder puts the slider back where the first one found it. Safe to call any number of times. */
 	public void restoreMusic() {
-		if (mutedMusicVolume != null) {
-			double volume = mutedMusicVolume;
-			mutedMusicVolume = null;
-			setMusicVolume(volume);
-		}
+		music(options).release(this);
 	}
 
 	/** Stops the sound and gives the music back: the end of the fade-away, or a Resolve that restarts mid-fade. */
@@ -93,14 +95,21 @@ public class StandOstSound extends AbstractTickableSoundInstance {
 		}
 	}
 
-	private void setMusicVolume(double volume) {
+	private static MusicHold music(Options options) {
+		if (music == null) {
+			music = new MusicHold(() -> options.getSoundSourceVolume(SoundSource.MUSIC), volume -> setMusicVolume(options, volume));
+		}
+		return music;
+	}
+
+	private static void setMusicVolume(Options options, double volume) {
 		try {
 			options.getSoundSourceOptionInstance(SoundSource.MUSIC).set(volume);
 		}
 		catch (ConcurrentModificationException e) {
 			// Kept from 1.16, which saw the engine's channel walk throw here. OptionInstance.set stores the value
-			// before it notifies the engine, so the slider has moved even when this throws, and the baseline
-			// recorded in muteMusic still brings it back.
+			// before it notifies the engine, so the slider has moved even when this throws, and the volume
+			// recorded by the hold still brings it back.
 			JojoMod.LOGGER.warn("Failed applying Minecraft music volume {} to the sound engine for the OST.", volume, e);
 		}
 	}

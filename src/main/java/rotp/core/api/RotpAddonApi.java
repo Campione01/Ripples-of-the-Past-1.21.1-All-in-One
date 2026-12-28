@@ -138,8 +138,20 @@ public final class RotpAddonApi {
 			"carried_passenger_action_hooks_v1";
 	public static final String FEATURE_SOUL_RESOLVE_ELIGIBILITY_PROVIDERS_V1 =
 			"soul_resolve_eligibility_providers_v1";
+	/** {@link rotp.core.api.soul.SoulAscensionSuppressionProviders}: deaths whose soul does not ascend. */
+	public static final String FEATURE_SOUL_ASCENSION_SUPPRESSION_V1 =
+			"soul_ascension_suppression_v1";
+	/** {@link rotp.core.api.soul.SoulDescent}: a soul coming down onto its body, and its look by source on clients. */
+	public static final String FEATURE_SOUL_DESCENT_V1 =
+			"soul_descent_v1";
 	public static final String FEATURE_ABILITY_SELECTION_VISUAL_POLICIES_V1 =
 			"ability_selection_visual_policies_v1";
+	/**
+	 * The ability hotbar visibility of rotp.core.api.client.render: a client setting keeps one ability off the skill bar
+	 * and the wheel; its key still works.
+	 */
+	public static final String FEATURE_ABILITY_HOTBAR_VISIBILITY_V1 =
+			"ability_hotbar_visibility_v1";
 	public static final String FEATURE_CREEPER_FUSE_SUPPRESSION_PROVIDERS_V1 =
 			"creeper_fuse_suppression_providers_v1";
 	public static final String FEATURE_LIVING_BASE_MODEL_TINT_PROVIDERS_V1 =
@@ -180,6 +192,9 @@ public final class RotpAddonApi {
 	/** ClientSkyMotions: a provider adds a cloud-time offset (racing clouds) and a star trail to the vanilla sky. */
 	public static final String FEATURE_CLIENT_SKY_MOTION_V1 =
 			"client_sky_motion_v1";
+	/** ClientSkyBodies: a painter in the place of vanilla's sun and moon, also inside a shader pack's own picture; shaderKeepsSun. */
+	public static final String FEATURE_CLIENT_SKY_BODIES_V1 =
+			"client_sky_bodies_v1";
 	/**
 	 * Time stops and blinks tuned to their own 1.16 values: TimeStopBlinkAbility base costs and
 	 * blink sound, TimeStopAbility#shortensChargeAtResolveFour, TimeStopLearning#onBlinkPunchTimeSkip.
@@ -446,7 +461,8 @@ public final class RotpAddonApi {
 	 * The world-history service (rotp.core.api.history.WorldHistory): sessions that remember the world from a mark on
 	 * and put it back. A whole-world session rewinds blocks, block entities, entities, players, chunk and level
 	 * attachments, day time, weather and world saved data, through WholeWorldSession#prepareRewind at
-	 * WorldHistory#runAtSafePoint; RewindRequest#untouched names who is left as he is; a HistoryParticipant carries an
+	 * WorldHistory#runAtSafePoint; RewindRequest#untouched names who is left as he is, and RewindTransaction#request
+	 * whom a rule of TimeImmunities leaves out besides; a HistoryParticipant carries an
 	 * add-on's own state over; WorldRewindEvent and HistorySessionClosedEvent tell the rest. A ranged mark session
 	 * journals the blocks of a square of chunks, whatever changes them (RangedMarkSession#changedBlocks,
 	 * #changedBlockEntities, #prepareRestore). SilentBlocks puts a block back without its reactions, so nothing drops,
@@ -455,6 +471,22 @@ public final class RotpAddonApi {
 	 */
 	public static final String FEATURE_WORLD_HISTORY_V1 =
 			"world_history_v1";
+
+	/**
+	 * Single records of the world (rotp.core.api.history.WorldCopies): a block with everything in it (BlockCopy) or a being
+	 * (EntityCopy) taken and put back, those of other mods included, also where their own saved data is not enough
+	 * (CopyWay); blocks go back in one step with its inverse (WorldCopies#prepareBlocks, BlockRestore).
+	 * RangedMarkSession#changedCopies gives a mark's changed blocks as such records. WorldCopies#nameShownItems names saved
+	 * data that only shows items, so that nobody is given one. WorldHistory#watchItems tells an account which items go
+	 * from whom to whom, for whoever puts only some of them back (ItemWatch, ItemForm), and #tellWritten which places
+	 * an add-on has filled again by a write of its own.
+	 */
+	public static final String FEATURE_WORLD_COPIES_V1 =
+			"world_copies_v1";
+
+	/** Read-only time field queries, active boundaries and executed step counts in rotp.core.api.time.TimeFields. */
+	public static final String FEATURE_TIME_FIELDS_V1 = "time_fields_v1";
+	public static final String FEATURE_STILL_TIME_FLOW_V1 = "still_time_flow_v1";
 
 	/**
 	 * rotp.core.api.phantom: a recorded moment (PhantomMoment, its ticks written by PacketBytes) shown to one player as a
@@ -470,18 +502,33 @@ public final class RotpAddonApi {
 	 * ChainSession): a whole-world mark every step, so that an ability can put the world back a fixed time with no mark
 	 * set beforehand; the checkpoint a rewind lands on is handed over as a whole-world session. Also the range that is
 	 * recorded as well as rewound: under WholeWorldRequest.Range.NEAR_PLAYERS a chunk first seen after the mark goes
-	 * back to its state at first sight.
+	 * back to its state at first sight. And the range of one square of chunks with the players who were in it
+	 * (WholeWorldRequest.Range.SQUARE, WholeWorldSession#playersReached), which leaves the rest of the world alone.
 	 */
 	public static final String FEATURE_HISTORY_CHAIN_V1 =
 			"history_chain_v1";
+
+	/**
+	 * Places that are remembered and written back (rotp.core.api.history.AreaHistory): #note saves a cylinder of blocks
+	 * with who lives there (AreaShape, AreaLabel), #planNote says what writing it back would change and leave now
+	 * (AreaPlan, AreaCounts, AreaRules), AreaPlan#write does it in one tick at the safe point, wholly or not at all, and
+	 * #planUndo undoes such a write later. A write interrupted by a crash is finished at the next start. #remember keeps the
+	 * last seconds of the places near somebody, and #planMoment takes such a place back to one of them; #turnedInto tells it
+	 * who became whom, and StandEffectInstance#targetMadeOf what a being was made of. #hold lets an ability say whether its
+	 * writes stand when somebody else rewinds (AreaHold), and AreaRules#rewinder who a write is by.
+	 * SilentBlocks#listen tells an add-on with a block journal of its own about writes the game does not announce.
+	 */
+	public static final String FEATURE_AREA_HISTORY_V1 =
+			"area_history_v1";
 
 	/**
 	 * The fate ledger (rotp.core.api.fate.FateLedger): from a landing on, what befell creatures and players is recorded
 	 * as change nodes with their causes (LedgerRecording), and after a rewind to that landing each node comes due at its
 	 * offset (FateLedger#apply, LedgerSession) while everybody acts freely. Qualitative nodes force their result,
 	 * quantitative ones move an amount in the recorded direction only. An add-on adds node kinds of its own
-	 * (registerNodeKind, node), settles a set of nodes itself (Ledger#builder), and gives a cause its picture
-	 * (registerCauseVisual). A fated death is dealt by the damage type jojo_ripples:fate (FateLedger#isFate).
+	 * (registerNodeKind, node), settles a set of nodes itself (Ledger#builder), gives a cause its picture
+	 * (registerCauseVisual), and tells after a rewind of its own what has not happened (takeBack). A fated death is dealt
+	 * by the damage type jojo_ripples:fate (FateLedger#isFate).
 	 */
 	public static final String FEATURE_FATE_LEDGER_V1 =
 			"fate_ledger_v1";
@@ -608,6 +655,58 @@ public final class RotpAddonApi {
 	public static final String FEATURE_WINDUP_BREAK_V1 =
 			"windup_break_v1";
 
+	/** {@link rotp.core.api.healing.GoldExperienceLivingHealExtensions} */
+	public static final String FEATURE_GOLD_EXPERIENCE_LIVING_HEAL_V1 =
+			"gold_experience_living_heal_v1";
+
+	/** {@link rotp.core.api.entity.LivingRevivalBlockers} */
+	public static final String FEATURE_LIVING_REVIVAL_BLOCKERS_V1 =
+			"living_revival_blockers_v1";
+
+	/** {@link rotp.core.api.overwrite.OverwriteProviders} */
+	public static final String FEATURE_OVERWRITE_PROVIDERS_V1 =
+			"overwrite_providers_v1";
+
+	/** {@link rotp.core.api.stand.MeleeReachProfile}, {@link rotp.core.api.stand.StandMeleeReachQuery} */
+	public static final String FEATURE_MELEE_REACH_PROFILES_V1 =
+			"melee_reach_profiles_v1";
+
+	/** {@link rotp.core.api.power.AbilityIconCanvas}, {@code Ability#drawAbilityIcon} */
+	public static final String FEATURE_ABILITY_ICON_CANVAS_V1 =
+			"ability_icon_canvas_v1";
+
+	/** {@code rotp.core.api.client.StandSkinViews} */
+	public static final String FEATURE_STAND_SKIN_VIEWS_V1 =
+			"stand_skin_views_v1";
+
+	/** {@link rotp.core.api.world.DimensionNames} */
+	public static final String FEATURE_DIMENSION_NAMES_V1 =
+			"dimension_names_v1";
+
+	/** {@link rotp.core.api.creature.CreatureWornSlots} */
+	public static final String FEATURE_CREATURE_WORN_SLOTS_V1 =
+			"creature_worn_slots_v1";
+
+	/** {@code rotp.core.api.client.AddonSettingsPages} */
+	public static final String FEATURE_ADDON_SETTINGS_PAGES_V1 =
+			"addon_settings_pages_v1";
+
+	/** {@link rotp.core.api.world.StructureSpreadSettings} */
+	public static final String FEATURE_STRUCTURE_SPREAD_SETTINGS_V1 =
+			"structure_spread_settings_v1";
+
+	/** {@link rotp.core.api.loot.LootChanceSettings} */
+	public static final String FEATURE_LOOT_CHANCE_SETTINGS_V1 =
+			"loot_chance_settings_v1";
+
+	/** {@link rotp.core.api.stand.StandWeaponProfiles} */
+	public static final String FEATURE_STAND_WEAPON_PROFILES_V1 =
+			"stand_weapon_profiles_v1";
+
+	/** {@link rotp.core.api.stand.SaintCorpseHolders} */
+	public static final String FEATURE_SAINT_CORPSE_HOLDERS_V1 =
+			"saint_corpse_holders_v1";
+
 	public static final Set<String> FEATURES = Set.of(
 			FEATURE_ABILITY_RESOURCE_NAMESPACE_V1,
 			FEATURE_STAND_VISUAL_CONTEXT_V1,
@@ -667,7 +766,10 @@ public final class RotpAddonApi {
 			FEATURE_CLIENT_ENTITY_CONTROLLER_LOCAL_CAMERA_V1,
 			FEATURE_CARRIED_PASSENGER_ACTION_HOOKS_V1,
 			FEATURE_SOUL_RESOLVE_ELIGIBILITY_PROVIDERS_V1,
+			FEATURE_SOUL_ASCENSION_SUPPRESSION_V1,
+			FEATURE_SOUL_DESCENT_V1,
 			FEATURE_ABILITY_SELECTION_VISUAL_POLICIES_V1,
+			FEATURE_ABILITY_HOTBAR_VISIBILITY_V1,
 			FEATURE_CREEPER_FUSE_SUPPRESSION_PROVIDERS_V1,
 			FEATURE_LIVING_BASE_MODEL_TINT_PROVIDERS_V1,
 			FEATURE_ITEM_MATERIAL_TINT_POLICIES_V1,
@@ -685,6 +787,7 @@ public final class RotpAddonApi {
 			FEATURE_CLIENT_SKY_RENDERERS_V1,
 			FEATURE_CLIENT_STAR_FIELDS_V1,
 			FEATURE_CLIENT_SKY_MOTION_V1,
+			FEATURE_CLIENT_SKY_BODIES_V1,
 			FEATURE_TIME_STOP_ABILITY_TUNING_V1,
 			FEATURE_STAND_ATTACKER_RESOLVE_TIERS_V1,
 			FEATURE_ENTITY_ACTION_HOOKS_V1,
@@ -717,8 +820,12 @@ public final class RotpAddonApi {
 			FEATURE_DAILY_CLOCK_V1,
 			FEATURE_STAND_NULLIFICATION_V1,
 			FEATURE_WORLD_HISTORY_V1,
+			FEATURE_WORLD_COPIES_V1,
+			FEATURE_TIME_FIELDS_V1,
+			FEATURE_STILL_TIME_FLOW_V1,
 			FEATURE_PHANTOM_MOMENTS_V1,
 			FEATURE_HISTORY_CHAIN_V1,
+			FEATURE_AREA_HISTORY_V1,
 			FEATURE_FATE_LEDGER_V1,
 			FEATURE_PLAYER_FLIGHT_TRANSIT_V1,
 			FEATURE_CREATURE_BONDS_V1,
@@ -737,7 +844,20 @@ public final class RotpAddonApi {
 			FEATURE_BOSS_LIKE_ENTITIES_V1,
 			FEATURE_STAND_PROGRESSION_V1,
 			FEATURE_STAND_SLOTS_V1,
-			FEATURE_WINDUP_BREAK_V1);
+			FEATURE_WINDUP_BREAK_V1,
+			FEATURE_GOLD_EXPERIENCE_LIVING_HEAL_V1,
+			FEATURE_OVERWRITE_PROVIDERS_V1,
+			FEATURE_LIVING_REVIVAL_BLOCKERS_V1,
+			FEATURE_MELEE_REACH_PROFILES_V1,
+			FEATURE_ABILITY_ICON_CANVAS_V1,
+			FEATURE_STAND_SKIN_VIEWS_V1,
+			FEATURE_DIMENSION_NAMES_V1,
+			FEATURE_CREATURE_WORN_SLOTS_V1,
+			FEATURE_ADDON_SETTINGS_PAGES_V1,
+			FEATURE_STRUCTURE_SPREAD_SETTINGS_V1,
+			FEATURE_LOOT_CHANCE_SETTINGS_V1,
+			FEATURE_STAND_WEAPON_PROFILES_V1,
+			FEATURE_SAINT_CORPSE_HOLDERS_V1);
 
 	private RotpAddonApi() {}
 

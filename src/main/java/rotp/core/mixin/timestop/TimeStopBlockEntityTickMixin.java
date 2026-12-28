@@ -7,6 +7,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import rotp.core.api.time.TimeFlowFields;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.subsystems.timestop.TimeStopState;
 
@@ -26,9 +27,13 @@ public abstract class TimeStopBlockEntityTickMixin {
 
     @Inject(method = "tick", at = @At("HEAD"), cancellable = true)
     private void jojo_ripples$skipBlockEntityTickInTimeStop(CallbackInfo ci) {
-        if (blockEntity instanceof CommandBlockEntity || !(blockEntity.getLevel() instanceof ServerLevel level)) {
+        if (!(blockEntity.getLevel() instanceof ServerLevel level)) return;
+        // Recheck every extra tick too. A machine can start a field in the middle of its turn.
+        if (TimeFlowFields.isStill(level, new ChunkPos(blockEntity.getBlockPos()))) {
+            ci.cancel();
             return;
         }
+        if (blockEntity instanceof CommandBlockEntity) return;
         var type = ModDataAttachmentTypes.TIME_STOP.get();
         if (!level.hasData(type)) {
             return;

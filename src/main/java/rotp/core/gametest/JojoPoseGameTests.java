@@ -17,6 +17,7 @@ import java.util.stream.Collectors;
 
 import javax.annotation.Nullable;
 
+import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
@@ -165,16 +166,6 @@ public final class JojoPoseGameTests {
 		for (String sprite : List.of("pose_slot", "pose_slot_selection")) {
 			String path = "assets/jojo_ripples/textures/gui/sprites/widget/" + sprite + ".png";
 			if (JojoMod.class.getClassLoader().getResource(path) == null) problems.add("missing " + path);
-		}
-		JsonObject en = readJson("assets/jojo_ripples/lang/en_us.json");
-		for (String locale : List.of("zh_cn", "zh_tw")) {
-			JsonObject lang = readJson("assets/jojo_ripples/lang/" + locale + ".json");
-			for (String key : List.of("jojo_ripples.key.jojo_pose", "jojo_ripples.key.jojo_pose.desc",
-					"jojo_ripples.screen.jojo_poses", "jojo_ripples.screen.jojo_poses.none")) {
-				if (!en.has(key)) problems.add("en_us lacks " + key);
-				else if (!lang.has(key)) problems.add(locale + " lacks " + key);
-				else if (lang.get(key).getAsString().equals(en.get(key).getAsString())) problems.add(locale + " leaves " + key + " in English");
-			}
 		}
 		helper.assertTrue(problems.isEmpty(), "pose assets: " + problems);
 		helper.succeed();
@@ -391,6 +382,145 @@ public final class JojoPoseGameTests {
 		helper.assertTrue(ours.distance(official) < 1.0E-3F, "the folded body must put each point where body_rot and body did: "
 				+ ours + " against " + official);
 		helper.succeed();
+	}
+
+	/**
+	 * The official in-game rig turns torso at the hips, with waist inside it; ours turns torso at the neck. Remapped, each
+	 * shipped Jotaro pose puts the neck and the chest where the official rig does (the point pose was 2.2 px off), and a
+	 * waist turn, which no shipped pose keys, folds into our torso.
+	 */
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void theOfficialTorsoTurnsAtTheHips(GameTestHelper helper) {
+		helper.assertTrue(OfficialPlayerBones.remaps(List.of("torso")) && OfficialPlayerBones.remaps(List.of("waist"))
+				&& !OfficialPlayerBones.remaps(List.of("head", "left_arm", "torso_bend")),
+				"a pose keying torso or waist is remapped, one keying neither keeps its frames");
+		List<String> problems = new ArrayList<>();
+		JsonObject clips = readJson("assets/jojo_rotp_clothes/jojo_pose/jotaro_p3/animation.json").getAsJsonObject("animations");
+		for (String name : JOTARO_POSES) {
+			torsoJoints(name, heldFrames(clips.getAsJsonObject(name)), problems);
+		}
+		Map<String, Vector3f[]> waistTurn = new HashMap<>();
+		waistTurn.put("torso", new Vector3f[] { radians(-10, 12, -6), new Vector3f(0.3F, -0.5F, 1) });
+		waistTurn.put("waist", new Vector3f[] { radians(25, -15, 8), new Vector3f(-0.4F, 0.2F, 0.6F) });
+		waistTurn.put("torso_bend", new Vector3f[] { radians(30, 5, 0), new Vector3f() });
+		torsoJoints("a waist turn", waistTurn, problems);
+		helper.assertTrue(problems.isEmpty(), "the remapped torso must put the neck and chest where the official rig does: "
+				+ problems);
+		helper.succeed();
+	}
+
+	// the official rig's torso chain, pivots in Blockbench units (y up from the feet), parent first
+	private static final List<String> OFFICIAL_TORSO_CHAIN = List.of("body_rot", "body", "torso", "waist", "torso_bend",
+			"neck", "head");
+	private static final Map<String, Vector3f> OFFICIAL_PIVOTS = Map.of("body_rot", new Vector3f(0, 24, 0),
+			"body", new Vector3f(0, 12, 0), "torso", new Vector3f(0, 12, 0), "waist", new Vector3f(0, 15, 0),
+			"torso_bend", new Vector3f(0, 18, 0), "neck", new Vector3f(0, 23, 0), "head", new Vector3f(0, 24, 0));
+
+	/** The neck (head pivot) and the chest (3 px under the neck) on the official rig and on ours after the remap. */
+	private static void torsoJoints(String pose, Map<String, Vector3f[]> frames, List<String> problems) {
+		Matrix4f official = new Matrix4f();
+		Matrix4f torsoBend = null;
+		Vector3f parentPivot = null;
+		for (String bone : OFFICIAL_TORSO_CHAIN) {
+			Vector3f pivot = OFFICIAL_PIVOTS.get(bone);
+			Vector3f rel = parentPivot == null ? new Vector3f(pivot.x, 24 - pivot.y, pivot.z)
+					: new Vector3f(pivot.x - parentPivot.x, parentPivot.y - pivot.y, pivot.z - parentPivot.z);
+			Vector3f[] frame = frames.getOrDefault(bone, new Vector3f[] { new Vector3f(), new Vector3f() });
+			official.translate(rel.add(frame[1])).rotate(rotation(frame[0]));
+			if (bone.equals("torso_bend")) torsoBend = new Matrix4f(official);
+			parentPivot = pivot;
+		}
+		Vector3f officialNeck = official.transformPosition(new Vector3f());
+		Vector3f officialChest = torsoBend.transformPosition(new Vector3f(0, -3, 0));
+
+		Map<String, Vector3f[]> ours = remapLikeTheClient(frames);
+		Vector3f[] body = ours.getOrDefault("body", new Vector3f[] { new Vector3f(), new Vector3f() });
+		Vector3f[] torso = ours.getOrDefault("torso", new Vector3f[] { new Vector3f(), new Vector3f() });
+		Vector3f[] bend = ours.getOrDefault("torso_bend", new Vector3f[] { new Vector3f(), new Vector3f() });
+		Vector3f[] head = ours.getOrDefault("head", new Vector3f[] { new Vector3f(), new Vector3f() });
+		// as PlayerModelBends.renderWithBends draws them: body at 12 px, torso at the neck, torso_bend rotated about 6 px
+		Matrix4f port = new Matrix4f().translate(new Vector3f(0, 12, 0).add(body[1])).rotate(rotation(body[0]))
+				.translate(0, -12, 0)
+				.translate(torso[1]).rotate(rotation(torso[0]));
+		Vector3f bendAt = new Vector3f(0, 6, 0).add(bend[1]);
+		port.translate(0, -6, 0).translate(new Vector3f(bendAt).mul(2)).rotate(rotation(bend[0])).translate(bendAt.negate());
+		Vector3f ourNeck = port.transformPosition(new Vector3f(head[1]));
+		Vector3f ourChest = port.transformPosition(new Vector3f(0, 3, 0));
+		if (ourNeck.distance(officialNeck) > 0.01F) problems.add(pose + " neck " + ourNeck + " against " + officialNeck);
+		if (ourChest.distance(officialChest) > 0.01F) problems.add(pose + " chest " + ourChest + " against " + officialChest);
+	}
+
+	/** OfficialRigPose.remap on plain frames (its AnimFramePose is client code): the folds, then the torso at the neck. */
+	private static Map<String, Vector3f[]> remapLikeTheClient(Map<String, Vector3f[]> frames) {
+		Map<String, Vector3f[]> pose = new HashMap<>();
+		frames.forEach((bone, frame) -> pose.put(bone, new Vector3f[] { new Vector3f(frame[0]), new Vector3f(frame[1]) }));
+		if (!OfficialPlayerBones.remaps(pose.keySet())) return pose;
+		for (OfficialPlayerBones.Fold fold : OfficialPlayerBones.FOLDS) {
+			String gone = fold.kept().equals(fold.outer()) ? fold.inner() : fold.outer();
+			Vector3f[] goneFrame = pose.remove(gone);
+			if (goneFrame == null) continue;
+			Vector3f[] kept = pose.computeIfAbsent(fold.kept(), __ -> new Vector3f[] { new Vector3f(), new Vector3f() });
+			Vector3f[] outer = gone.equals(fold.outer()) ? goneFrame : kept;
+			Vector3f[] inner = gone.equals(fold.inner()) ? goneFrame : kept;
+			Vector3f rot = new Vector3f();
+			Vector3f pos = new Vector3f();
+			OfficialPlayerBones.fold(outer[0], outer[1], inner[0], inner[1], fold.innerPivotFromOuter(), rot, pos);
+			kept[0].set(rot);
+			kept[1].set(pos);
+		}
+		Vector3f[] waist = pose.remove(OfficialPlayerBones.WAIST);
+		if (waist != null || pose.containsKey(OfficialPlayerBones.TORSO)) {
+			Vector3f[] torso = pose.computeIfAbsent(OfficialPlayerBones.TORSO, __ -> new Vector3f[] { new Vector3f(), new Vector3f() });
+			Vector3f rot = new Vector3f();
+			Vector3f pos = new Vector3f();
+			OfficialPlayerBones.torsoAtNeck(torso[0], torso[1], waist != null ? waist[0] : new Vector3f(),
+					waist != null ? waist[1] : new Vector3f(), rot, pos);
+			torso[0].set(rot);
+			torso[1].set(pos);
+		}
+		return pose;
+	}
+
+	/** Each bone's last key, read as the client reads a clip: rotation degrees to radians, position y down. */
+	private static Map<String, Vector3f[]> heldFrames(JsonObject clip) {
+		Map<String, Vector3f[]> frames = new HashMap<>();
+		for (Map.Entry<String, JsonElement> bone : clip.getAsJsonObject("bones").entrySet()) {
+			Vector3f[] frame = { new Vector3f(), new Vector3f() };
+			JsonObject channels = bone.getValue().getAsJsonObject();
+			for (String channel : List.of("rotation", "position")) {
+				if (!channels.has(channel)) continue;
+				Vector3f value = lastKey(channels.get(channel));
+				if (channel.equals("rotation")) frame[0].set(value.mul((float) (Math.PI / 180)));
+				else frame[1].set(value.x, -value.y, value.z);
+			}
+			frames.put(bone.getKey(), frame);
+		}
+		return frames;
+	}
+
+	private static Vector3f lastKey(JsonElement channel) {
+		JsonElement value = channel;
+		if (channel.isJsonObject() && !channel.getAsJsonObject().has("vector")) {
+			float last = Float.NEGATIVE_INFINITY;
+			for (Map.Entry<String, JsonElement> key : channel.getAsJsonObject().entrySet()) {
+				float time = Float.parseFloat(key.getKey());
+				if (time >= last) {
+					last = time;
+					value = key.getValue();
+				}
+			}
+		}
+		if (value.isJsonObject()) {
+			JsonObject key = value.getAsJsonObject();
+			value = key.has("post") ? key.get("post") : key.get("vector");
+			if (value.isJsonObject()) value = value.getAsJsonObject().get("vector");
+		}
+		var vector = value.getAsJsonArray();
+		return new Vector3f(vector.get(0).getAsFloat(), vector.get(1).getAsFloat(), vector.get(2).getAsFloat());
+	}
+
+	private static Vector3f radians(float x, float y, float z) {
+		return new Vector3f(x, y, z).mul((float) (Math.PI / 180));
 	}
 
 

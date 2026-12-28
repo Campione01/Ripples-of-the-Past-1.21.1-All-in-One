@@ -1,9 +1,11 @@
 package rotp.core.client.input;
 
+import java.util.List;
 import java.util.OptionalInt;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.skillbar.SkillBarExtraRow;
 import rotp.core.api.skillbar.SkillBarExtraRows;
 import rotp.core.api.stand.ZeroingSpectatorAccess;
 import rotp.core.client.ClientTickHandler;
@@ -15,8 +17,10 @@ import rotp.core.client.input.controlscheme.ExtraRowRules;
 import rotp.core.client.ui.AbilitySelectionWheel;
 import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.config.client.ClientModSettings;
+import rotp.core.powersystem.PowerClass;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.client.settings.KeyModifier;
 
@@ -44,11 +48,28 @@ public final class ExtraRowControls {
 		if (active == null) {
 			clear();
 		}
-		else {
-			slot = ExtraRowRules.keepSlot(slot, active.row().slots().size());
+		else if (row == null || row.row() != active.row()) {
+			slot = ExtraRowRules.followSlot(row != null ? names(row) : List.of(), slot, names(active));
 		}
 		row = active;
 		return active;
+	}
+
+	private static List<Component> names(SkillBarExtraRows.Active active) {
+		return active.row().slots().stream().map(SkillBarExtraRow.Slot::name).toList();
+	}
+
+	/**
+	 * Whether the row's slots are the next ones of this bar: the row asks for that ({@link SkillBarExtraRow#joined}), and the bar
+	 * is the Stand's on the use key they share.
+	 */
+	public static boolean joins(InputHandler input, @Nullable Hotbar bar) {
+		SkillBarExtraRows.Active active = rowBeside(input, bar);
+		if (active == null || !active.row().joined()) {
+			return false;
+		}
+		ClientControlScheme scheme = input.getActiveControlScheme();
+		return scheme != null && scheme.powerClassCosmetic == PowerClass.STAND;
 	}
 
 	public static int selectedSlot() {
@@ -61,7 +82,7 @@ public final class ExtraRowControls {
 		if (input == null || input.vanillaKeybinds == null) {
 			return null;
 		}
-		ClientControlScheme scheme = input.getActiveControlSchemeForHotbarOperation();
+		ClientControlScheme scheme = input.getActiveControlScheme();
 		if (scheme == null) {
 			return null;
 		}
@@ -199,7 +220,7 @@ public final class ExtraRowControls {
 
 	/** The row the wheel open on this bar shows, null for none: the row sits beside the bar on the use key only. */
 	@Nullable
-	public static SkillBarExtraRows.Active rowBeside(InputHandler input, Hotbar wheelBar) {
+	public static SkillBarExtraRows.Active rowBeside(InputHandler input, @Nullable Hotbar wheelBar) {
 		SkillBarExtraRows.Active active = row();
 		return active != null && wheelBar != null && wheelBar == primaryHotbar(input) ? active : null;
 	}

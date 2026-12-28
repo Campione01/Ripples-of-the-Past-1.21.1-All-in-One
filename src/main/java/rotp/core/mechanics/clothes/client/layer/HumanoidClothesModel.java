@@ -10,6 +10,7 @@ import org.jetbrains.annotations.ApiStatus;
 
 import rotp.core.client.entityrender.HumanoidPlayerModel;
 import rotp.core.client.entityrender.NamedModelParts;
+import rotp.core.compat.v1_21_4.missingmethods.Model_1_21_2plus;
 import rotp.core.mechanics.clothes.itemdata.ClothesSlotType;
 
 import net.minecraft.client.model.HumanoidModel;
@@ -18,8 +19,6 @@ import net.minecraft.world.entity.LivingEntity;
 
 // TODO (clothes) fix the model z-fighting
 // TODO (clothes) fix the way it looks with armor equipped
-// FIXME model bend on left leg
-// WHY IS IT ONLY LEFT LEG SPECIFICALLY FOR BOTH????
 public class HumanoidClothesModel extends HumanoidPlayerModel<LivingEntity>/*<HumanoidRenderState>*/ {
 	private Map<ClothesSlotType, List<ModelPart>> byClothesPart = new EnumMap<>(ClothesSlotType.class);
 
@@ -49,6 +48,10 @@ public class HumanoidClothesModel extends HumanoidPlayerModel<LivingEntity>/*<Hu
 
 
 	public void poseClothes(HumanoidModel<?> originalModel) {
+		Model_1_21_2plus _this = (Model_1_21_2plus) this;
+		for (ModelPart modelPart : _this.jojo_ripples$allParts()) {
+			modelPart.loadPose(modelPart.getInitialPose());
+		}
 		this.head.copyFrom(originalModel.head);
 		this.body.copyFrom(originalModel.body);
 		this.rightArm.copyFrom(originalModel.rightArm);

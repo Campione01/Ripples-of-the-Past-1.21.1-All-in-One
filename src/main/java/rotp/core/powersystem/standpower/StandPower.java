@@ -1,12 +1,15 @@
 package rotp.core.powersystem.standpower;
 
+import java.util.ArrayDeque;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Queue;
 import java.util.Set;
 import java.util.UUID;
 
@@ -20,6 +23,8 @@ import rotp.core.JojoModConfig;
 import rotp.core.JojoModLivingVariables;
 import rotp.core.api.leap.LeapAccessPolicies;
 import rotp.core.api.leap.LeapSource;
+import rotp.core.api.soul.SoulAscensionQuery;
+import rotp.core.api.soul.SoulAscensionSuppressionProviders;
 import rotp.core.api.stand.StandLeapUnlockProviders;
 import rotp.core.api.stand.StandAbilityFatigue;
 import rotp.core.api.stand.StandStaminaModifiers;
@@ -69,6 +74,7 @@ import rotp.core.subsystems.fate.FateRecorder;
 import rotp.core.subsystems.mobcontrol.MobControlTicks;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformState;
 import rotp.core.subsystems.soul.SoulEntity;
+import rotp.core.subsystems.soul.SoulRespawnHold;
 import rotp.core.subsystems.time.RateStepper;
 import rotp.core.subsystems.uniqueness.StandUniqueness;
 import rotp.core.subsystems.timestop.TimeStopState;
@@ -87,12 +93,14 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameRules;
 import net.neoforged.neoforge.network.PacketDistributor;
 
@@ -118,6 +126,8 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 	private boolean skippedProgression = false;
 	@Nullable private TemporaryStandLoan temporaryStandLoan;
 	private final StandOxygenTank standOxygenTank = new StandOxygenTank();
+	// not saved: whoever leaves gets it before their save (returnHeldItems)
+	private final Queue<ItemStack> keptForUser = new ArrayDeque<>();
 
 	public StandPower(LivingEntity user) {
 		super(user);
@@ -146,6 +156,9 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 		}
 		if (!user.level().isClientSide()) {
 			tickWrongLevelStandEntity();
+			if (user.isAlive()) {
+				giveKeptItems();
+			}
 			if (!paused) {
 				tickMissingStandPartEffects();
 				if (healingDamageFromArrow && !StandArrowItem.healArrowDamage(user)) {
@@ -175,6 +188,68 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 				standEntity.bringAlongIfLeftBehind(user);
 			}
 		}
+	}
+
+	/**
+	 * Server: takes a stack a Stand held into its user's keeping. A living player gets it at their next tick, a dead one
+	 * or one in the End's credits when they are back; what their inventory has no room for falls at their feet.
+	 */
+	@ApiStatus.Internal
+	public void keepForUser(ItemStack stack) {
+		if (!stack.isEmpty()) {
+			keptForUser.add(stack);
+		}
+	}
+
+	/** Server: copies of what {@link #keepForUser} took and the user did not get yet. */
+	@ApiStatus.Internal
+	public List<ItemStack> keptItems() {
+		return keptForUser.stream().map(ItemStack::copy).toList();
+	}
+
+	/**
+	 * Server: keeps nothing for the user any more, because their inventory goes back to what it was at another time.
+	 *
+	 * @return what it had, for the caller to settle
+	 */
+	@ApiStatus.Internal
+	public List<ItemStack> takeKeptItems() {
+		List<ItemStack> kept = List.copyOf(keptForUser);
+		keptForUser.clear();
+		return kept;
+	}
+
+	/**
+	 * Server: gives a player what their Stand holds, now, because they are about to leave and the Stand is not saved with
+	 * them: before a logout, before the server stops, before a journey that recalls the Stand. What their inventory has no
+	 * room for falls at their feet; what a death takes from them falls where the Stand is. Does nothing without a Stand
+	 * that holds something.
+	 */
+	public void returnHeldItems() {
+		emptyStandsHands(user.isDeadOrDying());
+		giveKeptItems();
+	}
+
+	private void emptyStandsHands(boolean userDied) {
+		StandEntity stand = getSummonedStandEntity();
+		if (stand != null) {
+			boolean theirs = user instanceof Player player && (!userDied || keepsInventoryInDeath(player));
+			stand.emptyHands(theirs ? this : null);
+		}
+	}
+
+	private void giveKeptItems() {
+		if (user instanceof Player player) {
+			for (ItemStack stack = keptForUser.poll(); stack != null; stack = keptForUser.poll()) {
+				player.getInventory().placeItemBackInInventory(stack, false);
+			}
+		}
+	}
+
+	/** Whether a death leaves the player their inventory, as {@link ServerPlayer#restoreFrom} decides it. */
+	@ApiStatus.Internal
+	public static boolean keepsInventoryInDeath(Player player) {
+		return player.level().getGameRules().getBoolean(GameRules.RULE_KEEPINVENTORY) || player.isSpectator();
 	}
 
 	private void tickMissingStandPartEffects() {
@@ -580,7 +655,7 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 	public static int addExp(LivingEntity user, float exp) {
 		if (user != null && !user.level().isClientSide()) {
 			StandPower stand = StandPower.get(user);
-			return stand != null ? stand.addExp(exp) : null;
+			return stand != null ? stand.addExp(exp) : 0;
 		}
 		return 0;
 	}
@@ -1234,6 +1309,11 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 				PacketDistributor.sendToPlayer(player, SoulSpawnPacket.spawnFlag(soulCanSpawn));
 			}
 		}
+		// a death the core did not hear of, by health alone: no soul comes, and the client would wait for it
+		else if (willSoulSpawn && user instanceof ServerPlayer player && user.isDeadOrDying()
+				&& !SoulRespawnHold.holds(player)) {
+			tellNoSoulComes();
+		}
 	}
 
 	public boolean willSoulSpawn() {
@@ -1245,8 +1325,18 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 	}
 
 	public boolean spawnSoulOnDeath() {
+		return spawnSoulOnDeath(user != null ? user.getLastDamageSource() : null);
+	}
+
+	/** As {@link #spawnSoulOnDeath()}, for a death by {@code source}; a death that takes the soul spawns none. */
+	public boolean spawnSoulOnDeath(@Nullable DamageSource source) {
 		if (!canSpawnSoulOnDeath() || !(user.level() instanceof ServerLevel level)) {
-			serverPlayerUser.ifPresent(player -> PacketDistributor.sendToPlayer(player, SoulSpawnPacket.noSoulSpawned()));
+			tellNoSoulComes();
+			return false;
+		}
+		if (SoulAscensionSuppressionProviders.isSuppressed(
+				new SoulAscensionQuery(user, this, source, user.getKillCredit()))) {
+			tellNoSoulComes();
 			return false;
 		}
 		if (soulAlreadyAscends(level)) {
@@ -1255,29 +1345,60 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 		int ticks = getSoulLifespanTicks(level);
 		boolean resolveCanLvlUp = level.getLevelData().isHardcore()
 				|| !JojoModConfig.getCommonConfigInstance(false).keepStandOnDeath.get();
+		// read at death: in a time stop the soul waits for time to resume, and Resolve may be gone by then
+		boolean diedInResolve = ResolveModeEffect.getResolveEffectLvl(user) >= 0;
 		Runnable spawnSoul = () -> {
 			if (soulAlreadyAscends(level)) {
 				return;
 			}
-			serverPlayerUser.ifPresent(ModCriteriaTriggers::triggerSoulAscension);
 			SoulEntity soulEntity = new SoulEntity(level, user, ticks, resolveCanLvlUp);
 			LivingEntity killer = user.getKillCredit();
 			if (killer != null) {
 				soulEntity.setNoResolveToEntity(StandUtil.getStandUser(killer));
 			}
-			level.addFreshEntity(soulEntity);
+			if (!level.addFreshEntity(soulEntity)) {
+				serverPlayerUser.ifPresent(SoulRespawnHold::drop);
+				tellNoSoulComes();
+				return;
+			}
+			serverPlayerUser.ifPresent(ModCriteriaTriggers::triggerSoulAscension);
+			if (diedInResolve) {
+				serverPlayerUser.ifPresent(ModCriteriaTriggers::triggerResolveSoulAscension);
+			}
 			if (user instanceof ServerPlayer serverPlayer) {
+				SoulRespawnHold.begin(serverPlayer, this, soulEntity);
 				serverPlayer.connection.send(new ClientboundSetCameraPacket(soulEntity));
 			}
 		};
-		if (level.hasData(ModDataAttachmentTypes.TIME_STOP.get())) {
-			TimeStopState timeStopState = level.getData(ModDataAttachmentTypes.TIME_STOP.get());
-			timeStopState.queueOnTimeResume(user, spawnSoul);
+		TimeStopState timeStopState = level.hasData(ModDataAttachmentTypes.TIME_STOP.get())
+				? level.getData(ModDataAttachmentTypes.TIME_STOP.get()) : null;
+		if (timeStopState != null && timeStopState.shouldFreeze(user)) {
+			serverPlayerUser.ifPresent(player -> SoulRespawnHold.begin(player, this, null));
+			timeStopState.queueOnTimeResume(user, () -> {
+				if (stillAwaitsSoul()) {
+					spawnSoul.run();
+				}
+			});
 		}
 		else {
 			spawnSoul.run();
 		}
 		return true;
+	}
+
+	// the user may live again, or have been let go, before time resumes
+	private boolean stillAwaitsSoul() {
+		return user instanceof ServerPlayer player ? SoulRespawnHold.awaitsSoul(player)
+				: user.isDeadOrDying() && !user.isRemoved();
+	}
+
+	/**
+	 * No soul of this death rises, or none any more: the client no longer holds its death screen back. The flag is as
+	 * the client then has it, so that tickSoulCheck sends it again once the user lives.
+	 */
+	public void tellNoSoulComes() {
+		willSoulSpawn = false;
+		serverPlayerUser.ifPresent(player -> PacketDistributor.sendToPlayer(player, SoulSpawnPacket.noSoulSpawned()));
 	}
 
 	private int getSoulLifespanTicks(ServerLevel level) {
@@ -1289,22 +1410,25 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 		return Math.max(ticks, 1);
 	}
 
-	private boolean hasActiveSoulEntity(ServerLevel level) {
-		return !level.getEntitiesOfClass(SoulEntity.class, user.getBoundingBox().inflate(SOUL_DUPLICATE_CHECK_RADIUS),
-				soul -> soul.isAlive() && user.equals(soul.getOriginEntity())).isEmpty();
+	@Nullable
+	private SoulEntity activeSoulEntity(ServerLevel level) {
+		List<SoulEntity> souls = level.getEntitiesOfClass(SoulEntity.class,
+				user.getBoundingBox().inflate(SOUL_DUPLICATE_CHECK_RADIUS),
+				soul -> soul.isAlive() && user.equals(soul.getOriginEntity()));
+		return souls.isEmpty() ? null : souls.getFirst();
 	}
 
 	/**
 	 * A soul of the user still ascends, so no second one spawns; the client, which holds its death screen back for this
-	 * death's soul, learns that none comes, as from a failed spawn.
+	 * death's soul, learns that none comes, as from a failed spawn. The user respawns once the one there is gone.
 	 */
 	private boolean soulAlreadyAscends(ServerLevel level) {
-		if (!hasActiveSoulEntity(level)) {
+		SoulEntity soul = activeSoulEntity(level);
+		if (soul == null) {
 			return false;
 		}
-		// as the client now has it, so that tickSoulCheck sends the flag again once the user lives
-		willSoulSpawn = false;
-		serverPlayerUser.ifPresent(player -> PacketDistributor.sendToPlayer(player, SoulSpawnPacket.noSoulSpawned()));
+		serverPlayerUser.ifPresent(player -> SoulRespawnHold.begin(player, this, soul));
+		tellNoSoulComes();
 		return true;
 	}
 	
@@ -1377,6 +1501,10 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 	@Override
 	protected void onPlayerCloneData(StandPower newEntityData, boolean wasDeath) {
 		super.onPlayerCloneData(newEntityData, wasDeath);
+		// the Stand stays behind with the old player, and may not get another tick to empty its hands
+		emptyStandsHands(wasDeath);
+		newEntityData.keptForUser.addAll(keptForUser);
+		keptForUser.clear();
 		StandType standType = getPowerType();
 		boolean losesStand = standType == null || wasDeath && !standType.keepOnDeath(this);
 		newEntityData.temporaryStandLoan = temporaryStandLoan != null ? temporaryStandLoan.copyForClone(losesStand) : null;
@@ -1497,6 +1625,18 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 		skippedProgression = nbt.getBoolean("Skipped");
 		temporaryStandLoan = NBTUtil.getCompoundOptional(nbt, "TemporaryStandLoan")
 				.flatMap(TemporaryStandLoan::load).orElse(null);
+	}
+
+	/**
+	 * Takes the Stand out of a creature's saved power, as {@link #applyDestructiveTransition} takes it out of a living one:
+	 * its state goes with it, what the user has learned with it stays.
+	 */
+	@ApiStatus.Internal
+	public static void takeStandOut(CompoundTag savedPower) {
+		for (String key : List.of("StandInstance", "Stamina", "LeapCd", "AbilityCooldowns", "Resolve", "Effects",
+				"HealFromArrow", "Skipped")) {
+			savedPower.remove(key);
+		}
 	}
 	
 	/* unlike deserializeNBT, this is called after the entity attributes are read, 

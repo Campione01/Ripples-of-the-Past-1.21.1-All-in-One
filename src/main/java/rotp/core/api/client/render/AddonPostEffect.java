@@ -431,10 +431,14 @@ public final class AddonPostEffect implements AutoCloseable {
 		}
 	}
 
+	/**
+	 * Called by the core on the render thread when the game closes. The drawing state is not kept: Minecraft has freed its
+	 * textures by then, and binding one of them again is a GL error.
+	 */
 	@ApiStatus.Internal
-	public static void closeLoadedChains() {
+	public static void closeAtShutdown() {
 		for (AddonPostEffect effect : snapshotEffects()) {
-			effect.release();
+			effect.releaseRaw();
 		}
 	}
 

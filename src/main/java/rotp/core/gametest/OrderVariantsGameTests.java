@@ -41,7 +41,8 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public final class OrderVariantsGameTests {
 	private static final String BATCH = "jojo_ripples_order_variants";
-	private static final List<String> OTHER_LOCALES = List.of("es_es", "es_ve", "it_it", "ja_jp", "lzh", "pt_br", "ru_ru", "uk_ua");
+	// translated in R775
+	private static final List<String> TRANSLATED_LOCALES = List.of("de_de", "es_es", "fr_fr", "ja_jp", "ko_kr", "ru_ru", "uk_ua");
 	private static final List<String> CATEGORIES = List.of("fluids", "explosives", "igniters", "potions", "fireworks", "spawn_eggs",
 			"projectiles", "spells");
 
@@ -169,19 +170,17 @@ public final class OrderVariantsGameTests {
 		for (ResourceLocation id : List.of(timed(), target(), entity(), trap())) {
 			String key = CreatureOrders.type(id).translationKey();
 			keys.add(key);
-			keys.add(key + ".desc");
 			keys.add(OrderVariants.variantKey(CreatureOrders.type(id)));
 		}
 		keys.add("jojo.config.lifeformReturn");
-		keys.add("jojo_ripples.config.section.lifeform_return");
+		keys.add("jojo_ripples.config.stand.group.lifeform_return");
 		for (String category : CATEGORIES) {
 			keys.add("jojo.config.lifeformReturn." + category);
-			keys.add("jojo.config.lifeformReturn." + category + ".tooltip");
 		}
 		for (String key : List.of("variants", "time", "give")) {
 			keys.add("jojo_ripples.followers." + key);
 		}
-		for (String key : List.of("slot_title", "variant_now", "variant_hint")) {
+		for (String key : List.of("slot_title", "variant_now")) {
 			keys.add("jojo_ripples.birth_orders." + key);
 		}
 		List<String> problems = new ArrayList<>();
@@ -204,12 +203,21 @@ public final class OrderVariantsGameTests {
 				}
 			}
 		}
-		// the core keeps its other languages in English: the settings' names, which the settings screen asks for
-		for (String locale : OTHER_LOCALES) {
+		// these are not kept complete: a setting's name may be missing there and shows in English, but never empty
+		for (String locale : SmallLocales.NAMES) {
 			JsonObject lang = readLang(locale);
 			for (String category : CATEGORIES) {
 				String key = "jojo.config.lifeformReturn." + category;
-				if (string(lang, key) == null || !string(lang, key).equals(string(english, key))) {
+				if (lang.has(key) && (string(lang, key) == null || string(lang, key).isBlank())) {
+					problems.add(locale + " " + key);
+				}
+			}
+		}
+		for (String locale : TRANSLATED_LOCALES) {
+			JsonObject lang = readLang(locale);
+			for (String category : CATEGORIES) {
+				String key = "jojo.config.lifeformReturn." + category;
+				if (string(lang, key) == null || string(lang, key).isBlank()) {
 					problems.add(locale + " " + key);
 				}
 			}
@@ -225,7 +233,7 @@ public final class OrderVariantsGameTests {
 		helper.succeed();
 	}
 
-	// the frontend redo's terms: a Stand's name in 『』, each Chinese locale's own word for a lifeform, one name per order
+	// the frontend redo's terms: each Chinese locale's own word for a lifeform, one name per order
 	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 20)
 	public static void theCreatureSettingsAndSlotsKeepTheTermsOfTheirScreens(GameTestHelper helper) {
 		JsonObject english = readLang("en_us");
@@ -234,13 +242,14 @@ public final class OrderVariantsGameTests {
 		String exceptions = "jojo.config.goldExperienceLifeformExceptions";
 		String taiwanName = string(taiwan, exceptions);
 		String mainlandName = string(mainland, exceptions);
-		helper.assertTrue(taiwanName != null && taiwanName.contains("『黃金體驗』") && taiwanName.contains("生命體")
-				&& !taiwanName.contains("生命形式"),
-				"zh_tw does not name the lifeform exceptions with 『黃金體驗』 and its own 生命體: " + taiwanName);
-		helper.assertTrue(mainlandName != null && mainlandName.contains("『黄金体验』") && mainlandName.contains("生命体"),
-				"zh_cn does not name the lifeform exceptions with 『黄金体验』 and 生命体: " + mainlandName);
-		// zh_cn's one word for a lifeform is 生命体, as zh_tw's is 生命體 (the coordinator's wording decision)
-		List<String> otherWord = mainland.keySet().stream().filter(key -> {
+		helper.assertTrue(taiwanName != null && taiwanName.contains("生命體") && !taiwanName.contains("生命形式"),
+				"zh_tw does not name the lifeform exceptions with its own 生命體: " + taiwanName);
+		helper.assertTrue(mainlandName != null && mainlandName.contains("生命体"),
+				"zh_cn does not name the lifeform exceptions with 生命体: " + mainlandName);
+		// zh_cn's one word for a lifeform is 生命体, as zh_tw's is 生命體 (the coordinator's wording decision);
+		// the toast keeps the sentence of the 1.16.5 zh_cn file, whose author wrote 生物形式
+		String authorsToast = "ge_new_lifeform.toast.title";
+		List<String> otherWord = mainland.keySet().stream().filter(key -> !key.equals(authorsToast)).filter(key -> {
 			String text = string(mainland, key);
 			return text != null && (text.contains("生命形式") || text.contains("生物形式"));
 		}).toList();

@@ -6,6 +6,8 @@ import java.util.function.IntSupplier;
 import java.util.function.Predicate;
 
 import rotp.core.client.entityanim.molang.AnimMolangQuery;
+import rotp.core.core.JojoMod;
+import rotp.core.util.mod.LogOnce;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonPrimitive;
 
@@ -28,7 +30,7 @@ public sealed interface MolangValue extends DoubleSupplier, IntSupplier, Boolean
 				return new MolangValue.Molang(string, molangEngine, tryCompile != null ? tryCompile.test(string) : false);
 			}
 			catch (Exception e2) {
-				return MolangValue.Literal.ZERO;
+				return unreadable(string, e2);
 			}
 		}
 	}
@@ -48,9 +50,14 @@ public sealed interface MolangValue extends DoubleSupplier, IntSupplier, Boolean
 				return new MolangValue.Molang(string, molangEngine, tryCompile);
 			}
 			catch (Exception e2) {
-				return MolangValue.Literal.ZERO;
+				return unreadable(string, e2);
 			}
 		}
+	}
+
+	private static MolangValue unreadable(String expression, Exception cause) {
+		LogOnce.warn(JojoMod.getLogger(), expression, "Molang expression \"{}\" cannot be read and counts as 0", expression, cause);
+		return MolangValue.Literal.ZERO;
 	}
 	
 	public static final class Literal implements MolangValue {

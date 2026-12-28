@@ -2,6 +2,7 @@ package rotp.core.impl.powers.hamon.client;
 
 import java.util.function.Function;
 
+import rotp.core.customobjects.entity_projectile.DamagingEntity;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 
@@ -39,7 +40,8 @@ public class HamonModelRenderer<T extends Entity, M extends EntityModel<T>> exte
             MultiBufferSource buffer, int packedLight) {
         if (!entity.isInvisible() || !entity.isInvisibleTo(Minecraft.getInstance().player)) {
             poseStack.pushPose();
-            poseStack.scale(1.0F, -1.0F, -1.0F);
+            float size = entity instanceof DamagingEntity projectile ? projectile.getSizeScale() : 1.0F;
+            poseStack.scale(size, -size, -size);
             model.setupAnim(entity, 0.0F, 0.0F, entity.tickCount + partialTick, entityYaw,
                     Mth.lerp(partialTick, entity.xRotO, entity.getXRot()));
             transformModel(entity, partialTick, poseStack);

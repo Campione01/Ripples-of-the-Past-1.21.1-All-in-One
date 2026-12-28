@@ -4,6 +4,8 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
 
+import rotp.core.api.damage.LimitBreakingHits;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
@@ -108,7 +110,8 @@ public class PillarmanBladeDashAttackAbility extends PillarmanActionAbility {
 				energySpent = true;
 			}
 			Vec3 leap = Vec3.directionFromRotation(Mth.clamp(user.getXRot(), -45.0F, -18.0F), user.getYRot())
-					.scale(1.0D + user.getAttributeValue(Attributes.MOVEMENT_SPEED) * 20.0D);
+					.scale((1.0D + user.getAttributeValue(Attributes.MOVEMENT_SPEED) * 20.0D)
+							* StandUserSize.power(user).reachScale());
 			user.setDeltaMovement(leap.x, leap.y * 0.05D, leap.z);
 			user.hurtMarked = true;
 		}
@@ -150,8 +153,8 @@ public class PillarmanBladeDashAttackAbility extends PillarmanActionAbility {
 
 		private static boolean dealPhysicalDamage(Level level, LivingEntity user, LivingEntity target) {
 			DamageSource damageSource = meleeDamageSource(level, user);
-			float damage = (float) user.getAttributeValue(Attributes.ATTACK_DAMAGE) + 5.0F;
-			return target.hurt(damageSource, DamageUtil.addArmorPiercing(damage, 15.0F, target, damageSource));
+			float damage = meleeDamage(user, 5.0F);
+			return LimitBreakingHits.hurt(target, damageSource, DamageUtil.addArmorPiercing(damage, 15.0F, target, damageSource));
 		}
 
 		private static void knockbackSideways(LivingEntity user, LivingEntity target) {
@@ -205,8 +208,10 @@ public class PillarmanBladeDashAttackAbility extends PillarmanActionAbility {
 		float xzAngle = -user.getYRot() * Mth.DEG_TO_RAD;
 		Vec3 lookVec = new Vec3(Math.sin(xzAngle), 0.0D, Math.cos(xzAngle));
 		Vec3 hitboxXZCenter = user.position().add(lookVec.scale(user.getBbWidth() * 0.75F));
+		// Width and height already follow the body. Only the extra vertical margin is fixed.
+		double margin = 0.125D * StandUserSize.power(user).reachScale();
 		return new AABB(hitboxXZCenter, hitboxXZCenter)
-				.inflate(user.getBbWidth() * 1.5F, 0.125D, user.getBbWidth() * 1.5F)
+				.inflate(user.getBbWidth() * 1.5F, margin, user.getBbWidth() * 1.5F)
 				.expandTowards(0.0D, user.getBbHeight() / 2.0D, 0.0D);
 	}
 }

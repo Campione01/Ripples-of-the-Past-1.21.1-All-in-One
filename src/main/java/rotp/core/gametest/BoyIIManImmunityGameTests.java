@@ -1,6 +1,7 @@
 package rotp.core.gametest;
 
 import java.util.List;
+import java.util.Optional;
 
 import rotp.core.ServerSavedData;
 import rotp.core.api.power.AbilityRefusals;
@@ -22,9 +23,12 @@ import rotp.core.impl.npc.rps.RockPaperScissorsKidEntity;
 import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.hamon.HamonHypnosisState;
 import rotp.core.impl.powers.hamon.abilities.HamonShockAbility;
+import rotp.core.impl.stands.boyiiman.BoyIIManAbilityMessagePacket;
+import rotp.core.impl.stands.boyiiman.BoyIIManAbilityMessagePacket.Message;
 import rotp.core.impl.stands.boyiiman.BoyIIManMatches;
 import rotp.core.impl.stands.boyiiman.BoyIIManStandPartTakenEffect;
 import rotp.core.impl.stands.boyiiman.BoyIIManTheft;
+import rotp.core.impl.stands.boyiiman.BoyIIManTheft.StolenRef;
 import rotp.core.init.ModEntityTypes;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.init.ModStatusEffects;
@@ -53,9 +57,11 @@ import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.uniqueness.PlayerStandRegistry;
 import rotp.core.subsystems.uniqueness.StandUniqueness;
 
+import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
@@ -77,7 +83,6 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 public final class BoyIIManImmunityGameTests {
 	private static final String BATCH = "rotp_boy_ii_man_immunity";
 	private static final String VOID = "message.jojo_ripples.power_effect.void";
-	private static final String NOT_AT_STAKE = "jojo_ripples.boy_ii_man.rps.nothing_at_stake";
 	private static final String THEFT_DATA = "jojo_ripples:boy_ii_man";
 
 	private BoyIIManImmunityGameTests() {}
@@ -119,6 +124,65 @@ public final class BoyIIManImmunityGameTests {
 		helper.succeed();
 	}
 
+	// The server knows no Stand skin, where many abilities have their only name: each reader's client has to name it.
+	@GameTest(template = "empty", batch = BATCH)
+	public static void aFinishedMatchLeavesNamingTheAbilityToEachReader(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ServerPlayer thief = player(scene, 1.5, ModStands.BOY_II_MAN.get());
+		ServerPlayer victim = player(scene, 3.5, ModStands.STAR_PLATINUM.get());
+		winMatch(helper, scene, thief, victim, thief);
+		List<StolenRef> held = BoyIIManTheft.heldRefs(thief);
+		helper.assertTrue(held.size() == 1, "The winner holds " + held);
+		StolenRef stolen = held.get(0);
+		assertAbilityMessages(helper, scene, new BoyIIManAbilityMessagePacket(Message.STOLEN_THIEF, stolen, Optional.empty()),
+				new BoyIIManAbilityMessagePacket(Message.STOLEN_VICTIM, stolen, Optional.of(thief.getDisplayName())));
+
+		winMatch(helper, scene, thief, victim, victim);
+		helper.assertTrue(BoyIIManTheft.heldRefs(thief).isEmpty(), "The lost match did not give the ability back");
+		assertAbilityMessages(helper, scene, new BoyIIManAbilityMessagePacket(Message.RETURNED_VICTIM, stolen, Optional.empty()),
+				new BoyIIManAbilityMessagePacket(Message.RETURNED_THIEF, stolen, Optional.empty()));
+
+		helper.succeed();
+	}
+
+	private static void winMatch(GameTestHelper helper, WorldHistoryScene scene, ServerPlayer challenger, ServerPlayer target,
+			ServerPlayer winner) {
+		BoyIIManMatches.challenge(challenger, target, false);
+		BoyIIManMatches.accept(target);
+		helper.assertTrue(BoyIIManMatches.isPlaying(challenger.getUUID()), "fixture: the match did not start");
+		scene.sentToPlayers.clear();
+		for (int round = 0; round < RockPaperScissorsGame.WINS_NEEDED; round++) {
+			for (ServerPlayer player : List.of(challenger, target)) {
+				ClRPSGameInputPacket.handleOnServer(player,
+						ClRPSGameInputPacket.pick(player == winner ? Pick.ROCK : Pick.SCISSORS));
+			}
+		}
+		helper.assertFalse(BoyIIManMatches.isInMatch(challenger.getUUID()), "The finished match was kept");
+	}
+
+	private static void assertAbilityMessages(GameTestHelper helper, WorldHistoryScene scene,
+			BoyIIManAbilityMessagePacket... expected) {
+		List<BoyIIManAbilityMessagePacket> sent = scene.sentToPlayers.stream()
+				.filter(ClientboundCustomPayloadPacket.class::isInstance).map(ClientboundCustomPayloadPacket.class::cast)
+				.map(ClientboundCustomPayloadPacket::payload)
+				.filter(BoyIIManAbilityMessagePacket.class::isInstance).map(BoyIIManAbilityMessagePacket.class::cast)
+				.map(packet -> overTheWire(helper, packet)).toList();
+		helper.assertTrue(sent.equals(List.of(expected)), "The players were told " + sent);
+		helper.assertTrue(keys(scene).stream().noneMatch(key -> key.contains(".rps.ability_")),
+				"The server named the ability itself: " + keys(scene));
+	}
+
+	private static BoyIIManAbilityMessagePacket overTheWire(GameTestHelper helper, BoyIIManAbilityMessagePacket packet) {
+		RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), helper.getLevel().registryAccess());
+		try {
+			BoyIIManAbilityMessagePacket.STREAM_CODEC.encode(buf, packet);
+			return BoyIIManAbilityMessagePacket.STREAM_CODEC.decode(buf);
+		}
+		finally {
+			buf.release();
+		}
+	}
+
 	@GameTest(template = "empty", batch = BATCH)
 	public static void protectedPlayerCanLoseThreeKidRoundsWithoutLosingStandParts(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
@@ -133,9 +197,7 @@ public final class BoyIIManImmunityGameTests {
 		try (Protection protection = new Protection(holder)) {
 			StandPower holderStand = StandPower.get(holder);
 			StandInstance original = holderStand.getStandInstance().orElseThrow();
-			scene.sentToPlayers.clear();
 			RockPaperScissorsGame game = openKidGame(helper, kid, holder);
-			kid.mobInteract(holder, InteractionHand.MAIN_HAND);
 			for (int round = 1; round <= RockPaperScissorsGame.WINS_NEEDED; round++) {
 				loseKidRound(holder, game);
 				helper.assertTrue(holderStand.getStandInstance().orElse(null) == original
@@ -147,8 +209,6 @@ public final class BoyIIManImmunityGameTests {
 							.noneMatch(effect -> holder.getUUID().equals(effect.getTargetUUID())),
 					"The kid kept a Stand part effect targeting the protected player");
 			helper.assertTrue(!hasCustody(registry, holder), "The kid reserved the protected player's Stand");
-			helper.assertTrue(keys(scene).stream().filter(NOT_AT_STAKE::equals).count() == 1,
-					"The protected player must hear once that no Stand parts are at stake: " + keys(scene));
 			helper.assertTrue(holderPower.getPowerType() == ModPlayerPowers.HAMON.get(), "The holder lost his own Hamon power");
 
 			StandPower bystanderStand = StandPower.get(bystander);

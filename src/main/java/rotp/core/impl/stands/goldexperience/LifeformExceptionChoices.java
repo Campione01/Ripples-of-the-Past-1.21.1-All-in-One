@@ -37,12 +37,11 @@ public final class LifeformExceptionChoices {
 			String reason = KEY + choice.admission().name().toLowerCase(Locale.ROOT);
 			String translation = choice.name().getContents() instanceof TranslatableContents text ? text.getKey() : null;
 			return new Choice(choice.id().toString(), choice.name().getString(), translation, IconKind.ENTITY,
-					new Detail(reason, tone, List.of(mark("+", choice.allowInclude(), reason + ".include"),
-							mark("-", choice.allowExclude(), reason + ".exclude"))));
+					new Detail(reason, tone, List.of(mark("+", choice.allowInclude()), mark("-", choice.allowExclude()))));
 		}).toList();
 	}
 
-	private static MarkUse mark(String prefix, boolean usable, String refusalKey) {
-		return usable ? MarkUse.usable(prefix) : MarkUse.blocked(prefix, refusalKey);
+	private static MarkUse mark(String prefix, boolean usable) {
+		return usable ? MarkUse.usable(prefix) : MarkUse.blocked(prefix);
 	}
 }

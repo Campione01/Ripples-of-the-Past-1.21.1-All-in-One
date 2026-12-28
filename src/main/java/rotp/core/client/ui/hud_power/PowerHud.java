@@ -1,6 +1,10 @@
 package rotp.core.client.ui.hud_power;
 
 import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.Supplier;
 
@@ -11,10 +15,19 @@ import rotp.core.client.ClientGlobals;
 import rotp.core.client.ClientPowerCache;
 import rotp.core.client.ClientProxy;
 import rotp.core.client.ClientTickHandler;
+import rotp.core.client.ClientTimeStopHandler;
 import rotp.core.client.input.InputHandler;
+import rotp.core.client.input.LeapChoice;
 import rotp.core.client.input.controlscheme.ClientControlScheme;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
+import rotp.core.client.ui.UiLook;
+import rotp.core.client.ui.hud_layout.CoreHudLayout;
+import rotp.core.client.ui.hud_layout.HudBox;
+import rotp.core.client.ui.hud_layout.HudLayout;
+import rotp.core.client.ui.hud_layout.HudLayoutPreviews;
+import rotp.core.client.ui.hud_layout.HudSpec;
+import rotp.core.client.ui.hud_layout.Placement;
 import rotp.core.client.ui.hud_power.PowerHudControlsElement.AbilityBindUI;
 import rotp.core.client.ui.hud_power.PowerHudControlsElement.BindUI;
 import rotp.core.client.ui.hud_power.PowerHudControlsElement.HotbarUILine;
@@ -68,12 +81,13 @@ import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FastColor;
 import net.minecraft.util.Mth;
 import net.minecraft.util.StringUtil;
-import net.minecraft.world.entity.Entity;
+import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -91,7 +105,7 @@ public class PowerHud {
 	public static AbilityHud abilityHUDInstance;
 
 	public static void triggerHamonNoEnergyFeedback() {
-		triggerHamonRedHighlight(4);
+		triggerHamonRedHighlight(HamonEnergy.NO_ENERGY_CYCLES);
 	}
 
 	// 1.16 BarsRenderer triggerRedHighlight on the Hamon bar (mask cue uses 4 or 999999 cycles)
@@ -124,6 +138,7 @@ public class PowerHud {
 			abilityHUDInstance.hamonEnergy.tickFeedback();
 			// same unpaused client tick drives the low stamina flash
 			abilityHUDInstance.staminaBar.tickDebuffHighlight();
+			abilityHUDInstance.tickBarMotion();
 		}
 	}
 
@@ -155,8 +170,22 @@ public class PowerHud {
 		graphics.pose().pushPose();
 		graphics.pose().translate(-screen.getGuiLeft(), -screen.getGuiTop(), 0.0F);
 		abilityHUDInstance.setupRender(TriState.TRUE);
-		abilityHUDInstance.renderAbilitiesHUD(graphics, Minecraft.getInstance().getTimer()/*getDeltaTracker()*/);
-		graphics.pose().popPose();
+		// the container screen's own pass: its elements see their container state, and pack again with it
+		HudLayout.beginPass(HudLayout.Pass.CONTAINER);
+		try {
+			abilityHUDInstance.renderAbilitiesHUD(graphics, Minecraft.getInstance().getTimer()/*getDeltaTracker()*/);
+		}
+		finally {
+			HudLayout.endPass();
+			graphics.pose().popPose();
+		}
+	}
+
+	/** Before any HUD layer of the frame draws (HudLayoutClient): the ability HUD's state for this frame's main pass. */
+	public static void prepareFrame() {
+		if (abilityHUDInstance != null) {
+			abilityHUDInstance.prepareMainPass();
+		}
 	}
 	
 	@SubscribeEvent
@@ -179,20 +208,76 @@ public class PowerHud {
 		private static final int OUT_OF_BREATH_SPRITE_TICKS = 15;
 		private static final ResourceLocation ADDITIONAL_UI = JojoMod.resLoc("textures/gui/additional.png");
 		private static final ResourceLocation VIGNETTE_LOCATION = JojoMod.resLoc("textures/vignette.png");
-		public Map<String, HudElement> elements = new HashMap<>();
+		// in the order they were added: the order they draw in
+		public Map<String, HudElement> elements = new LinkedHashMap<>();
 		private final WindupIndicator activeActionWindup = new WindupIndicator();
 		private boolean outOfBreath;
 		private boolean outOfBreathMaskSprite;
 		private int outOfBreathSpriteTicks;
 		private float prevAir;
 		private float vignetteBeforeFadeAway = -1.0F;
-		
+		// whether each element shows in this pass, asked once: shouldRender may move an element's own animation on
+		private final Map<HudElement, Boolean> shownThisPass = new IdentityHashMap<>();
+		private long shownFrame = -1;
+		private HudLayout.Pass shownPass;
+		private UiLook placedLook;
+		private int placedBarLength;
+
+		/** Adds an element, and registers it with the HUD layout, which makes it movable in the layout editor. */
 		public <T extends HudElement> T addElement(T element) {
 			element.hud = this;
 			elements.put(element.name, element);
+			HudLayout.register(element.buildLayoutSpec());
 			return element;
 		}
-		
+
+		/** Whether the element draws in this pass: the HUD's own gate and the element's shouldRender, asked once a pass. */
+		public boolean isElementShown(HudElement element) {
+			long frame = HudLayout.frameNumber();
+			HudLayout.Pass pass = HudLayout.pass();
+			if (frame != shownFrame || pass != shownPass) {
+				shownThisPass.clear();
+				shownFrame = frame;
+				shownPass = pass;
+			}
+			Boolean shown = shownThisPass.get(element);
+			if (shown == null) {
+				shown = gate(element);
+				shownThisPass.put(element, shown);
+			}
+			return shown;
+		}
+
+		private boolean gate(HudElement element) {
+			Minecraft mc = Minecraft.getInstance();
+			if (mc.player == null || mc.options.hideGui) {
+				return false;
+			}
+			if (mc.player.isSpectator() && (!canHaveHudOpen() || element != controls)) {
+				return false;
+			}
+			return element.shouldRender();
+		}
+
+		/** The main pass's state: no container menu (or one, which draws the skill bar itself), and the mouse for tooltips. */
+		void prepareMainPass() {
+			applyLook(UiLook.current());
+			Minecraft mc = Minecraft.getInstance();
+			int mouseX = -1;
+			int mouseY = -1;
+			boolean isContainer = mc.screen instanceof AbstractContainerScreen;
+			if (!isContainer && mc.screen != null && hasElementTooltips(mc.screen)) {
+				mouseX = (int)(mc.mouseHandler.xpos()
+						* (double)mc.getWindow().getGuiScaledWidth()
+						/ (double)mc.getWindow().getScreenWidth());
+				mouseY = (int)(mc.mouseHandler.ypos()
+						* (double)mc.getWindow().getGuiScaledHeight()
+						/ (double)mc.getWindow().getScreenHeight());
+			}
+			setupRender(isContainer ? TriState.FALSE : TriState.DEFAULT, mouseX, mouseY);
+			placeRows(placedLook == UiLook.CLASSIC);
+		}
+
 		
 		public TriState forContainerMenu = TriState.DEFAULT;
 		private int mouseX;
@@ -209,42 +294,143 @@ public class PowerHud {
 		}
 
 	
-		public PowerHudControlsElement controls = 	addElement(new PowerHudControlsElement("controls", 4, 44, -1, -1));
+		public PowerHudControlsElement controls = 	addElement(new PowerHudControlsElement("controls",
+				CoreHudLayout.SKILL_BAR_X, CoreHudLayout.SKILL_BAR_Y, -1, -1));
 		public PowerIcon powerIcon = 			addElement(new PowerIcon("powerIcon", 11, 12, 16, 16));
 		public Resolve resolveBar = 			addElement(new Resolve("resolve_bar", 31, 12, 32, 16));
-		public Stamina staminaBar = 			addElement(new Stamina("stamina_bar", 81, 16, Bars.HORIZONTAL_LENGTH + 8, Bars.HORIZONTAL_WIDTH));
-		public StaminaMiniBar staminaMiniBar = 	addElement(new StaminaMiniBar("stamina_mini_bar", 89, 16));
-		public HamonEnergy hamonEnergy = 		addElement(new HamonEnergy("energy_hamon", 81, 28, Bars.HORIZONTAL_LENGTH + 8, Bars.HORIZONTAL_WIDTH));
-		public VampireEnergy vampireEnergy = 	addElement(new VampireEnergy("energy_vampire", 81, 28, Bars.HORIZONTAL_LENGTH + 8, Bars.HORIZONTAL_WIDTH));
-		public ZombieEnergy zombieEnergy = 		addElement(new ZombieEnergy("energy_zombie", 81, 28, Bars.HORIZONTAL_LENGTH + 8, Bars.HORIZONTAL_WIDTH));
-		public PillarmanEnergy pillarmanEnergy = addElement(new PillarmanEnergy("energy_pillarman", 81, 28, Bars.HORIZONTAL_LENGTH + 8, Bars.HORIZONTAL_WIDTH));
-		public StandRange standRange = 			addElement(new StandRange("stand_range", 
-				(int) staminaBar.xOffsetL + staminaBar.getWidth() + 10, (int) staminaBar.yOffsetU, -1, -1));
+		public Stamina staminaBar = 			addElement(new Stamina("stamina_bar",
+				CoreHudLayout.BAR_X, CoreHudLayout.STAMINA_Y, -1, -1));
+		public StaminaMiniBar staminaMiniBar = 	addElement(new StaminaMiniBar("stamina_mini_bar",
+				CoreHudLayout.BAR_X + 8, CoreHudLayout.STAMINA_Y));
+		public HamonEnergy hamonEnergy = 		addElement(new HamonEnergy("energy_hamon",
+				CoreHudLayout.BAR_X, CoreHudLayout.ENERGY_Y, -1, -1));
+		public VampireEnergy vampireEnergy = 	addElement(new VampireEnergy("energy_vampire",
+				CoreHudLayout.BAR_X, CoreHudLayout.ENERGY_Y, -1, -1));
+		public ZombieEnergy zombieEnergy = 		addElement(new ZombieEnergy("energy_zombie",
+				CoreHudLayout.BAR_X, CoreHudLayout.ENERGY_Y, -1, -1));
+		public PillarmanEnergy pillarmanEnergy = addElement(new PillarmanEnergy("energy_pillarman",
+				CoreHudLayout.BAR_X, CoreHudLayout.ENERGY_Y, -1, -1));
+		// right of the stamina bar and its number (applyLook)
+		public StandRange standRange = 			addElement(new StandRange("stand_range",
+				CoreHudLayout.BAR_X, CoreHudLayout.STAMINA_Y, -1, -1));
 		public Finisher finisherBar = 			addElement(new Finisher("stand_finisher",
 				HudElement.SnappingH.CENTER, HudElement.SnappingV.CENTER, -16, -16, 32, 32));
 		public Leap leapIcon = 					addElement(new Leap("leap", Leap.SIZE, Leap.SIZE));
-		public StandTogglesHud standToggles = 	addElement(new StandTogglesHud("stand_toggles", 81, 38));
+		// R775 look: right of the stamina bar's number; classic: under the skill bar (placeClassicRows)
+		public StandTogglesHud standToggles =	addElement(new StandTogglesHud("stand_toggles",
+				CoreHudLayout.BAR_X, CoreHudLayout.STAMINA_Y));
+
+		public AbilityHud() {
+			applyLook(UiLook.NEW);
+			registerSharedSpecs();
+		}
+
+		/**
+		 * The stamina bar and its mini bar are one element of the layout, as are the four energy bars: only one of each
+		 * shows at a time, in the same place.
+		 */
+		private void registerSharedSpecs() {
+			HudLayout.register(CoreHudLayout.template(CoreHudLayout.STAMINA)
+					.box(frame -> isElementShown(staminaMiniBar) && !isElementShown(staminaBar)
+							? staminaMiniBar.occupiedBox() : staminaBar.occupiedBox())
+					.reserved(frame -> isElementShown(staminaMiniBar) && !isElementShown(staminaBar)
+							? staminaMiniBar.occupiedBox() : staminaBar.reservedBox())
+					.compact(frame -> isElementShown(staminaMiniBar) && !isElementShown(staminaBar)
+							? null : staminaBar.compactBox())
+					.visible(() -> isElementShown(staminaBar) || isElementShown(staminaMiniBar))
+					.relevant(CoreHudSpecs::hasStand)
+					.preview((graphics, frame, box) -> staminaBar.renderPreview(graphics, Minecraft.getInstance().getTimer()))
+					.build());
+			HudLayout.register(CoreHudLayout.template(CoreHudLayout.POWER_ENERGY)
+					.box(frame -> energyBar().occupiedBox())
+					.compact(frame -> energyBar().compactBox())
+					.visible(() -> isElementShown(energyBar()))
+					.relevant(() -> CoreHudSpecs.energyPower() != null)
+					.preview((graphics, frame, box) -> energyBar().renderPreview(graphics, Minecraft.getInstance().getTimer()))
+					.build());
+		}
+
+		/**
+		 * Puts the bars, the column right of them and the skill bar where the look has them, when the player switches looks or
+		 * the screen's width changes the bars' length: the classic look has the official port's places (CoreHudLayout's
+		 * CLASSIC_* set), the R775 look its own.
+		 */
+		void applyLook(UiLook look) {
+			boolean classic = look == UiLook.CLASSIC;
+			int screenWidth = HudElement.screenWidth();
+			int barLength = CoreHudLayout.barLength(classic, screenWidth);
+			if (look == placedLook && barLength == placedBarLength) {
+				return;
+			}
+			placedLook = look;
+			placedBarLength = barLength;
+			int barWidth = CoreHudLayout.SHAFT_X + barLength;
+			int barHeight = classic ? Bars.HORIZONTAL_WIDTH : BarSprites.Shaft.WIDE.height();
+			place(staminaBar, CoreHudLayout.BAR_X, CoreHudLayout.STAMINA_Y, barWidth, barHeight);
+			for (HudElement energy : List.of(hamonEnergy, vampireEnergy, zombieEnergy, pillarmanEnergy)) {
+				place(energy, CoreHudLayout.BAR_X, CoreHudLayout.energyY(classic), barWidth, barHeight);
+			}
+			place(standRange, CoreHudLayout.rightColumnX(classic, screenWidth), CoreHudLayout.STAMINA_Y, standRange.getWidth(), standRange.getHeight());
+			HudBox toggles = CoreHudLayout.standToggles(1, classic, screenWidth);
+			place(standToggles, toggles.x(), toggles.y(), standToggles.getWidth(), standToggles.getHeight());
+			place(controls, CoreHudLayout.SKILL_BAR_X, CoreHudLayout.skillBarY(classic), controls.getWidth(), controls.getHeight());
+		}
+
+		/**
+		 * The places that follow what shows this frame: the energy bar on the stamina bar's row, or under it while that shows
+		 * too; in the classic look the toggles under the skill bar, or at (4, 4) without it, as the official port's.
+		 */
+		private void placeRows(boolean classic) {
+			int energyY = CoreHudLayout.energyY(classic, gate(staminaBar) || gate(staminaMiniBar));
+			for (HudElement energy : List.of(hamonEnergy, vampireEnergy, zombieEnergy, pillarmanEnergy)) {
+				place(energy, CoreHudLayout.BAR_X, energyY, energy.getWidth(), energy.getHeight());
+			}
+			if (!classic) {
+				return;
+			}
+			int skillBarBottom = gate(controls) ? controls.occupiedBox().bottom() : -1;
+			HudBox toggles = CoreHudLayout.classicStandToggles(1, skillBarBottom);
+			place(standToggles, toggles.x(), toggles.y(), standToggles.getWidth(), standToggles.getHeight());
+		}
+
+		private static void place(HudElement element, int x, int y, int width, int height) {
+			element.xOffsetL = x;
+			element.yOffsetU = y;
+			element.updateRectangle(width, height);
+		}
+
+		/**
+		 * The y of the row an energy bar stands in now, for an add-on's own bar: the first one, or the second while a stamina
+		 * bar shows. GUI units, on the render thread, at the layout's default place.
+		 */
+		public int energyRowY() {
+			return CoreHudLayout.energyY(UiLook.classic(), isElementShown(staminaBar) || isElementShown(staminaMiniBar));
+		}
+
+		/** What the numbers' fading follows: once per unpaused client tick, so it stops with the game. */
+		void tickBarMotion() {
+			staminaBar.tickMotion();
+			energyBar().tickMotion();
+		}
+
+		/** The energy bar of the player's power, the Hamon one for a player with none of the four. */
+		private EnergyBar energyBar() {
+			CoreHudLayout.Energy energy = CoreHudSpecs.energyPower();
+			return energy == null ? hamonEnergy : switch (energy) {
+				case HAMON -> hamonEnergy;
+				case VAMPIRE -> vampireEnergy;
+				case ZOMBIE -> zombieEnergy;
+				case PILLAR_MAN -> pillarmanEnergy;
+			};
+		}
 
 		@Override
 		public void render(GuiGraphics guiGraphics, DeltaTracker deltaTracker) {
 			Minecraft mc = Minecraft.getInstance();
 			if (!canHaveHudOpen()) return;
-			
-			int mouseX = -1;
-			int mouseY = -1;
-			boolean isContainer = mc.screen instanceof AbstractContainerScreen;
-			if (!isContainer) {
-				if (mc.screen != null && hasElementTooltips(mc.screen)) {
-					mouseX = (int)(mc.mouseHandler.xpos()
-							* (double)mc.getWindow().getGuiScaledWidth()
-							/ (double)mc.getWindow().getScreenWidth());
-					mouseY = (int)(mc.mouseHandler.ypos()
-							* (double)mc.getWindow().getGuiScaledHeight()
-							/ (double)mc.getWindow().getScreenHeight());
-				}
-			}
+
 			WindupAtCrosshair.setRender(null);
-			setupRender(isContainer ? TriState.FALSE : TriState.DEFAULT, mouseX, mouseY);
+			prepareMainPass();
 			float partialTick = ClientUtil.partialTick(deltaTracker, false);
 			renderAbilitiesHUD(guiGraphics, deltaTracker);
 			if (mc.player.isSpectator()) return;
@@ -254,6 +440,12 @@ public class PowerHud {
 				renderOutOfBreathBurst(guiGraphics);
 				renderOutOfBreathVignette(guiGraphics, partialTick);
 			}
+		}
+
+		/** Whether the out-of-breath bubble pops now: the layout's test, and the burst's own. */
+		public boolean showsOutOfBreathBurst() {
+			Minecraft mc = Minecraft.getInstance();
+			return outOfBreathSpriteTicks > 0 && mc.player != null && !mc.player.isSpectator() && !mc.options.hideGui;
 		}
 
 		public void setHamonOutOfBreath(boolean mask) {
@@ -290,9 +482,17 @@ public class PowerHud {
 			if (outOfBreathSpriteTicks <= 0) {
 				return;
 			}
-			boolean bubblePopped = outOfBreathSpriteTicks < 11;
+			try (Placement placement = HudLayout.place(guiGraphics, CoreHudLayout.OUT_OF_BREATH)) {
+				if (placement.shown()) {
+					drawOutOfBreathBurst(guiGraphics, outOfBreathSpriteTicks < 11, outOfBreathMaskSprite);
+				}
+			}
+		}
+
+		/** The bubble at the screen's centre: whole, or popped. */
+		public static void drawOutOfBreathBurst(GuiGraphics guiGraphics, boolean bubblePopped, boolean mask) {
 			int u = bubblePopped ? 160 : 128;
-			int v = outOfBreathMaskSprite ? 32 : 0;
+			int v = mask ? 32 : 0;
 			int x = guiGraphics.guiWidth() / 2 - 16;
 			int y = guiGraphics.guiHeight() / 2 - 16;
 
@@ -385,7 +585,7 @@ public class PowerHud {
 			if (spectator && !canHaveHudOpen()) return;
 
 			for (var element : elements.values()) {
-				if ((!spectator || element == controls) && element.shouldRender()) {
+				if (isElementShown(element)) {
 					RenderSystem.enableBlend();
 					RenderSystem.defaultBlendFunc();
 					if (mouseX > -1 && mouseY > -1) {
@@ -448,6 +648,28 @@ public class PowerHud {
 		protected void initText() {
 			super.initText();
 			tooltipText.body.clear();
+		}
+
+		@Override
+		protected void layoutSpec(HudSpec.Builder spec) {
+			spec.relevant(CoreHudSpecs::hasAnyPower);
+		}
+
+		@Override
+		public void renderPreview(GuiGraphics guiGraphics, DeltaTracker deltaTracker) {
+			StandPower stand = ClientPowerCache.getPower(PowerClass.STAND);
+			PlayerPower playerPower = ClientPowerCache.getPower(PowerClass.PLAYER_POWER);
+			if (stand != null && stand.hasPower() && getStandIcon(stand) != null) {
+				renderStandIcon(stand, guiGraphics.pose(), getX(), getY());
+			}
+			else if (playerPower != null && playerPower.hasPower()) {
+				RenderSystem.enableBlend();
+				getPowerIcon(playerPower.getPowerType()).render(guiGraphics.pose(), getX(), getY());
+				RenderSystem.disableBlend();
+			}
+			else {
+				super.renderPreview(guiGraphics, deltaTracker);
+			}
 		}
 
 		@Override
@@ -552,6 +774,15 @@ public class PowerHud {
 		public static final GuiIcon VERTICAL_EMPTY = new GuiIcon(JojoMod.resLoc("textures/hud/stand_resolve_vertical_empty.png"), 16, 32);
 		public static final GuiIcon VERTICAL_FULL = new GuiIcon(JojoMod.resLoc("textures/hud/stand_resolve_vertical_full.png"), 16, 32);
 
+		// the R775 look's antique bronze art; the classic look keeps the official sprites
+		public static final GuiIcon KANJI_EMPTY = new GuiIcon(JojoMod.resLoc("textures/hud/v1/resolve/kanji_empty.png"), 34, 18);
+		public static final GuiIcon KANJI_FULL = new GuiIcon(JojoMod.resLoc("textures/hud/v1/resolve/kanji_full.png"), 34, 18);
+		public static final GuiIcon MODE_RING = new GuiIcon(JojoMod.resLoc("textures/hud/v1/resolve/mode_ring.png"), 40, 40);
+		/** The pips' cells (ResolvePips.CELL_*), side by side. */
+		public static final ResourceLocation PIP_CELLS = JojoMod.resLoc("textures/hud/v1/resolve/pips.png");
+		/** The kanji's ink frame round the 32 x 16 bar. */
+		public static final int KANJI_FRAME = 1;
+
 		// the official version's pips, the other layout of the level under the icon (ResolveHudLayout.PIPS)
 		public static final GuiIcon PIPS_EMPTY = pipSprite("stages_h");
 		public static final GuiIcon[] PIPS_FILLED = pipSprites("stage_%d_h");
@@ -565,13 +796,14 @@ public class PowerHud {
 		private static GuiIcon[] pipSprites(String name) {
 			GuiIcon[] sprites = new GuiIcon[ResolvePips.PIPS];
 			for (int i = 0; i < sprites.length; i++) {
-				sprites[i] = pipSprite(String.format(name, i + 1));
+				// the player's locale may write the number in other digits, which a resource path refuses
+				sprites[i] = pipSprite(String.format(Locale.ROOT, name, i + 1));
 			}
 			return sprites;
 		}
 
 		public static final int MAX_ACHIEVED_TINT = 0x66FFFFFF;
-		// Resolve level strip under the icon (R773 unified bars: a texture, see ResolveLevelStrip)
+		// the R775 look's Resolve level strip under the icon (see ResolveLevelStrip)
 		public static final ResourceLocation LEVEL_STRIP = JojoMod.resLoc(ResolveLevelStrip.TEXTURE);
 
 		public Resolve(String name, int x0, int y0, int width, int height) {
@@ -584,6 +816,14 @@ public class PowerHud {
 				return 0;
 			}
 			return ratio >= 1 ? width : Math.min(width * ratio, width - 5);
+		}
+
+		/** The R775 kanji's columns for a bar fill: its ink frame's left column with the fill, the whole frame once full. */
+		public static float kanjiFillWidth(float fill, int width) {
+			if (!(fill > 0)) {
+				return 0;
+			}
+			return fill >= width ? width + 2 * KANJI_FRAME : fill + KANJI_FRAME;
 		}
 
 		public Resolve(String name, SnappingH snappingHorizontal, SnappingV snappingVertical, 
@@ -609,6 +849,43 @@ public class PowerHud {
 							Component.translatable("ripples_hud." + name + ".desc1.vamp"))
 					.withStyle(ChatFormatting.ITALIC, ChatFormatting.DARK_GRAY));
 			this.tooltip.set(this.tooltipText);
+		}
+
+		private static boolean pipsLayout() {
+			ClientModSettings settings = ClientModSettings.getInstance();
+			return settings != null
+					&& ClientModSettings.getSettingsReadOnly().resolveHudLayout.drawn(UiLook.classic()) == ResolveHudLayout.PIPS;
+		}
+
+		// with the mode ring above and the strip or pips and the multiplier under: what flickers there moves nothing
+		@Override
+		public HudBox occupiedBox() {
+			return CoreHudLayout.resolve(pipsLayout(), UiLook.classic());
+		}
+
+		@Override
+		protected void layoutSpec(HudSpec.Builder spec) {
+			spec.relevant(() -> {
+				StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
+				return standPower != null && standPower.hasPower() && standPower.usesResolve();
+			});
+		}
+
+		@Override
+		public void renderPreview(GuiGraphics guiGraphics, DeltaTracker deltaTracker) {
+			Minecraft mc = Minecraft.getInstance();
+			int x = getX();
+			int y = getY();
+			int width = getWidth();
+			int height = getHeight();
+			renderKanji(guiGraphics.pose(), mc, x, y, width, height, 0, resolveBarFillWidth(0.6F, width));
+			ResolvePips.Shown pips = pipsLayout() ? ResolvePips.of(2, 3, ResolvePips.PIPS, -1) : null;
+			if (pips != null) {
+				renderPips(guiGraphics, pips, x, y + height);
+			}
+			else {
+				renderLevelStrip(guiGraphics.pose(), mc, x, y + height + ResolveLevelStrip.GAP, ResolveLevelStrip.fillWidth(0.5F), 4);
+			}
 		}
 
 		private static void setLevelLine(MultiLineScreenTooltip tooltip, Component levelLine) {
@@ -640,51 +917,38 @@ public class PowerHud {
 			int y = getY();
 			int width = getWidth();
 			int height = getHeight();
-			
-			GuiIcon emptySprite = HORIZONTAL_EMPTY;
-			GuiIcon fullSprite = HORIZONTAL_FULL;
-			
+			boolean classic = UiLook.classic();
+
 			float resolveMode = standPower.resolveCounter.getResolveModeTimerRatio(standPower, partialTick);
 			if (resolveMode > 0) {
-				BlitFloat.blitRadial(guiGraphics.pose(), mc, RESOLVE_MODE.file, 
-						x + (width - RESOLVE_MODE.width) / 2, y + (height - RESOLVE_MODE.height) / 2, RESOLVE_MODE.width, RESOLVE_MODE.height, 0, 
+				GuiIcon ring = classic ? RESOLVE_MODE : MODE_RING;
+				BlitFloat.blitRadial(guiGraphics.pose(), mc, ring.file,
+						x + (width - ring.width) / 2, y + (height - ring.height) / 2, ring.width, ring.height, 0,
 						0, resolveMode, BlitFloat.NO_TINT);
 			}
-			
+
 			float resolveRatio = standPower.resolveCounter.getResolveRatio(standPower, partialTick);
-			BlitFloat.blit(guiGraphics.pose(), mc, emptySprite.file, 
-					x, y, width, height, 0, 
-					BlitFloat.NO_TINT);
 			// 1.16 BarsRenderer: the highest recorded value shows as a translucent fill (40% alpha)
 			float maxResolve = standPower.resolveCounter.getMaxResolveValue(standPower);
 			float maxAchievedWidth = maxResolve > 0
 					? resolveBarFillWidth(standPower.resolveCounter.getMaxAchievedValue() / maxResolve, width) : 0;
-			if (maxAchievedWidth > 0) {
-				RenderSystem.enableBlend();
-				RenderSystem.defaultBlendFunc();
-				BlitFloat.blit(guiGraphics.pose(), mc, fullSprite.file,
-						x, y, maxAchievedWidth, height, 0,
-						0, 0, maxAchievedWidth, height, width, height,
-						MAX_ACHIEVED_TINT);
-				RenderSystem.disableBlend();
-			}
-			float fillWidth = resolveBarFillWidth(resolveRatio, width);
-			BlitFloat.blit(guiGraphics.pose(), mc, fullSprite.file,
-					x, y, fillWidth, height, 0,
-					0, 0, fillWidth, height, width, height,
-					BlitFloat.NO_TINT);
+			renderKanji(guiGraphics.pose(), mc, x, y, width, height, maxAchievedWidth, resolveBarFillWidth(resolveRatio, width));
 
 			// 1.16 filled the Resolve icon by level / max level; the icon here shows the meter, so the level is a strip under it
 			int maxLevel = standPower.getMaxResolveLevel();
-			ResolvePips.Shown pips = ClientModSettings.getSettingsReadOnly().resolveHudLayout == ResolveHudLayout.PIPS
+			ResolvePips.Shown pips = pipsLayout()
 					? ResolvePips.of(standPower.getResolveLevel(), standPower.getHighestResolveLevel(), maxLevel,
 							ResolveModeEffect.getResolveEffectLvl(mc.player))
 					: null;
+			if (pips == null && classic) {
+				// the classic look never draws this port's strip: a Stand with other than four levels keeps the official empty row
+				pips = ResolvePips.NONE;
+			}
 			if (pips != null) {
 				renderPips(guiGraphics, pips, x, y + height);
 			}
 			else if (maxLevel > 0) {
-				renderLevelStrip(guiGraphics.pose(), mc, x, y + height + 1,
+				renderLevelStrip(guiGraphics.pose(), mc, x, y + height + ResolveLevelStrip.GAP,
 						ResolveLevelStrip.fillWidth(StandUtil.resolveLevelFill(standPower)), maxLevel);
 			}
 
@@ -693,15 +957,60 @@ public class PowerHud {
 				if (multiplier > 1) {
 					Component multiplierText = Component.literal("x" + String.format("%.2f", multiplier));
 					StandSkin skin = StandSkinsLoader.getCurSkin();
-					// the pips cover the rows the text takes under the strip
-					int textY = pips != null ? y + height + 10 : y + 20;
+					// under the pips or the strip; the classic look has it over the kanji, as the official port
+					int textY = classic ? y - 8
+							: pips != null ? y + height + 10 : y + height + ResolveLevelStrip.GAP + ResolveLevelStrip.HEIGHT + 1;
 					guiGraphics.drawCenteredString(mc.font, multiplierText, x + width / 2, textY, skin != null ? skin.getColor() : 0xFFFFFFFF);
 				}
 			}
 		}
 
+		/** The kanji: empty, the highest value reached as a translucent fill, then the fill; the R775 one in its ink frame. */
+		private static void renderKanji(PoseStack pose, Minecraft mc, int x, int y, int width, int height,
+				float maxAchievedWidth, float fillWidth) {
+			if (UiLook.classic()) {
+				BlitFloat.blit(pose, mc, HORIZONTAL_EMPTY.file, x, y, width, height, 0, BlitFloat.NO_TINT);
+				if (maxAchievedWidth > 0) {
+					RenderSystem.enableBlend();
+					RenderSystem.defaultBlendFunc();
+					BlitFloat.blit(pose, mc, HORIZONTAL_FULL.file,
+							x, y, maxAchievedWidth, height, 0,
+							0, 0, maxAchievedWidth, height, width, height,
+							MAX_ACHIEVED_TINT);
+					RenderSystem.disableBlend();
+				}
+				BlitFloat.blit(pose, mc, HORIZONTAL_FULL.file,
+						x, y, fillWidth, height, 0,
+						0, 0, fillWidth, height, width, height,
+						BlitFloat.NO_TINT);
+				return;
+			}
+			int left = x - KANJI_FRAME;
+			int top = y - KANJI_FRAME;
+			BlitFloat.blit(pose, mc, KANJI_EMPTY.file, left, top, KANJI_EMPTY.width, KANJI_EMPTY.height, 0, BlitFloat.NO_TINT);
+			float reached = kanjiFillWidth(maxAchievedWidth, width);
+			if (reached > 0) {
+				RenderSystem.enableBlend();
+				RenderSystem.defaultBlendFunc();
+				blitKanjiFill(pose, mc, left, top, reached, MAX_ACHIEVED_TINT);
+				RenderSystem.disableBlend();
+			}
+			float filled = kanjiFillWidth(fillWidth, width);
+			if (filled > 0) {
+				blitKanjiFill(pose, mc, left, top, filled, BlitFloat.NO_TINT);
+			}
+		}
+
+		private static void blitKanjiFill(PoseStack pose, Minecraft mc, int left, int top, float columns, int tint) {
+			BlitFloat.blit(pose, mc, KANJI_FULL.file, left, top, columns, KANJI_FULL.height, 0,
+					0, 0, columns, KANJI_FULL.height, KANJI_FULL.width, KANJI_FULL.height, tint);
+		}
+
 		/** The groove, the red fill up to the levels reached, and a notch before each level (the fill's own notch on it). */
 		private static void renderLevelStrip(PoseStack pose, Minecraft mc, int x, int y, int fillWidth, int maxLevel) {
+			// the trough lets the world through a little
+			RenderSystem.enableBlend();
+			RenderSystem.defaultBlendFunc();
 			blitLevelStrip(pose, mc, x, y, 0, ResolveLevelStrip.V_EMPTY, ResolveLevelStrip.WIDTH);
 			if (fillWidth > 0) {
 				blitLevelStrip(pose, mc, x, y, 0, ResolveLevelStrip.V_FILL, fillWidth);
@@ -713,6 +1022,7 @@ public class PowerHud {
 							notchX < fillWidth ? ResolveLevelStrip.V_FILL : ResolveLevelStrip.V_EMPTY, 1);
 				}
 			}
+			RenderSystem.disableBlend();
 		}
 
 		private static void blitLevelStrip(PoseStack pose, Minecraft mc, int x, int y, int u, int v, int width) {
@@ -725,7 +1035,16 @@ public class PowerHud {
 			PoseStack pose = guiGraphics.pose();
 			RenderSystem.enableBlend();
 			RenderSystem.defaultBlendFunc();
-			if (pips.modeLevel() > 0) {
+			if (!UiLook.classic()) {
+				// the R775 look: each pip its own cell, where the official sprites have it
+				int count = ResolvePips.count(pips);
+				for (int i = 0; i < count; i++) {
+					BlitFloat.blit(pose, Minecraft.getInstance(), PIP_CELLS, x + ResolvePips.x(i, count), y + ResolvePips.Y,
+							ResolvePips.CELL, ResolvePips.CELL, 0, ResolvePips.cell(pips, i) * ResolvePips.CELL, 0,
+							ResolvePips.CELL, ResolvePips.CELL, ResolvePips.CELLS * ResolvePips.CELL, ResolvePips.CELL, BlitFloat.NO_TINT);
+				}
+			}
+			else if (pips.modeLevel() > 0) {
 				PIPS_MODE[pips.modeLevel() - 1].render(pose, x, y);
 			}
 			else {
@@ -772,19 +1091,39 @@ public class PowerHud {
 	}
 	
 	
+	/** A power's bar in the classic look: ROTP's bar in the power's one colour, its icon over the left end. */
+	private static void renderClassicBar(GuiGraphics guiGraphics, int x, int y, float ratio, int color, GuiIcon icon) {
+		Bars.renderHorizontalBar(guiGraphics.pose(), x, y, ratio, Bars.BAR_HORIZONTAL_FILL, color, 1.0F);
+		icon.render(guiGraphics.pose(), x - 12, y - 6, BlitFloat.NO_TINT);
+	}
+
+	/** A power's bar in the R775 look, in its element's rectangle. */
+	private static void renderBar(GuiGraphics guiGraphics, HudElement element, BarLook look) {
+		AbilityBars.render(guiGraphics.pose(), element.getX() + CoreHudLayout.SHAFT_X, element.getY(),
+				BarSprites.wide(HudElement.screenWidth()), look);
+	}
+
 	public static class Stamina extends HudElement {
 		public static final GuiIcon ICON = new GuiIcon(JojoMod.resLoc("textures/hud/stand_stamina.png"), 20, 20);
 		public static final ResourceLocation BAR_HORIZONTAL_FILL = JojoMod.resLoc("textures/hud/bars/bar_horizontal_stamina.png");
 		public static final ResourceLocation BAR_HORIZONTAL_MINI_FILL = JojoMod.resLoc("textures/hud/bars/bar_horizontal_mini_stamina.png");
 		public static final ResourceLocation BAR_VERTICAL_FILL = JojoMod.resLoc("textures/hud/bars/bar_vertical_stamina.png");
 		public static final ResourceLocation BAR_VERTICAL_MINI_FILL = JojoMod.resLoc("textures/hud/bars/bar_vertical_mini_stamina.png");
+		private static final float PREVIEW_SHARE = 0.7F;
+		private static final StaminaFlow PREVIEW_FLOW = StaminaFlow.at(PREVIEW_SHARE);
+		private static final BarLook PREVIEW = new BarLook(BarSprites.Kind.STAMINA).fill(PREVIEW_SHARE).flow(PREVIEW_FLOW);
 		private int debuffHighlightTicks;
+		private boolean resolve;
+		private final BarMotion motion = new BarMotion();
+		private final StaminaFlow flow = new StaminaFlow();
+		private final BarLook look = new BarLook(BarSprites.Kind.STAMINA).flow(flow);
 
 		public Stamina(String name, int x0, int y0, int width, int height) {
 			super(name, x0, y0, width, height);
 		}
 
-		// 1.16 StandPower client tick: red highlight while low stamina weakens the Stand, the last pulse runs out after
+		// 1.16 StandPower client tick: red highlight while low stamina weakens the Stand, the last pulse runs out after (the
+		// classic look's; the R775 bar turns red from BarLook.LOW_SHARE on)
 		private void tickDebuffHighlight() {
 			if (StandUtil.showsStaminaDebuff(ClientPowerCache.getPower(PowerClass.STAND))) {
 				int cycles = 999999;
@@ -801,11 +1140,84 @@ public class PowerHud {
 			}
 		}
 
-		public Stamina(String name, SnappingH snappingHorizontal, SnappingV snappingVertical, 
+		public Stamina(String name, SnappingH snappingHorizontal, SnappingV snappingVertical,
 				int xOffset, int yOffset, int width, int height) {
 			super(name, snappingHorizontal, snappingVertical, xOffset, yOffset, width, height);
 		}
-		
+
+		void tickMotion() {
+			StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
+			LocalPlayer player = Minecraft.getInstance().player;
+			if (player == null || standPower == null || !standPower.usesStamina() || standPower.getMaxStamina() <= 0) {
+				motion.reset();
+				flow.reset();
+				resolve = false;
+				return;
+			}
+			float share = standPower.getStaminaRatio();
+			MobEffectInstance effect = ResolveModeEffect.maxDurationResolveEffect(player);
+			resolve = effect != null;
+			int resolveTicks = effect == null ? StaminaFlow.NO_RESOLVE : effect.isInfiniteDuration() ? StaminaFlow.ENDLESS : effect.getDuration();
+			motion.tick(share, false);
+			flow.tick(share, resolveTicks, ClientTimeStopHandler.isEntityVisuallyFrozen(player));
+		}
+
+		private static BarSprites.Shaft shaft() {
+			return BarSprites.Kind.STAMINA.shaft(BarSprites.wide(screenWidth()));
+		}
+
+		// the bar from its emblem to its end piece (classic: from its icon), and the number that comes and goes, as wide as
+		// the widest for this maximum: packing keeps its room, a moved bar keeps it on the screen
+		@Override
+		public HudBox occupiedBox() {
+			HudBox bar = CoreHudLayout.bar(getX(), getY(), UiLook.classic(), CoreHudLayout.INK_STAMINA, screenWidth());
+			return hasNumber() ? bar.union(numberBox(false)) : bar;
+		}
+
+		/** The bar with its number under it, for where the number beside it would lie on the effect icons; null without a number. */
+		@Nullable
+		HudBox compactBox() {
+			return hasNumber() ? CoreHudLayout.bar(getX(), getY(), screenWidth()).union(numberBox(true)) : null;
+		}
+
+		// the classic column right of the bar starts 10 px after it: no room for a number
+		private static boolean hasNumber() {
+			return !UiLook.classic() && BarReadout.visibility() != BarReadout.Visibility.OFF;
+		}
+
+		private HudBox numberBox(boolean under) {
+			StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
+			float max = standPower != null && standPower.getMaxStamina() > 0 ? standPower.getMaxStamina() : PREVIEW_MAX;
+			int width = BarReadout.width(Minecraft.getInstance().font, max);
+			return under ? CoreHudLayout.staminaReadoutUnder(getX(), getY(), width, screenWidth())
+					: CoreHudLayout.staminaReadout(getX(), getY(), width, screenWidth());
+		}
+
+		/** Where the number is drawn: beside the bar, or under it where the layout took that shape. */
+		private HudBox drawnNumberBox() {
+			return numberBox(HudLayout.compacted(CoreHudLayout.STAMINA));
+		}
+
+		private static final float PREVIEW_MAX = 1000;
+
+		@Override
+		public void renderPreview(GuiGraphics guiGraphics, DeltaTracker deltaTracker) {
+			int x = getX() + 8;
+			int y = getY();
+			if (UiLook.classic()) {
+				Bars.renderHorizontalBar(guiGraphics.pose(), x, y, 0.7F, BAR_HORIZONTAL_FILL, BlitFloat.NO_TINT, 1);
+				ICON.render(guiGraphics.pose(), x - 12, y - 6, BlitFloat.NO_TINT);
+				return;
+			}
+			PREVIEW_FLOW.advance(shaft(), 0, false);
+			renderBar(guiGraphics, this, PREVIEW);
+			if (BarReadout.visibility() != BarReadout.Visibility.OFF) {
+				HudBox number = drawnNumberBox();
+				BarReadout.render(guiGraphics, Minecraft.getInstance().font, number.x(), number.y(),
+						BarReadout.Tone.NORMAL, PREVIEW_SHARE * PREVIEW_MAX, PREVIEW_MAX, 255);
+			}
+		}
+
 		public MultiLineScreenTooltip tooltipResolve;
 		
 		@Override
@@ -837,6 +1249,28 @@ public class PowerHud {
 		
 		@Override
 		public void renderElement(GuiGraphics guiGraphics, DeltaTracker deltaTracker) {
+			if (UiLook.classic()) {
+				renderClassic(guiGraphics, deltaTracker);
+				return;
+			}
+			StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
+			if (!flow.started()) {
+				// a Stand of this very frame
+				tickMotion();
+			}
+			flow.advance(shaft(), ClientUtil.partialTick(deltaTracker, false), Minecraft.getInstance().options.screenEffectScale().get() == 0);
+			float staminaRatio = flow.share();
+			renderBar(guiGraphics, this, look.fill(staminaRatio).low(flow.low()).resolve(flow.gold()));
+			// resolve mode: stamina is not spent, the bar turns gold and its number reads INF
+			int numberAlpha = BarReadout.alpha(BarReadout.visibility(), staminaRatio >= 1 && !resolve, motion.stillTicks());
+			BarReadout.Tone tone = BarReadout.tone(resolve, false, standPower.getStamina(), standPower.getMaxStamina());
+			HudBox number = drawnNumberBox();
+			BarReadout.render(guiGraphics, Minecraft.getInstance().font, number.x(), number.y(), tone,
+					standPower.getStamina(), standPower.getMaxStamina(), numberAlpha);
+		}
+
+		// ROTP's bar: dimmed in resolve mode, the low stamina flash a red box over the fill under the scale
+		private void renderClassic(GuiGraphics guiGraphics, DeltaTracker deltaTracker) {
 			StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
 			float staminaRatio = standPower.getStaminaRatio(ClientUtil.partialTick(deltaTracker, false));
 			int x = getX() + 8;
@@ -857,7 +1291,7 @@ public class PowerHud {
 			}
 			ICON.render(guiGraphics.pose(), x - 12, y - 6, ARGB.white(alpha));
 		}
-		
+
 		@Override
 		protected void checkTooltip(double mouseX, double mouseY, DeltaTracker deltaTracker) {
 			StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
@@ -886,16 +1320,123 @@ public class PowerHud {
 	}
 	
 	
-	public static class HamonEnergy extends HudElement {
+	/**
+	 * The bar of a power's energy, one of four in one place of the layout, with its number in the R775 look: beside the bar or
+	 * under it as the stamina bar's, shown while the energy changes (BarReadout.Visibility).
+	 */
+	private abstract static class EnergyBar extends HudElement {
+		private static final float PREVIEW_SHARE = 0.6F;
+		private static final float PREVIEW_MAX = 1000;
+		private final int[] ink;
+		private final BarMotion motion = new BarMotion();
+
+		/** {@code ink}: the classic icon's (CoreHudLayout.INK_*). */
+		EnergyBar(String name, int x0, int y0, int width, int height, int[] ink) {
+			super(name, x0, y0, width, height);
+			this.ink = ink;
+		}
+
+		/** What the number counts. */
+		protected abstract float energy();
+
+		/** The most there can be of it; 0 while the player has not this power. */
+		protected abstract float maxEnergy();
+
+		/** A number that is still by its whole units rests: blood drains by less than one in a tick. */
+		void tickMotion() {
+			float max = maxEnergy();
+			if (max <= 0) {
+				motion.reset();
+				return;
+			}
+			motion.tick((int) energy() / max, false);
+		}
+
+		@Override
+		public HudBox occupiedBox() {
+			HudBox bar = CoreHudLayout.bar(getX(), getY(), UiLook.classic(), ink, screenWidth());
+			return Stamina.hasNumber() ? bar.union(numberBox(false)) : bar;
+		}
+
+		/** The bar with its number under it, for where there is no room beside it; null without a number. */
+		@Nullable
+		HudBox compactBox() {
+			return Stamina.hasNumber() ? CoreHudLayout.bar(getX(), getY(), screenWidth()).union(numberBox(true)) : null;
+		}
+
+		private HudBox numberBox(boolean under) {
+			float max = maxEnergy();
+			int width = BarReadout.width(Minecraft.getInstance().font, max > 0 ? max : PREVIEW_MAX);
+			return under ? CoreHudLayout.staminaReadoutUnder(getX(), getY(), width, screenWidth())
+					: CoreHudLayout.staminaReadout(getX(), getY(), width, screenWidth());
+		}
+
+		private HudBox drawnNumberBox() {
+			return numberBox(HudLayout.compacted(CoreHudLayout.POWER_ENERGY));
+		}
+
+		/** {@code locked}: the energy cannot be used now. */
+		protected void renderNumber(GuiGraphics guiGraphics, boolean locked) {
+			float energy = energy();
+			float max = maxEnergy();
+			HudBox number = drawnNumberBox();
+			BarReadout.render(guiGraphics, Minecraft.getInstance().font, number.x(), number.y(),
+					BarReadout.tone(false, locked, energy, max), energy, max, BarReadout.alpha(BarReadout.visibility(), true, motion.stillTicks()));
+		}
+
+		protected void renderPreviewNumber(GuiGraphics guiGraphics) {
+			if (Stamina.hasNumber()) {
+				HudBox number = drawnNumberBox();
+				BarReadout.render(guiGraphics, Minecraft.getInstance().font, number.x(), number.y(),
+						BarReadout.Tone.NORMAL, PREVIEW_SHARE * PREVIEW_MAX, PREVIEW_MAX, 255);
+			}
+		}
+	}
+
+	public static class HamonEnergy extends EnergyBar {
 		private static final int HAMON_COLOR = 0xFFFF00;
 		public static final GuiIcon ICON = new GuiIcon(JojoMod.resLoc("textures/hud/energy_hamon.png"), 20, 20);
+		private static final BarLook PREVIEW = new BarLook(BarSprites.Kind.HAMON).fill(EnergyBar.PREVIEW_SHARE).reserve(0.85F);
+		private static final int NO_ENERGY_CYCLES = 4;
 		private int noEnergyHighlightTicks;
+		private long noEnergyFlashStart = Long.MIN_VALUE;
+		private final BarLook look = new BarLook(BarSprites.Kind.HAMON);
 
 		public HamonEnergy(String name, int x0, int y0, int width, int height) {
-			super(name, x0, y0, width, height);
+			super(name, x0, y0, width, height, CoreHudLayout.INK_HAMON);
+		}
+
+		@Override
+		protected float energy() {
+			HamonData hamon = getHamonData();
+			return hamon != null ? hamon.getEnergy() : 0;
+		}
+
+		@Override
+		protected float maxEnergy() {
+			HamonData hamon = getHamonData();
+			return hamon != null ? hamon.getMaxBreathStability() : 0;
+		}
+
+		@Override
+		public void renderPreview(GuiGraphics guiGraphics, DeltaTracker deltaTracker) {
+			int x = getX() + 8;
+			int y = getY();
+			if (UiLook.classic()) {
+				Bars.renderShrinkingHorizontalBar(guiGraphics.pose(), x, y, 0.7F, 0.85F, Bars.BAR_HORIZONTAL_FILL, HAMON_COLOR, 1.0F);
+				ICON.render(guiGraphics.pose(), x - 12, y - 6, BlitFloat.NO_TINT);
+				return;
+			}
+			renderBar(guiGraphics, this, PREVIEW);
+			renderPreviewNumber(guiGraphics);
 		}
 
 		public void triggerNoEnergyFeedback(int cycles) {
+			long now = Util.getMillis();
+			// one that still runs is not begun anew: a row of tries would keep it red
+			if (!flashGoesOn() && (noEnergyFlashStart == Long.MIN_VALUE || BarMotion.flashOver(now - noEnergyFlashStart))) {
+				noEnergyFlashStart = now;
+			}
 			if (noEnergyHighlightTicks % 10 > 0) {
 				cycles--;
 			}
@@ -912,6 +1453,11 @@ public class PowerHud {
 			if (noEnergyHighlightTicks > 0) {
 				noEnergyHighlightTicks--;
 			}
+		}
+
+		/** A breath mask that lets nothing through asks for a flash with no end, a try without energy for a few cycles. */
+		private boolean flashGoesOn() {
+			return noEnergyHighlightTicks > NO_ENERGY_CYCLES * 10;
 		}
 
 		@Override
@@ -973,18 +1519,42 @@ public class PowerHud {
 			float stabilityRatio = Mth.clamp(hamon.getBreathStability() / maxStability, 0.0F, 1.0F);
 			int x = getX() + 8;
 			int y = getY();
-			Bars.renderHorizontalBarWithTranslucent(guiGraphics.pose(), x, y,
-					energyRatio, stabilityRatio, Bars.BAR_HORIZONTAL_FILL, HAMON_COLOR, 1.0F);
+			if (UiLook.classic()) {
+				renderClassic(guiGraphics, deltaTracker, x, y, hamon.getEnergy(), hamon.getBreathStability(), stabilityRatio);
+				return;
+			}
+			boolean alert = noEnergyHighlightTicks > 0 && noEnergyFlashStart != Long.MIN_VALUE
+					&& BarMotion.flashLit(Util.getMillis() - noEnergyFlashStart, flashGoesOn());
+			// out of breath: no Hamon until the air comes back
+			boolean locked = hud.isPlayerOutOfBreath();
+			renderBar(guiGraphics, this, look.fill(energyRatio).reserve(stabilityRatio).alert(alert).locked(locked));
+			renderNumber(guiGraphics, locked);
+		}
+
+		/**
+		 * The official HamonEnergyBar: the bar as long as the energy the breath holds now (its stability) against the most
+		 * it can hold, filled by the energy in it; none while the breath holds none. The no-energy flash, a red box under
+		 * the scale, as 1.16's.
+		 */
+		private void renderClassic(GuiGraphics guiGraphics, DeltaTracker deltaTracker, int x, int y, float energy,
+				float stability, float stabilityRatio) {
+			if (stability <= 0.0F) {
+				return;
+			}
+			float ratio = Mth.clamp(energy / stability, 0.0F, 1.0F);
+			Bars.renderShrinkingHorizontalBar(guiGraphics.pose(), x, y, ratio, stabilityRatio, Bars.BAR_HORIZONTAL_FILL, HAMON_COLOR, 1.0F);
 			if (noEnergyHighlightTicks > 0) {
+				float length = Bars.shrunkLength(stabilityRatio);
 				float tick = noEnergyHighlightTicks - ClientUtil.partialTick(deltaTracker, false);
 				float alpha = ClientUtil.getHighlightAlpha(tick, 10.0F, 8.0F,
 						tick > 5.0F ? 0.25F : 0.0F, 0.75F);
-				guiGraphics.fill(x + 1, y + 1, x + Bars.HORIZONTAL_LENGTH - 1,
+				guiGraphics.fill(x + 1, y + 1, x + Math.round(length) - 1,
 						y + Bars.HORIZONTAL_WIDTH - 1, ARGB.color(alpha, 0xFF0000));
 				RenderSystem.enableBlend();
 				RenderSystem.defaultBlendFunc();
 				BlitFloat.blit(guiGraphics.pose(), Minecraft.getInstance(), Bars.BAR_HORIZONTAL_SCALE,
-						x, y, Bars.HORIZONTAL_LENGTH, Bars.HORIZONTAL_WIDTH, 0.0F, BlitFloat.NO_TINT);
+						x, y, length, Bars.HORIZONTAL_WIDTH, 0.0F,
+						0, 0, length, Bars.HORIZONTAL_WIDTH, Bars.HORIZONTAL_LENGTH, Bars.HORIZONTAL_WIDTH, BlitFloat.NO_TINT);
 			}
 			ICON.render(guiGraphics.pose(), x - 12, y - 6, BlitFloat.NO_TINT);
 		}
@@ -1014,11 +1584,38 @@ public class PowerHud {
 		}
 	}
 	
-	public static class VampireEnergy extends HudElement {
+	public static class VampireEnergy extends EnergyBar {
 		public static final GuiIcon ICON = new GuiIcon(JojoMod.resLoc("textures/hud/energy_vampire.png"), 20, 20);
+		private static final BarLook PREVIEW = new BarLook(BarSprites.Kind.VAMPIRE).fill(EnergyBar.PREVIEW_SHARE);
+		private final BarLook look = new BarLook(BarSprites.Kind.VAMPIRE);
 
 		public VampireEnergy(String name, int x0, int y0, int width, int height) {
-			super(name, x0, y0, width, height);
+			super(name, x0, y0, width, height, CoreHudLayout.INK_VAMPIRE);
+		}
+
+		@Override
+		protected float energy() {
+			VampirismData data = getVampirismData();
+			return data != null ? data.getBloodLevel() : 0;
+		}
+
+		@Override
+		protected float maxEnergy() {
+			VampirismData data = getVampirismData();
+			Player player = Minecraft.getInstance().player;
+			return data != null && player != null ? data.getMaxBlood(player) : 0;
+		}
+
+		@Override
+		public void renderPreview(GuiGraphics guiGraphics, DeltaTracker deltaTracker) {
+			int x = getX() + 8;
+			int y = getY();
+			if (UiLook.classic()) {
+				renderClassicBar(guiGraphics, x, y, EnergyBar.PREVIEW_SHARE, VampirismPowerType.COLOR, ICON);
+				return;
+			}
+			renderBar(guiGraphics, this, PREVIEW);
+			renderPreviewNumber(guiGraphics);
 		}
 
 		@Override
@@ -1043,8 +1640,12 @@ public class PowerHud {
 			float ratio = Mth.clamp(vampirism.getBloodLevel() / maxBlood, 0.0F, 1.0F);
 			int x = getX() + 8;
 			int y = getY();
-			Bars.renderHorizontalBar(guiGraphics.pose(), x, y, ratio, Bars.BAR_HORIZONTAL_FILL, VampirismPowerType.COLOR, 1.0F);
-			ICON.render(guiGraphics.pose(), x - 12, y - 6, BlitFloat.NO_TINT);
+			if (UiLook.classic()) {
+				renderClassicBar(guiGraphics, x, y, ratio, VampirismPowerType.COLOR, ICON);
+				return;
+			}
+			renderBar(guiGraphics, this, look.fill(ratio));
+			renderNumber(guiGraphics, false);
 		}
 
 		@Override
@@ -1073,11 +1674,38 @@ public class PowerHud {
 		}
 	}
 
-	public static class ZombieEnergy extends HudElement {
+	public static class ZombieEnergy extends EnergyBar {
 		public static final GuiIcon ICON = new GuiIcon(JojoMod.resLoc("textures/hud/energy_vampire.png"), 20, 20);
+		private static final BarLook PREVIEW = new BarLook(BarSprites.Kind.ZOMBIE).fill(EnergyBar.PREVIEW_SHARE);
+		private final BarLook look = new BarLook(BarSprites.Kind.ZOMBIE);
 
 		public ZombieEnergy(String name, int x0, int y0, int width, int height) {
-			super(name, x0, y0, width, height);
+			super(name, x0, y0, width, height, CoreHudLayout.INK_VAMPIRE);
+		}
+
+		@Override
+		protected float energy() {
+			ZombieData data = getZombieData();
+			return data != null ? data.getEnergy() : 0;
+		}
+
+		@Override
+		protected float maxEnergy() {
+			ZombieData data = getZombieData();
+			Player player = Minecraft.getInstance().player;
+			return data != null && player != null ? data.getMaxEnergy(player) : 0;
+		}
+
+		@Override
+		public void renderPreview(GuiGraphics guiGraphics, DeltaTracker deltaTracker) {
+			int x = getX() + 8;
+			int y = getY();
+			if (UiLook.classic()) {
+				renderClassicBar(guiGraphics, x, y, EnergyBar.PREVIEW_SHARE, ZombiePowerType.COLOR, ICON);
+				return;
+			}
+			renderBar(guiGraphics, this, PREVIEW);
+			renderPreviewNumber(guiGraphics);
 		}
 
 		@Override
@@ -1102,8 +1730,12 @@ public class PowerHud {
 			float ratio = Mth.clamp(zombie.getEnergy() / maxEnergy, 0.0F, 1.0F);
 			int x = getX() + 8;
 			int y = getY();
-			Bars.renderHorizontalBar(guiGraphics.pose(), x, y, ratio, Bars.BAR_HORIZONTAL_FILL, ZombiePowerType.COLOR, 1.0F);
-			ICON.render(guiGraphics.pose(), x - 12, y - 6, BlitFloat.NO_TINT);
+			if (UiLook.classic()) {
+				renderClassicBar(guiGraphics, x, y, ratio, ZombiePowerType.COLOR, ICON);
+				return;
+			}
+			renderBar(guiGraphics, this, look.fill(ratio));
+			renderNumber(guiGraphics, false);
 		}
 
 		@Override
@@ -1132,11 +1764,38 @@ public class PowerHud {
 		}
 	}
 
-	public static class PillarmanEnergy extends HudElement {
+	public static class PillarmanEnergy extends EnergyBar {
 		public static final GuiIcon ICON = new GuiIcon(JojoMod.resLoc("textures/hud/energy_pillarman.png"), 20, 20);
+		private static final BarLook PREVIEW = new BarLook(BarSprites.Kind.PILLARMAN).fill(EnergyBar.PREVIEW_SHARE);
+		private final BarLook look = new BarLook(BarSprites.Kind.PILLARMAN);
 
 		public PillarmanEnergy(String name, int x0, int y0, int width, int height) {
-			super(name, x0, y0, width, height);
+			super(name, x0, y0, width, height, CoreHudLayout.INK_PILLARMAN);
+		}
+
+		@Override
+		protected float energy() {
+			PillarmanData data = getPillarmanData();
+			return data != null ? data.getEnergy() : 0;
+		}
+
+		@Override
+		protected float maxEnergy() {
+			PillarmanData data = getPillarmanData();
+			Player player = Minecraft.getInstance().player;
+			return data != null && player != null ? data.getMaxEnergy(player) : 0;
+		}
+
+		@Override
+		public void renderPreview(GuiGraphics guiGraphics, DeltaTracker deltaTracker) {
+			int x = getX() + 8;
+			int y = getY();
+			if (UiLook.classic()) {
+				renderClassicBar(guiGraphics, x, y, EnergyBar.PREVIEW_SHARE, PillarmanPowerType.COLOR, ICON);
+				return;
+			}
+			renderBar(guiGraphics, this, PREVIEW);
+			renderPreviewNumber(guiGraphics);
 		}
 
 		@Override
@@ -1164,8 +1823,14 @@ public class PowerHud {
 			float ratio = Mth.clamp(pillarman.getEnergy() / maxEnergy, 0.0F, 1.0F);
 			int x = getX() + 8;
 			int y = getY();
-			Bars.renderHorizontalBar(guiGraphics.pose(), x, y, ratio, Bars.BAR_HORIZONTAL_FILL, PillarmanPowerType.COLOR, 1.0F);
-			ICON.render(guiGraphics.pose(), x - 12, y - 6, BlitFloat.NO_TINT);
+			if (UiLook.classic()) {
+				renderClassicBar(guiGraphics, x, y, ratio, PillarmanPowerType.COLOR, ICON);
+				return;
+			}
+			// in Stone Form the energy is held, not spent
+			boolean locked = pillarman.isStoneFormEnabled();
+			renderBar(guiGraphics, this, look.fill(ratio).locked(locked));
+			renderNumber(guiGraphics, locked);
 		}
 
 		@Override
@@ -1204,9 +1869,31 @@ public class PowerHud {
 			super(name, x0, y0, width, height);
 		}
 
-		public Finisher(String name, SnappingH snappingHorizontal, SnappingV snappingVertical, 
+		public Finisher(String name, SnappingH snappingHorizontal, SnappingV snappingVertical,
 				int xOffset, int yOffset, int width, int height) {
 			super(name, snappingHorizontal, snappingVertical, xOffset, yOffset, width, height);
+		}
+
+		@Override
+		public HudBox occupiedBox() {
+			return CoreHudLayout.finisher(HudLayout.frame());
+		}
+
+		@Override
+		protected void layoutSpec(HudSpec.Builder spec) {
+			spec.relevant(CoreHudSpecs::hasStand);
+		}
+
+		@Override
+		public void renderPreview(GuiGraphics guiGraphics, DeltaTracker deltaTracker) {
+			Minecraft mc = Minecraft.getInstance();
+			float width = getWidth();
+			float height = getHeight();
+			float x = (guiGraphics.guiWidth() - 15) / 2 - width / 4;
+			float y = (guiGraphics.guiHeight() - 15) / 2 - height / 4;
+			int color = FinisherRing.tint(false);
+			BlitFloat.blit(guiGraphics.pose(), mc, FinisherRing.fullRing(1, false), x, y, width, height, 0, color);
+			BlitFloat.blitRadial(guiGraphics.pose(), mc, FinisherRing.fillRing(1), x, y, width, height, 0, 0, 0.5F, color);
 		}
 
 		@Override
@@ -1279,15 +1966,33 @@ public class PowerHud {
 			leapMadeMillis = Util.getMillis();
 		}
 
-		// kept beside the vanilla hotbar, on the main arm's side
+		@Override
+		protected void layoutSpec(HudSpec.Builder spec) {
+			spec.relevant(() -> getLeapState() != null);
+		}
+
+		@Override
+		public void renderPreview(GuiGraphics guiGraphics, DeltaTracker deltaTracker) {
+			Minecraft mc = Minecraft.getInstance();
+			int x = getX();
+			int y = getY();
+			RenderSystem.enableBlend();
+			RenderSystem.defaultBlendFunc();
+			BlitFloat.blit(guiGraphics.pose(), mc, TEXTURE, x, y, SIZE, SIZE, 0, 0, 0, SIZE, SIZE, SIZE * 2, SIZE, BlitFloat.NO_TINT);
+			float px = SIZE * 0.6F;
+			BlitFloat.blit(guiGraphics.pose(), mc, TEXTURE, x, y + SIZE - px, SIZE, px, 0,
+					SIZE, SIZE - px, SIZE, px, SIZE * 2, SIZE, BlitFloat.NO_TINT);
+		}
+
+		// in the attack indicator's slot beside the hotbar, on the main arm's side; the indicator, when it is on the hotbar,
+		// moves it out of its way as the hotbar side's first element (CoreHudLayout.LEAP)
 		@Override
 		public void updateRectangle(int width, int height) {
 			Minecraft mc = Minecraft.getInstance();
 			int guiWidth = mc.getWindow().getGuiScaledWidth();
 			int guiHeight = mc.getWindow().getGuiScaledHeight();
 			boolean rightArm = mc.player == null || mc.player.getMainArm() == HumanoidArm.RIGHT;
-			boolean hotbarIndicator = mc.options != null && mc.options.attackIndicator().get() == AttackIndicatorStatus.HOTBAR;
-			int x = StandUtil.leapIconX(guiWidth, rightArm, hotbarIndicator);
+			int x = StandUtil.leapIconX(guiWidth, rightArm, false);
 			int y = guiHeight - 20;
 			this.xOffsetL = x;
 			this.xOffsetR = guiWidth - x - width;
@@ -1296,24 +2001,20 @@ public class PowerHud {
 			this.rectangle = new ScreenRectangle(new ScreenPosition(x, y), width, height);
 		}
 
-		// the power InputHandler.handleStandLeapInput leaps with: the Stand first, else the player power
+		// the power InputHandler.handleStandLeapInput leaps with: the open bar's, once unlocked; no icon with no bar open
 		private static LeapState getLeapState() {
+			InputHandler input = InputHandler.getInstance();
 			StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
 			PlayerPower playerPower = ClientPowerCache.getPower(PowerClass.PLAYER_POWER);
-			boolean standUnlocked = standPower != null && standPower.isLeapUnlocked();
-			boolean playerUnlocked = playerPower != null && playerPower.isLeapUnlocked();
-			if (standUnlocked) {
-				boolean standCanLeap = standPower.canLeap();
-				if (standCanLeap || !(playerUnlocked && playerPower.canLeap())) {
-					return new LeapState(standPower.getLeapCooldown(), standPower.getLeapCooldownPeriod(),
-							standCanLeap, LeapSource.STAND);
-				}
-			}
-			if (playerUnlocked) {
-				return new LeapState(playerPower.getLeapCooldown(), playerPower.getLeapCooldownPeriod(),
+			LeapChoice.Pick pick = LeapChoice.pick(input != null ? input.leapBar() : LeapChoice.Bar.NONE,
+					standPower != null && standPower.isLeapUnlocked(), playerPower != null && playerPower.isLeapUnlocked());
+			return switch (pick) {
+				case STAND -> new LeapState(standPower.getLeapCooldown(), standPower.getLeapCooldownPeriod(),
+						standPower.canLeap(), LeapSource.STAND);
+				case PLAYER_POWER -> new LeapState(playerPower.getLeapCooldown(), playerPower.getLeapCooldownPeriod(),
 						playerPower.canLeap(), LeapSource.PLAYER_POWER);
-			}
-			return null;
+				case NONE -> null;
+			};
 		}
 
 		// 1.16 InputHandler.canPlayerLeap: not gliding, not slowed down, on the ground, the power can leap
@@ -1322,9 +2023,7 @@ public class PowerHud {
 					|| !LeapAccessPolicies.allowsHud(player, state.source())) {
 				return false;
 			}
-			Entity vehicle = player.getVehicle();
-			boolean onGround = player.onGround() || vehicle != null && vehicle.onGround();
-			return onGround && walkSpeedMultiplier(player) >= 1;
+			return InputHandler.leapOnGround(player) && walkSpeedMultiplier(player) >= 1;
 		}
 
 		// the walk speed multiplier InputHandler checks before a leap
@@ -1411,9 +2110,32 @@ public class PowerHud {
 			super(name, x0, y0, width, height);
 		}
 
-		public StandRange(String name, SnappingH snappingHorizontal, SnappingV snappingVertical, 
+		public StandRange(String name, SnappingH snappingHorizontal, SnappingV snappingVertical,
 				int xOffset, int yOffset, int width, int height) {
 			super(name, snappingHorizontal, snappingVertical, xOffset, yOffset, width, height);
+		}
+
+		// before it ever drew, the box of its widest common text
+		@Override
+		public HudBox occupiedBox() {
+			if (distanceWidth < 0) {
+				Font font = Minecraft.getInstance().font;
+				return CoreHudLayout.standRange(font.width(PREVIEW_DISTANCE), false, UiLook.classic(), screenWidth());
+			}
+			return super.occupiedBox();
+		}
+
+		private static final Component PREVIEW_DISTANCE = Component.literal("12.34 m");
+
+		@Override
+		protected void layoutSpec(HudSpec.Builder spec) {
+			spec.relevant(CoreHudSpecs::hasStand);
+		}
+
+		@Override
+		public void renderPreview(GuiGraphics guiGraphics, DeltaTracker deltaTracker) {
+			HudBox box = occupiedBox();
+			guiGraphics.drawString(Minecraft.getInstance().font, PREVIEW_DISTANCE, box.x(), box.y(), 0xFFFFFFFF);
 		}
 
 		@Override

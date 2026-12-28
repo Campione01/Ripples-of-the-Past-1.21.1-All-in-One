@@ -31,8 +31,8 @@ import net.minecraft.world.level.storage.LevelResource;
 
 /**
  * The Stands each player holds, kept for offline players too: the one equipped, the one a temporary loan reserves, and
- * the reservations add-ons and the core make for a Stand a player was made to give up for a time (a Whitesnake disc
- * bound to him, Boy II Man's custody). Changed on the server thread only; checks read an immutable snapshot.
+ * the reservations add-ons and the core make for a Stand a player was made to give up for a time (Boy II Man's
+ * custody, an erasure that can be undone). Changed on the server thread only; checks read an immutable snapshot.
  */
 public final class PlayerStandRegistry extends SavedData {
 	public static final String FILE_NAME = JojoMod.MOD_ID + "-stand_registry";
@@ -160,6 +160,11 @@ public final class PlayerStandRegistry extends SavedData {
 		put(player, new Holding(old.name(), old.lastSeen(), old.equipped(), old.loanReserved(),
 				old.reservations().stream().filter(reservation -> !reservation.key().equals(key)).toList()));
 		return true;
+	}
+
+	/** Makes the player's entry the one they had at another time; null for none. */
+	void replace(UUID player, @Nullable Holding holding) {
+		put(player, holding != null ? holding : new Holding("", 0L, null, null, List.of()));
 	}
 
 	/** Drops the whole entry: an operator's release of an offline player's Stands. */

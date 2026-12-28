@@ -17,6 +17,7 @@ import rotp.core.init.power.ModStands;
 import rotp.core.mechanics.standarrow.StandArrowItem;
 import rotp.core.mechanics.standarrow.StandVirusActualEffect;
 import rotp.core.mrpresident.MrPresidentPlayerRooms;
+import rotp.core.mrpresident.CocoJumboTurtleEntity;
 import rotp.core.mrpresident.MrPresidentRoomStateOwner;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandInstance;
@@ -46,6 +47,32 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class MrPresidentPass4dGameTests {
+	@GameTest(template = "empty", batch = "room_multipart")
+	public static void turtleRoomNeverTransfersAnExposedDragonHead(GameTestHelper helper) {
+		ServerLevel level = helper.getLevel();
+		Vec3 pos = helper.absoluteVec(new Vec3(0.5, 8, 0.5));
+		var turtle = new CocoJumboTurtleEntity(level);
+		var dragon = EntityType.ENDER_DRAGON.create(level);
+		var pig = EntityType.PIG.create(level);
+		try {
+			turtle.setPos(pos);
+			dragon.setPos(pos.add(0, 12, 0));
+			pig.setPos(pos.add(0, 0.5, 0));
+			helper.assertTrue(level.addFreshEntity(dragon) && level.addFreshEntity(pig), "Room entry setup failed");
+			for (var part : dragon.getSubEntities()) part.setPos(dragon.position());
+			dragon.head.setPos(pig.position());
+			var guests = CocoJumboTurtleEntity.findTargets(turtle, entity -> true);
+			helper.assertTrue(guests.contains(pig) && !guests.contains(dragon.head) && !guests.contains(dragon),
+					"Only the pig should enter the turtle room, found " + guests);
+		}
+		finally {
+			pig.discard();
+			dragon.discard();
+			turtle.discard();
+		}
+		helper.succeed();
+	}
+
 	private static final ResourceLocation GREEDY_GIVER = JojoMod.resLoc("gametest_pass4d_greedy_mob_giver");
 	private static final String GREEDY_TAG = "rotp_gametest_pass4d_greedy_giver";
 
@@ -124,7 +151,6 @@ public final class MrPresidentPass4dGameTests {
 		MinecraftServer server = helper.getLevel().getServer();
 		Map<UUID, ServerPlayer> byUuid = playersByUuid(server.getPlayerList());
 		FakePlayer owner = new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), "MrPresidentKeyOwner"));
-		Entity friend = null;
 		try {
 			Vec3 at = Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(2, 2, 2)));
 			owner.moveTo(at.x, at.y, at.z, 0, 0);
@@ -134,24 +160,24 @@ public final class MrPresidentPass4dGameTests {
 					.status() == StandPowerTransitions.Status.APPLIED, "Could not give Mr. President");
 			Pig pig = helper.spawn(EntityType.PIG, new BlockPos(3, 2, 2));
 			UUID pigId = pig.getUUID();
-			helper.assertTrue(MrPresidentPlayerRooms.kidnap(owner, pig), "The kidnap was refused");
-			MrPresidentRoomStateOwner rooms = MrPresidentRoomStateOwner.get(server);
-			friend = live(server, pigId);
-			helper.assertTrue(friend != null && rooms.isInRoom(server, owner.getUUID(), friend), "The pig is not in the room");
+			try (var fixture = MrPresidentRoomFixture.reserved(helper, owner.getUUID(), pigId, 2)) {
+				helper.assertTrue(MrPresidentPlayerRooms.kidnap(owner, pig), "The kidnap was refused");
+				MrPresidentRoomStateOwner rooms = MrPresidentRoomStateOwner.get(server);
+				Entity friend = live(server, pigId);
+				helper.assertTrue(friend != null && friend.level() == fixture.level
+						&& rooms.isInRoom(server, owner.getUUID(), friend), "The pig is not in the room");
 
-			MrPresidentPlayerRooms.expel(server, owner.getUUID(), false);
-			friend = live(server, pigId);
-			helper.assertTrue(friend != null && !rooms.isInRoom(server, owner.getUUID(), friend), "The pig was not put out");
-			helper.assertTrue(!friend.getBoundingBox().intersects(owner.getBoundingBox()),
-					"The pig came out inside its owner at " + friend.position() + ", owner at " + owner.position());
-			helper.assertTrue(friend.level() == owner.level() && friend.distanceTo(owner) <= 3.5F,
-					"The pig did not come out next to its owner: " + friend.distanceTo(owner) + " blocks");
-			helper.assertTrue(friend.level().noCollision(friend, friend.getBoundingBox()), "The pig came out inside a block");
+				MrPresidentPlayerRooms.expel(server, owner.getUUID(), false);
+				friend = live(server, pigId);
+				helper.assertTrue(friend != null && !rooms.isInRoom(server, owner.getUUID(), friend), "The pig was not put out");
+				helper.assertTrue(!friend.getBoundingBox().intersects(owner.getBoundingBox()),
+						"The pig came out inside its owner at " + friend.position() + ", owner at " + owner.position());
+				helper.assertTrue(friend.level() == owner.level() && friend.distanceTo(owner) <= 3.5F,
+						"The pig did not come out next to its owner: " + friend.distanceTo(owner) + " blocks");
+				helper.assertTrue(friend.level().noCollision(friend, friend.getBoundingBox()), "The pig came out inside a block");
+			}
 		}
 		finally {
-			if (friend != null) {
-				friend.discard();
-			}
 			byUuid.remove(owner.getUUID());
 			owner.discard();
 		}

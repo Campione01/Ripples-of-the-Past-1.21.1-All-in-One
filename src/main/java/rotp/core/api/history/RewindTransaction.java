@@ -14,6 +14,13 @@ public interface RewindTransaction {
 
 	HistoryRefusal refusal();
 
+	/**
+	 * The request this rewind goes by: the caller's, and if that respects {@link rotp.core.api.time.TimeImmunities}
+	 * with everybody among the untouched whom a rule leaves out at this mark. For whoever goes on with the same beings
+	 * after the rewind. The caller's own if the rewind was refused.
+	 */
+	RewindRequest request();
+
 	/** The apply and the inverse. Each runs at most once. */
 	AtomicRollbackJournal.Entry asJournalEntry(String id);
 
@@ -27,13 +34,29 @@ public interface RewindTransaction {
 	/**
 	 * For a caller with no steps of its own: applies the entry, and commits if it applied.
 	 *
-	 * @return whether the world is at the mark now; false means it is as it was before
+	 * @return whether the rewind committed. On failure, inspect {@link #status()} before assuming the world is intact.
 	 */
 	boolean run();
 
 	boolean applied();
 
 	boolean committed();
+
+	/** Inverse failure means at least one attempted change could not be confirmed undone. */
+	enum Status {
+		REFUSED, READY, APPLIED, COMMITTED, ROLLED_BACK, INVERSE_FAILED
+	}
+
+	/** Also reports recovery when the caller used this rewind as one entry of a larger journal. */
+	default Status status() {
+		if (committed()) {
+			return Status.COMMITTED;
+		}
+		if (applied()) {
+			return Status.APPLIED;
+		}
+		return ready() ? Status.READY : Status.REFUSED;
+	}
 
 	RewindSummary summary();
 }

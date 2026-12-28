@@ -113,6 +113,7 @@ public final class ExplosiveReturn {
         Detonation active = DETONATION.get();
         if (active != null && event.getLevel() == active.context.level()
                 && event.getExplosion().center().distanceToSqr(active.context.origin()) < 4.0D) {
+            rotp.core.api.stand.StandBlockBreaking.attribute(event.getExplosion(), active.context.creator());
             event.getAffectedEntities().remove(active.context.lifeform());
             active.detonated = true;
         }

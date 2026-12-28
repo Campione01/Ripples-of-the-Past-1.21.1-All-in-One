@@ -5,6 +5,7 @@ import rotp.core.api.power.PowerEffectImmunity.Intent;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
 import rotp.core.api.power.PowerEffectImmunity.Query;
 import rotp.core.api.power.PowerEffectImmunity.Verdict;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.impl.powers.vampirism.VampirismPowerType;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.init.ModStatusEffects;
@@ -77,7 +78,7 @@ public class VampirismDarkAuraAbility extends VampirismActionAbility {
 				return;
 			}
 			int difficulty = level.getDifficulty().getId();
-			int range = 16 * difficulty - 8;
+			float range = (16 * difficulty - 8) * StandUserSize.power(user).rangeScale();
 			int amplifier = Math.max(0, (int) Math.floor((difficulty - 1) * 1.5F));
 			var center = user.getBoundingBox().getCenter();
 			AABB area = new AABB(center, center).inflate(range);

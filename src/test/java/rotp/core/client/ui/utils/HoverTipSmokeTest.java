@@ -7,8 +7,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
-import java.util.TreeSet;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -21,10 +19,10 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 
 /**
- * R773 text rules (ui-text/TEXT-RULES.md): an item's hover box shows after the pointer rests 1.5 s on its small text, at
+ * An item's hover box shows after the pointer rests 1.5 s on its small text, at
  * (8, 8) beside the pointer and turned back at the screen's edges, see-through at 0xC0-0xCC on the page's colour with a
  * one-pixel edge, padding 4, at most 160 wide; a click, a scroll or a drag takes it away. Checks the rules and that the
- * settings rows, the follower panels and the birth order slots use them.
+ * settings rows, the follower panels and the birth order slots use them; a line with no words in the language files is left out.
  */
 public final class HoverTipSmokeTest {
 	private HoverTipSmokeTest() {}
@@ -38,24 +36,61 @@ public final class HoverTipSmokeTest {
 		verifySettingsRows();
 		verifyFollowerButtons();
 		verifyBirthSlots();
-		verifyButtonSettings();
 		verifyStandInfoBlocks();
 		verifyText();
+		verifyHelperText();
 		System.out.println("Hover tip smoke test passed");
 	}
 
-	// the Stand toggles and two Stand display settings are rows of the settings too: their own screens' buttons show the
-	// row's small text and hover text in one tooltip
-	private static void verifyButtonSettings() {
-		String tip = compact(source("client/ui/utils/HoverTip.java"));
-		require(between(tip, "publicstaticComponentsmallTextAndHover(StringlabelKey){", "publicvoidoffer(")
-				.contains("returnhover.isBlank()?text:text.append(\"\\n\").append(hover);"), "the hover text follows the small text when there is one");
-		require(compact(source("powersystem/standpower/client_screens/StandTogglesScreen.java"))
-				.contains("hoverTip.offer(button,mouseX,mouseY,()->lines(HoverTip.smallTextAndHover(toggle.langKey()))))"),
-				"each Stand toggle's button says both, in the paper hover box");
-		String display = compact(source("powersystem/standpower/client_screens/StandDisplaySettingsScreen.java"));
-		require(display.contains("HoverTip.smallTextAndHover(\"jojo_ripples.stand_display.attack_target_lock\")")
-				&& display.contains("HoverTip.smallTextAndHover(\"jojo_ripples.stand_display.aim_assist\")"), "the barrage lock and aim assist buttons say both");
+	// R775 screen helper text (agy core.tsv): an empty list, a missing power, how to click, and a hover that repeats its
+	// button say nothing; Breathing's limits wait in its hover box; a rule of the training bar, a Stand toggle or a Stand
+	// display setting stands nowhere
+	private static void verifyHelperText() {
+		Map<String, List<String>> gone = new LinkedHashMap<>();
+		gone.put("client/ui/screen_jojomenu/GoldExperienceChooseLifeformScreen.java",
+				List.of("\"clear_search\"", "\"no_match\"", "\"jojo_ripples.lifeform.none\"", "\"gene.hint\"", "\"genes.empty\"", "search_tip"));
+		gone.put("impl/stands/goldexperience/client/GoldExperienceLifeformsScreen.java",
+				List.of("clear_search", "no_match", "\"empty\"", "search_tip"));
+		gone.put("client/ui/screen/follower/FollowerRosterScreen.java",
+				List.of("clear_search", "\"no_match\"", "\"empty\"", "\"hint_pick\"", "\"hint_order\""));
+		gone.put("client/ui/screen/follower/FollowerTooltips.java", List.of("\"tooltip.pick\"", "\"tooltip.unpick\""));
+		gone.put("impl/stands/goldexperience/client/LifeformPointsMeter.java", List.of("\"tooltip.none\""));
+		gone.put("client/ui/screen_jojomenu/BirthOrderSlot.java", List.of("\"none.desc\"", "variant_hint"));
+		gone.put("impl/powers/hamon/client/HamonStatsScreen.java",
+				List.of("stats.unavailable", "\"hamon.breathing_stat.desc.gap\"", "\"hamon.breathing_stat.desc2\"", "desc2.mask",
+						"training.average.desc"));
+		gone.put("impl/powers/hamon/client/HamonSkillsScreen.java", List.of("stats.unavailable", "creative_hint", "creative_unlock",
+				"technique_slot.free", "\"hamon.unspent_points\"", "view.titleKey+\".desc\",onlyOne"));
+		gone.put("powersystem/playerpower/client_screens/PlayerPowerSkillsScreen.java", List.of("stats.unavailable",
+				"ability_overview", "creative_hint", "creative_unlock", "\"jojo_ripples.player_power.skills.none\"", "not_selected"));
+		gone.put("powersystem/standpower/client_screens/StandTogglesScreen.java", List.of("key_hint", "pin_hint", "\".tooltip\"", "HoverTip"));
+		gone.put("powersystem/standpower/client_screens/StandDisplaySettingsScreen.java", List.of(".tooltip\"", "HoverTip"));
+		gone.put("config/client/screen/ModConfigScreen.java", List.of("mod_hint"));
+		gone.put("config/client/screen/HudLayoutScreen.java", List.of("mod_hint"));
+		gone.put("config/client/screen/HudLayoutEditScreen.java", List.of("all.hint"));
+		gone.put("impl/powers/vampirism/client/VampirismStatsScreen.java", List.of("stats.unavailable"));
+		for (Map.Entry<String, List<String>> file : gone.entrySet()) {
+			String text = compact(source(file.getKey()));
+			for (String part : file.getValue()) {
+				require(!text.contains(part), file.getKey() + " still says " + part);
+			}
+		}
+		String stats = compact(source("impl/powers/hamon/client/HamonStatsScreen.java"));
+		String limits = between(stats, "privatestaticList<Component>breathingLimits(", "privatebooleanrenderStatTooltip(");
+		require(limits.contains("if(data.breathingCanGoDown(player)){lines.add(Component.translatable(\"hamon.breathing_stat.desc3\"));}")
+				&& limits.contains("if(gap>=0){lines.add(Component.translatable(\"hamon.breathing_stat.desc4\",gap));}")
+				&& count(stats, "breathing_stat.desc3") == 1 && count(stats, "breathing_stat.desc4") == 1,
+				"Breathing's decay and cap are not in its hover box alone");
+		require(stats.contains("hoverTip.offer(\"breathing\",windowX+CONTENT_X,breathingStatContentY,CONTENT_WIDTH,"
+				+ "breathingEndContentY-breathingStatContentY,mouseX,contentY,()->breathingLimits(data,player));"),
+				"Breathing's name and line do not offer its hover box");
+		require(count(stats, "hoverTip.render(gui,font,mouseX,mouseY);") == 3 && count(stats, "hoverTip.cancel();") == 3,
+				"the stats page does not draw its hover box on each way out, or keeps it on a click, scroll or drag");
+		String skills = compact(source("impl/powers/hamon/client/HamonSkillsScreen.java"));
+		require(count(skills, "techniques.tab.desc.only_one") == 1 && between(skills, "privateComponentpickTechniqueTooltip(",
+				"returntooltip;}").contains("if(!HamonData.mixHamonTechniques()){lines.add(Component.translatable("
+				+ "\"hamon.techniques.tab.desc.only_one\")"), "the one-technique rule is not in the pick button's tooltip");
+		require(skills.contains("elseif(view!=View.TECHNIQUE){renderTabDescription(gui);}"), "the techniques' tab still says its description");
 	}
 
 	// the add-ons' blocks about the player on the Stand info page: right of the model, above the description, one under
@@ -89,11 +124,33 @@ public final class HoverTipSmokeTest {
 				&& StandInfoBlocks.Y >= 64 && StandInfoBlocks.Y + StandInfoBlocks.HEIGHT <= 160,
 				"the blocks' area runs into the stats, the model's half or the description");
 		String page = compact(source("powersystem/standpower/client_screens/StandInfoScreen.java"));
-		require(page.contains("renderBlocks(guiGraphics,x,y,mouseX,mouseY);renderTabs(guiGraphics,this);"
+		require(page.contains("renderBlocks(guiGraphics,x,y,mouseX,mouseY);ejectButton.render(guiGraphics,mouseX,mouseY,p_283123_);"
+				+ "renderTabs(guiGraphics,this);"
 				+ "renderTabTooltip(guiGraphics,this,mouseX,mouseY);hoverTip.render(guiGraphics,font,mouseX,mouseY);}"),
 				"the page does not draw the blocks, or the hover box is not last");
-		require(page.contains("guiGraphics.enableScissor(left,top,left+StandInfoBlocks.WIDTH,top+StandInfoBlocks.HEIGHT);"),
+		// the area ends above the Eject Stand Disc button while that shows
+		require(page.contains("intareaHeight=StandEjectButton.blocksHeight(ejectButton.visible);"
+						+ "guiGraphics.enableScissor(left,top,left+StandInfoBlocks.WIDTH,top+areaHeight);")
+						&& rotp.core.powersystem.standpower.client_screens.StandEjectButton.blocksHeight(false) == StandInfoBlocks.HEIGHT
+						&& rotp.core.powersystem.standpower.client_screens.StandEjectButton.blocksHeight(true) < StandInfoBlocks.HEIGHT,
 				"a block can draw outside its area");
+		// R775: with a block showing the Stand's model keeps the page's left part; with none it takes the page's middle
+		require(StandInfoBlocks.modelLeft(100, 230, true) == 100, "a block on the page moved the Stand's model");
+		require(StandInfoBlocks.modelLeft(100, 230, false) + StandInfoBlocks.MODEL_MIDDLE == 100 + 230 / 2,
+				"with no block showing, the Stand's model is off the page's middle");
+		require(page.contains("StandInfoBlocks.modelLeft(x,width,ClassicLook.on()||!shownBlocks.isEmpty()||ejectButton.visible),y,35);")
+				&& page.contains("shownBlocks=StandInfoBlocks.visible();") && page.contains("List<StandInfoBlocks.Block>blocks=shownBlocks;"),
+				"the page does not place the model by the blocks it draws this frame");
+		String skins = compact(source("client/standskin/StandSkinsScreen.java"));
+		require(skins.contains("renderStandModel(gui,windowX+45,") && skins.contains("renderStandModel(gui,windowX+60,")
+				&& skins.contains("renderSkinIcon(gui,skin,windowX+52,"),
+				"the model's figures or its icon left the middle StandInfoBlocks.MODEL_MIDDLE names");
+		// L1: Hey Ya! is no EntityStandType and its info page showed nothing where the model goes
+		String bare = compact(source("client/standskin/StandSkinsScreen.java").replaceAll("(?m)//.*$", ""));
+		String info = bare.substring(bare.indexOf("publicvoidrenderInStandInfo("), bare.indexOf("publicvoidrenderAdditional("));
+		require(info.contains("if(drawn){") && info.contains("infoFront);return;}}")
+				&& info.endsWith("}renderSkinIcon(gui,skin,windowX+52,windowY+100,48);}@ApiStatus.NonExtendable"),
+				"a Stand the page cannot draw as a model, an entity-less one too, does not show its icon there");
 		for (String handler : List.of("mouseClicked(doublemouseX,doublemouseY,intbutton){hoverTip.cancel();",
 				"mouseDragged(doublemouseX,doublemouseY,intbutton,doubledragX,doubledragY){hoverTip.cancel();",
 				"mouseScrolled(doublemouseX,doublemouseY,doublescrollX,doublescrollY){hoverTip.cancel();")) {
@@ -119,46 +176,32 @@ public final class HoverTipSmokeTest {
 		};
 	}
 
-	// R773 text rules: a setting's small text is one line and its hover box text is in all three languages; the other
-	// languages keep their own long text, so their hover is empty; none of the rules' banned words in this text
+	// a setting's small text is one line in every language, and none of the rules' banned words stands in this text
 	private static void verifyText() {
 		Map<String, JsonObject> langs = new LinkedHashMap<>();
 		for (String locale : List.of("en_us", "zh_cn", "zh_tw", "en_pt", "es_es", "es_ve", "it_it", "ja_jp", "lzh", "pt_br",
-				"ru_ru", "uk_ua")) {
+				"ru_ru", "uk_ua", "de_de", "fr_fr", "ko_kr")) {
 			langs.put(locale, lang(locale));
 		}
-		Set<String> hovers = new TreeSet<>();
-		langs.get("en_us").keySet().stream().filter(key -> key.endsWith(".hover")).forEach(hovers::add);
-		require(hovers.size() >= 60, "the settings carry their hover text: " + hovers.size());
-		for (String locale : List.of("en_us", "zh_cn", "zh_tw")) {
-			JsonObject lang = langs.get(locale);
-			Set<String> own = new TreeSet<>();
-			lang.keySet().stream().filter(key -> key.endsWith(".hover")).forEach(own::add);
-			require(own.equals(hovers), locale + " has the same hover keys as en_us");
-			for (String key : own) {
-				String small = key.substring(0, key.length() - ".hover".length()) + ".tooltip";
-				require(!lang.get(key).getAsString().isBlank(), locale + " " + key + " is empty");
-				require(lang.has(small) && !lang.get(small).getAsString().contains("\n"), locale + " " + small + " is one line");
-			}
-		}
-		for (Map.Entry<String, JsonObject> other : langs.entrySet()) {
-			if (!List.of("en_us", "zh_cn", "zh_tw").contains(other.getKey())) {
-				for (String key : other.getValue().keySet()) {
-					require(!key.endsWith(".hover") || other.getValue().get(key).getAsString().isEmpty(),
-							other.getKey() + " " + key + " is left empty: its own small text is whole");
-				}
+		for (Map.Entry<String, JsonObject> lang : langs.entrySet()) {
+			for (Map.Entry<String, JsonElement> entry : lang.getValue().entrySet()) {
+				String key = entry.getKey();
+				require(!key.endsWith(".tooltip") || !key.startsWith("jojo.config.") && !key.startsWith("jojo_ripples.config.")
+						|| !entry.getValue().getAsString().contains("\n"), lang.getKey() + " " + key + " is one line");
 			}
 		}
 		List<String> prefixes = List.of("jojo.config.", "jojo_ripples.config.", "jojo_ripples.followers.",
 				"jojo_ripples.lifeforms.", "jojo_ripples.lifeform_points.", "jojo_ripples.birth_orders.", "jojo_ripples.order.",
 				"jojo_ripples.stand_display.", "jojo_ripples.stand_toggles.", "jojo.screen.edit_hud_layout");
+		// 1.16.5's own sentences are not held to the rules for ours
+		List<String> original = List.of("jojo.screen.edit_hud_layout.hint.lmb", "jojo.screen.edit_hud_layout.hint.rmb");
 		Map<String, List<String>> banned = Map.of(
 				"zh_cn", List.of("让你", "才算数", "只要", "请注意", "这意味着", "不仅", "确保", "—", "！", "!"),
 				"zh_tw", List.of("讓你", "才算數", "只要", "請注意", "這意味著", "不僅", "確保", "—", "！", "!"),
 				"en_us", List.of("lets you", "make sure", "ensure", "note that", "this means", "not only", "—", "!", " - "));
 		for (Map.Entry<String, List<String>> words : banned.entrySet()) {
 			for (Map.Entry<String, JsonElement> entry : langs.get(words.getKey()).entrySet()) {
-				if (prefixes.stream().anyMatch(entry.getKey()::startsWith)) {
+				if (prefixes.stream().anyMatch(entry.getKey()::startsWith) && !original.contains(entry.getKey())) {
 					String text = entry.getValue().getAsString().toLowerCase(Locale.ROOT);
 					for (String word : words.getValue()) {
 						require(!text.contains(word), words.getKey() + " " + entry.getKey() + " says \"" + word + "\"");
@@ -231,7 +274,8 @@ public final class HoverTipSmokeTest {
 				&& tip.contains("HoverTipRules.place(mouseY,height,graphics.guiHeight())"), "placed by the rules on both axes");
 		require(tip.contains("graphics.fill(x,y,x+width,y+height,HoverTipRules.background(page));")
 				&& tip.contains("graphics.renderOutline(x,y,width,height,0xFF000000|edge);"), "a see-through page with a solid edge");
-		require(tip.contains("CjkText.split(font,line,HoverTipRules.TEXT_WIDTH)"), "the lines are wrapped to the box");
+		require(tip.contains("if(OptionalText.known(line)){wrapped.addAll(CjkText.split(font,line,HoverTipRules.TEXT_WIDTH));}"),
+				"the lines are wrapped to the box, one with no words in the language files left out");
 		require(tip.contains("if(!timer.step(item,Util.getMillis())||source==null){return;}"), "nothing drawn before its time");
 		require(!tip.contains("playSound") && !tip.contains("SoundManager"), "no sound");
 	}
@@ -250,20 +294,20 @@ public final class HoverTipSmokeTest {
 				&& rows.contains("Rowhovered=hoveredRow();"), "the row under the pointer (not under the pinned header) offers its box");
 		String row = between(rows, "staticfinalclassSettingRowextendsRow{", "staticfinalclassSectionRowextendsRow{");
 		require(row.contains("Stringsmall=ConfigTooltips.smallText(entry);")
-				&& row.contains("Stringname=PaperUi.oneLine(font,label,labelRight-flagsWidth-textX);")
+				&& row.contains("Stringname=PaperUi.oneLine(font,label,labelRight-(restart?11:0)-textX);")
 				&& row.contains("Stringshown=PaperUi.oneLine(font,small,labelRight-textX);")
 				&& row.contains("PaperUi.text(graphics,font,Component.literal(shown),textX,top+SMALL_TEXT_Y,"),
 				"a setting shows its name and its small text, one line each");
 		require(row.contains("hoverY=top-1;hoverHeight=SMALL_TEXT_Y+10;") && row.contains("tip.offer(this,hoverX,top,hoverWidth,bottom-top,mouseX,mouseY,")
 				&& row.contains("ConfigTooltips.forHover(entry,host.store(),name,small)"), "the box is offered on the name and the small text under it");
 		String tooltips = compact(source("config/client/screen/ConfigTooltips.java"));
-		String hover = between(tooltips, "staticList<Component>forHover(", "privatestaticvoidaddDetails(");
+		String hover = between(tooltips, "staticList<Component>forHover(", "privatestaticvoidaddState(");
 		require(hover.contains("if(nameCut){lines.add(PaperUi.label(entry));}") && hover.contains("if(smallTextCut&&!description.isBlank())")
 				&& !hover.contains("BOLD"), "the box repeats only what the row had to cut");
-		require(between(tooltips, "privatestaticvoidaddDetails(", "staticComponentrangeOf(")
-				.contains("Language.getInstance().getOrDefault(ConfigWidgetRules.hoverKey(entry),\"\")"), "the box says the setting's hover text");
-		require(compact(source("config/editor/client/ConfigWidgetRules.java")).contains("returnlabelKey(entry)+\".hover\";"),
-				"a setting's hover text is its name's key with .hover");
+		String state = between(tooltips, "privatestaticvoidaddState(", "staticComponentrangeOf(");
+		require(state.contains("TEXT+\"needs\"") && state.contains("TEXT+\"flag.restart_world\"") && state.contains("TEXT+\"flag.restart_game\"")
+				&& count(state, "OptionalText.add(lines,") == 3 && !state.contains("lines.add("), "the box says more of a setting than the switch it waits for and its restart");
+		require(!compact(source("config/editor/client/ConfigWidgetRules.java")).contains("\".hover\""), "a setting has a hover text again");
 	}
 
 	private static void verifyFollowerButtons() {

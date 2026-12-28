@@ -23,8 +23,16 @@ public final class CjkWrapSmokeTest {
 	private static final String NO_START = "』」）)】〉》〕］｝”’。，、．！？；：…‥％・ー々,.;:!?";
 	private static final String NO_END = "『「（(【〈《〔［｛“‘";
 	private static final String UNITS = "秒格個个級级次下把倍點点分米天日%％";
-	private static final Pattern FONT_SPLIT = Pattern.compile("(?<![\\w.])(?:\\w+\\.)*font\\.split\\(");
+	private static final Pattern FONT_SPLIT = Pattern.compile("(?<![\\w.])(?:\\w+\\.)*font\\.split\\(|\\.splitLines\\(");
+	private static final Pattern FONT_SPLIT_REFERENCE = Pattern.compile("[Ff]ont(?:\\(\\))?\\s*::\\s*split\\b|::\\s*splitLines\\b");
+	// vanilla's Tooltip.splitTooltip is Font.split at 170
+	private static final Pattern TOOLTIP_SPLIT = Pattern.compile("\\bsplitTooltip\\s*\\(|::\\s*splitTooltip\\b");
 	private static final int[] WIDTHS = { 83, 101, 111, 117, 124, 150 };
+	// 第, its number and the measure word after it, as the reader takes them in
+	private static final Pattern ORDINAL = Pattern.compile("第 *(?:\\d+|[零〇一二三四五六七八九十百千万萬两兩]+)(?: *\\p{IsHan})?");
+	// the Tusk wheel's ACT 4 step (R775 RA-49), whose 220 pixel lines must not move
+	private static final String TUSK_ACT4_ZH_CN = "解锁 ACT3 并学会回旋第 5 课后，手持铁球，骑马或在驯服的马 10 格内进入觉悟";
+	private static final String TUSK_ACT4_ZH_TW = "解鎖 ACT3 並學會迴旋第 5 課後，手持鐵球，騎馬或在馴服的馬 10 格內進入覺悟";
 
 	private CjkWrapSmokeTest() {}
 
@@ -32,9 +40,12 @@ public final class CjkWrapSmokeTest {
 		theExamplesOfTheDefectReport();
 		everySkillTextOfTheChineseLanguagesWrapsByTheRules();
 		aLineIsFilledToTheEdge();
+		anOrdinalStaysWhole();
 		newlinesAndEmptyText();
+		aWrappedLineStartsWithNoSpace();
 		noTextIsDrawnSmaller();
 		everyTextWrapGoesThroughTheCjkWrap();
+		aMouseIconCoversNoTextAt640x400();
 		System.out.println("CjkWrapSmokeTest passed");
 	}
 
@@ -155,11 +166,64 @@ public final class CjkWrapSmokeTest {
 		}
 	}
 
+	// R775: a narrow line ended at 「第」 and the next began with 「5 课」; an ordinal that fits a line now goes down whole
+	private static void anOrdinalStaysWhole() {
+		for (String text : List.of(TUSK_ACT4_ZH_CN, TUSK_ACT4_ZH_TW, "第 2 个 Ctrl 键按住 10 秒后『世界』停止，共 3 次。",
+				"回到第3课，再看第 12 章和第 7 次，第 4 ACT 也算。", "这是第一次，也是第十二章里第三部分的门第之争，落第者第二回再来。")) {
+			int[] cps = text.codePoints().toArray();
+			check(cps.length == text.length(), "the ordinal texts are all in the basic plane");
+			for (int maxWidth = 32; maxWidth <= 220; maxWidth++) {
+				// the rules from 45, as the sweeps above: narrower, "ACT3 并" (37) does not fit a line and is broken
+				if (maxWidth >= 45) {
+					checkRules(text, maxWidth, "ordinals");
+				}
+				List<int[]> lines = CjkWrap.lines(cps, index -> width(cps[index]), maxWidth);
+				var ordinals = ORDINAL.matcher(text);
+				while (ordinals.find()) {
+					int from = ordinals.start();
+					int to = ordinals.end();
+					if (text.substring(from, to).codePoints().map(CjkWrapSmokeTest::width).sum() > maxWidth) {
+						continue;
+					}
+					for (int k = 0; k < lines.size() - 1; k++) {
+						int end = lines.get(k)[1];
+						check(end <= from || end >= to, "the ordinal \"" + text.substring(from, to) + "\" is parted at "
+								+ maxWidth + ": " + wrap(text, maxWidth));
+					}
+				}
+				for (int k = 0; k < lines.size() - 1; k++) {
+					int end = lines.get(k)[1];
+					while (end > lines.get(k)[0] && cps[end - 1] == ' ') {
+						end--;
+					}
+					// 门第 and 落第 are words that end in 第, not ordinals
+					boolean ordinal = end > 0 && cps[end - 1] == '第' && ORDINAL.matcher(text).region(end - 1, text.length())
+							.lookingAt();
+					check(!ordinal, "a line ends at an ordinal's 第 at " + maxWidth + ": " + wrap(text, maxWidth));
+				}
+			}
+		}
+		check(wrap(TUSK_ACT4_ZH_CN, 110).equals(List.of("解锁 ACT3 并学会回旋", "第 5 课后，手持铁球，骑", "马或在驯服的马 10 格内进",
+				"入觉悟")), "the ordinal does not go down whole: " + wrap(TUSK_ACT4_ZH_CN, 110));
+		check(wrap(TUSK_ACT4_ZH_CN, 220).equals(List.of("解锁 ACT3 并学会回旋第 5 课后，手持铁球，骑马或", "在驯服的马 10 格内进入觉悟"))
+				&& wrap(TUSK_ACT4_ZH_TW, 220).equals(List.of("解鎖 ACT3 並學會迴旋第 5 課後，手持鐵球，騎馬或",
+						"在馴服的馬 10 格內進入覺悟")), "the Tusk wheel's 220 pixel lines moved: " + wrap(TUSK_ACT4_ZH_CN, 220)
+				+ " " + wrap(TUSK_ACT4_ZH_TW, 220));
+	}
+
 	private static void newlinesAndEmptyText() {
 		check(wrap("甲\n乙", 90).equals(List.of("甲", "乙")), "a newline ends a line");
 		check(wrap("甲\n\n乙", 90).equals(List.of("甲", "", "乙")), "an empty line stays");
 		check(wrap("", 90).equals(List.of("")), "an empty text is one empty line");
 		check(wrap("ABCDEFGHIJKLMNOP", 30).size() > 1, "a word wider than the box is broken, not lost");
+	}
+
+	// R775 UI review 2, N2: a word that fills the line to its edge breaks at the space after it, and the next line starts with
+	// the next word, not with that space alone
+	private static void aWrappedLineStartsWithNoSpace() {
+		check(wrap("abcde fghij猫", 30).equals(List.of("abcde", "fghij", "猫")), "a line of spaces: " + wrap("abcde fghij猫", 30));
+		check(wrap("abcde   fg", 30).equals(List.of("abcde", "fg")), "a line starts with spaces: " + wrap("abcde   fg", 30));
+		check(wrap("  abc", 60).equals(List.of("  abc")), "a paragraph's own leading spaces are lost: " + wrap("  abc", 60));
 	}
 
 	private static void noTextIsDrawnSmaller() {
@@ -170,16 +234,102 @@ public final class CjkWrapSmokeTest {
 	private static void everyTextWrapGoesThroughTheCjkWrap() throws IOException {
 		check(read("src/main/java/rotp/core/powersystem/standpower/client_screens/StandSkillsScreen.java")
 				.contains("box.setText(CjkText.split(font, text, textWidth), 1.0F);"), "the skill page wraps its boxes with CjkText, at 1");
+		for (String vanilla : List.of("font.split(", "this.minecraft.font.split(", "font::split", "minecraft.font::split", "Font::split",
+				"getFont()::split", "font.getSplitter()::splitLines", "splitter :: splitLines", "Tooltip.splitTooltip(minecraft, text)",
+				"Tooltip::splitTooltip")) {
+			check(wrapsByVanilla(vanilla), "the scan misses " + vanilla);
+		}
+		for (String cjk : List.of("CjkText.split(font, text, width)", "(text, width) -> CjkText.split(font, text, width)", "CjkText::split")) {
+			check(!wrapsByVanilla(cjk), "the scan takes the CJK wrap for vanilla's: " + cjk);
+		}
 		List<String> offenders = new ArrayList<>();
 		try (Stream<Path> files = Files.walk(ROOT.resolve("src/main/java"))) {
 			for (Path file : files.filter(path -> path.toString().endsWith(".java")).toList()) {
 				String source = Files.readString(file);
-				if (FONT_SPLIT.matcher(source).find()) {
+				if (wrapsByVanilla(source)) {
 					offenders.add(ROOT.relativize(file).toString());
 				}
 			}
 		}
 		check(offenders.isEmpty(), "a text is still wrapped by vanilla's Font.split: " + offenders);
+	}
+
+	// D-P14A-06: a mouse icon at the end of a Chinese, Japanese or Korean controls text wrapped alone onto the next line, and
+	// its top covered the lower half of the line above. In the skill page's controls box at the owner's 640x400 (the JoJo
+	// menu centred, the box 117x31 with its text 101 wide, drawn by ScrollingText) no icon covers another line's text or
+	// leaves the box; and only those texts hold an icon taller than a line.
+	private static void aMouseIconCoversNoTextAt640x400() throws IOException {
+		check(read("src/main/java/rotp/core/powersystem/standpower/client_screens/StandSkillsScreen.java")
+				.contains("skillControls = new ScrollingText(x + 100, y + 49, 117, 31);"), "the controls box is 117x31");
+		check(read("src/main/java/rotp/core/powersystem/standpower/client_screens/StandSkillsScreen.java")
+				.contains("private static final int CONTROLS_TEXT_WIDTH = 101;"), "the controls text is 101 wide");
+		int boxX = (640 - rotp.core.client.ui.screen_jojomenu.IJojoMenuScreen.DEFAULT_WIDTH) / 2 + 100;
+		int boxY = (400 - rotp.core.client.ui.screen_jojomenu.IJojoMenuScreen.DEFAULT_HEIGHT) / 2 + 49;
+		check(boxX >= 0 && boxX + 117 <= 640 && boxY >= 0 && boxY + 31 <= 400, "the controls box is on the 640x400 screen");
+		// the icons are made as the font loads; here the class is loaded by hand
+		check(rotp.core.client.textsymbols.IconSymbols.RMB_CLICK_LARGE == '\ueafe', "the large right click is U+EAFE");
+		int icons = 0;
+		List<String> onALaterLine = new ArrayList<>();
+		try (Stream<Path> files = Files.list(ROOT.resolve("src/main/resources/assets/jojo_ripples/lang"))) {
+			for (Path file : files.filter(path -> path.toString().endsWith(".json")).sorted().toList()) {
+				String locale = file.getFileName().toString().replace(".json", "");
+				JsonObject lang = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+				for (var entry : lang.entrySet()) {
+					if (!entry.getValue().isJsonPrimitive() || entry.getValue().getAsString().codePoints().noneMatch(CjkWrapSmokeTest::tall)) {
+						continue;
+					}
+					String where = locale + " " + entry.getKey();
+					check(entry.getKey().startsWith("jojo_ripples.skill.") && entry.getKey().endsWith(".controls"),
+							"an icon taller than a line in a text the controls box does not draw: " + where);
+					int[] cps = entry.getValue().getAsString().codePoints().toArray();
+					List<int[]> lines = new ArrayList<>();
+					for (int[] range : CjkWrap.lines(cps, index -> advance(cps[index]), 101)) {
+						lines.add(java.util.Arrays.copyOfRange(cps, range[0], range[1]));
+					}
+					int[] tops = LineRoom.textTops(lines, rotp.core.client.textsymbols.sprite.IconGlyphsCache::reach, 9, 3);
+					// the box draws its text 3 px under its top and scrolls what it does not hold
+					boolean holds = 3 + tops[lines.size()] + 3 <= 31;
+					for (int i = 0; i < lines.size(); i++) {
+						for (int cp : lines.get(i)) {
+							if (!tall(cp)) {
+								continue;
+							}
+							float[] reach = rotp.core.client.textsymbols.sprite.IconGlyphsCache.reach(cp);
+							float top = 3 + tops[i] + reach[0];
+							float bottom = 3 + tops[i] + reach[1];
+							for (int j = 0; j < lines.size(); j++) {
+								check(j == i || bottom <= 3 + tops[j] || top >= 3 + tops[j] + 9,
+										"the icon of line " + (i + 1) + " covers line " + (j + 1) + ": " + where);
+							}
+							check(!holds || top >= 0 && bottom <= 31, "the icon leaves the box: " + where);
+							if (i > 0) {
+								onALaterLine.add(locale);
+							}
+							icons++;
+						}
+					}
+				}
+			}
+		}
+		check(icons > 60 && onALaterLine.containsAll(List.of("zh_cn", "ja_jp", "ko_kr")),
+				"the report's texts are among them: " + icons + " icons, on a later line in " + onALaterLine);
+	}
+
+	// a glyph taller than a line: the large mouse icons
+	private static boolean tall(int cp) {
+		float[] reach = rotp.core.client.textsymbols.sprite.IconGlyphsCache.reach(cp);
+		return reach != null && reach[1] - reach[0] > 9;
+	}
+
+	// the forced unicode font's advances as the HUD contract takes them, an icon's its own
+	private static int advance(int cp) {
+		var icon = cp <= Character.MAX_VALUE ? rotp.core.client.textsymbols.sprite.IconGlyphsCache.get((char) cp) : null;
+		return icon != null ? (int) Math.ceil(icon.getAdvance()) : width(cp);
+	}
+
+	// a call or a method reference
+	private static boolean wrapsByVanilla(String source) {
+		return FONT_SPLIT.matcher(source).find() || FONT_SPLIT_REFERENCE.matcher(source).find() || TOOLTIP_SPLIT.matcher(source).find();
 	}
 
 	private static String read(String path) throws IOException {

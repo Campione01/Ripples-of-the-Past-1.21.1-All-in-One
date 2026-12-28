@@ -8,8 +8,11 @@ import java.util.function.Supplier;
 
 import org.apache.commons.lang3.tuple.Pair;
 
+import rotp.core.api.loot.LootChanceSettings;
+import rotp.core.api.stand.StandStatRank;
 import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.api.temporal.TemporalSuspension;
+import rotp.core.api.world.StructureSpreadSettings;
 import rotp.core.subsystems.timestop.TimeStopVehicles;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformState;
@@ -123,14 +126,285 @@ public class JojoModConfig {
 		COMMON_SYNCED_TO_CLIENT.resetSyncedValues();
 	}
 
+	/** The same ordered definitions drive the file, packet and client defaults. */
+	public static final class BodyScale {
+		private final List<ConfigValue<Boolean>> flags = new ArrayList<>();
+		private final List<ConfigValue<Double>> numbers = new ArrayList<>();
+		private final List<ConfigValue<StandStatRank>> ranks = new ArrayList<>();
+		public final ConfigValue<Boolean> enableBodyScale;
+		public final ConfigValue<Boolean> scaleBodyBaseAttributes;
+		public final ConfigValue<Boolean> scaleIncomingDamage;
+		public final ConfigValue<Boolean> enlargementSymmetricDamageTaken;
+		public final ConfigValue<Boolean> scaleNonStandPowers;
+		public final ConfigValue<Boolean> scaleNonStandSkillDamage;
+		public final ConfigValue<Boolean> speciesScalesStandSize;
+		public final ConfigValue<Boolean> speciesScalesStandStats;
+		public final ConfigValue<Double> largeSpeciesThreshold;
+		public final ConfigValue<Double> vanillaBabyStatScale;
+		public final ConfigValue<Double> vanillaBabyVisualScale;
+		public final ConfigValue<Double> statShrinkFloor;
+		public final ConfigValue<Double> incomingDamageMaxMultiplier;
+		public final ConfigValue<Double> growthSoftCap;
+		public final ConfigValue<Double> growthSoftOverflow;
+		public final ConfigValue<Double> attackSpeedFloor;
+		public final ConfigValue<Boolean> smallBodyBlockBreaking;
+		public final ConfigValue<StandStatRank> smallBodyFullBlockRank;
+		public final ConfigValue<StandStatRank> smallBodyHalfBlockRank;
+		public final ConfigValue<StandStatRank> smallBodyDecorationRank;
+		public final ConfigValue<Double> smallBodyHumanBaselinePower;
+		public final ConfigValue<Double> smallBodyHumanBaselineSpeed;
+		public final ConfigValue<Double> smallBodyBreakSpeedA;
+		public final ConfigValue<Double> smallBodyBreakSpeedB;
+		public final ConfigValue<Double> smallBodyBreakSpeedC;
+		public final ConfigValue<Double> smallBodyBreakSpeedD;
+		public final ConfigValue<Double> smallBodyBreakSpeedE;
+		public final ConfigValue<Double> momentumDamageMaxMultiplier;
+		public final ConfigValue<Double> meleeImpulse;
+		public final ConfigValue<Double> standScaleMin;
+		public final ConfigValue<Double> standScaleMax;
+		public final ConfigValue<Double> reachAndMoveScaleMin;
+		public final ConfigValue<Double> reachAndMoveScaleMax;
+		public final ConfigValue<Double> reachAndMoveExponent;
+		public final ConfigValue<Double> projectileScaleMin;
+		public final ConfigValue<Double> projectileScaleMax;
+		public final ConfigValue<Double> projectileExponent;
+		public final ConfigValue<Double> fxScaleMin;
+		public final ConfigValue<Double> fxScaleMax;
+		public final ConfigValue<Double> rangeScaleMin;
+		public final ConfigValue<Double> rangeScaleMax;
+		public final ConfigValue<Double> rangeExponent;
+		public final ConfigValue<Double> standSpeedScaleMin;
+		public final ConfigValue<Double> standSpeedScaleMax;
+		public final ConfigValue<Double> standSpeedExponent;
+		public final ConfigValue<Double> giantClearance;
+		public final ConfigValue<Double> approachDistanceMin;
+		public final ConfigValue<Double> approachDistanceMax;
+		public final ConfigValue<Double> mobTargetScaleMin;
+		public final ConfigValue<Double> mobTargetScaleMax;
+		public final ConfigValue<Double> comboScaleMin;
+		public final ConfigValue<Double> comboScaleMax;
+		public final ConfigValue<List<? extends String>> bodyScaleExemptStands;
+		public final ConfigValue<List<? extends Number>> maidMarriageStageStatScales;
+		public final ConfigValue<List<? extends Number>> maidMarriageStageVisualScales;
+
+		private BodyScale(@Nullable ModConfigSpec.Builder builder) {
+			if (builder != null) builder.translation("jojo.config.standBodyScale").push("standBodyScale");
+			enableBodyScale = flag(builder, "enableBodyScale", true);
+			scaleBodyBaseAttributes = flag(builder, "scaleBodyBaseAttributes", true);
+			scaleIncomingDamage = flag(builder, "scaleIncomingDamage", true);
+			enlargementSymmetricDamageTaken = flag(builder, "enlargementSymmetricDamageTaken", false);
+			scaleNonStandPowers = flag(builder, "scaleNonStandPowers", true);
+			scaleNonStandSkillDamage = flag(builder, "scaleNonStandSkillDamage", true);
+			speciesScalesStandSize = flag(builder, "speciesScalesStandSize", true);
+			speciesScalesStandStats = flag(builder, "speciesScalesStandStats", false);
+			largeSpeciesThreshold = number(builder, "largeSpeciesThreshold", 1.5D, 1.1D, 4D);
+			vanillaBabyStatScale = number(builder, "vanillaBabyStatScale", 0.35D, 0.2D, 1D);
+			vanillaBabyVisualScale = number(builder, "vanillaBabyVisualScale", 0.5D, 0.0625D, 1D);
+			statShrinkFloor = number(builder, "statShrinkFloor", 0.2D, 0.05D, 1D);
+			incomingDamageMaxMultiplier = number(builder, "incomingDamageMaxMultiplier", 5D, 1D, 20D);
+			growthSoftCap = number(builder, "growthSoftCap", 1.6D, 1D, 4D);
+			growthSoftOverflow = number(builder, "growthSoftOverflow", 0.4D, 0D, 2D);
+			attackSpeedFloor = number(builder, "attackSpeedFloor", 0.5D, 0.05D, 1D);
+			smallBodyBlockBreaking = flag(builder, "smallBodyBlockBreaking", true);
+			smallBodyFullBlockRank = rank(builder, "smallBodyFullBlockRank", StandStatRank.B);
+			smallBodyHalfBlockRank = rank(builder, "smallBodyHalfBlockRank", StandStatRank.C);
+			smallBodyDecorationRank = rank(builder, "smallBodyDecorationRank", StandStatRank.D);
+			smallBodyHumanBaselinePower = number(builder, "smallBodyHumanBaselinePower", 11D, 0D, 1024D);
+			smallBodyHumanBaselineSpeed = number(builder, "smallBodyHumanBaselineSpeed", 11D, 0D, 1024D);
+			smallBodyBreakSpeedA = number(builder, "smallBodyBreakSpeedA", 1D, Double.MIN_NORMAL, Double.MAX_VALUE);
+			smallBodyBreakSpeedB = number(builder, "smallBodyBreakSpeedB", 0.8D, Double.MIN_NORMAL, Double.MAX_VALUE);
+			smallBodyBreakSpeedC = number(builder, "smallBodyBreakSpeedC", 0.6D, Double.MIN_NORMAL, Double.MAX_VALUE);
+			smallBodyBreakSpeedD = number(builder, "smallBodyBreakSpeedD", 0.4D, Double.MIN_NORMAL, Double.MAX_VALUE);
+			smallBodyBreakSpeedE = number(builder, "smallBodyBreakSpeedE", 0.2D, Double.MIN_NORMAL, Double.MAX_VALUE);
+			momentumDamageMaxMultiplier = number(builder, "momentumDamageMaxMultiplier", 2D, 1D, 6D);
+			meleeImpulse = number(builder, "meleeImpulse", 0.4D, 0D, 1D);
+			standScaleMin = number(builder, "standScaleMin", 0.15D, 0.0625D, 1D);
+			standScaleMax = number(builder, "standScaleMax", 4D, 1D, 16D);
+			reachAndMoveScaleMin = number(builder, "reachAndMoveScaleMin", 0.3D, 0.15D, 1D);
+			reachAndMoveScaleMax = number(builder, "reachAndMoveScaleMax", 2.5D, 1D, 4D);
+			reachAndMoveExponent = number(builder, "reachAndMoveExponent", 0.75D, 0D, 1D);
+			projectileScaleMin = number(builder, "projectileScaleMin", 0.25D, 0.0625D, 1D);
+			projectileScaleMax = number(builder, "projectileScaleMax", 2.5D, 1D, 4D);
+			projectileExponent = number(builder, "projectileExponent", 0.75D, 0D, 1D);
+			fxScaleMin = number(builder, "fxScaleMin", 0.25D, 0.0625D, 1D);
+			fxScaleMax = number(builder, "fxScaleMax", 2.5D, 1D, 4D);
+			rangeScaleMin = number(builder, "rangeScaleMin", 0.35D, 0.0625D, 1D);
+			rangeScaleMax = number(builder, "rangeScaleMax", 2D, 1D, 4D);
+			rangeExponent = number(builder, "rangeExponent", 0.5D, 0D, 1D);
+			standSpeedScaleMin = number(builder, "standSpeedScaleMin", 0.5D, 0.0625D, 1D);
+			standSpeedScaleMax = number(builder, "standSpeedScaleMax", 1.5D, 1D, 4D);
+			standSpeedExponent = number(builder, "standSpeedExponent", 0.35D, 0D, 1D);
+			giantClearance = number(builder, "giantClearance", 0.15D, 0D, 2D);
+			approachDistanceMin = number(builder, "approachDistanceMin", 0.65D, 0D, 1D);
+			approachDistanceMax = number(builder, "approachDistanceMax", 5D, 1D, 16D);
+			mobTargetScaleMin = number(builder, "mobTargetScaleMin", 0.5D, 0.0625D, 1D);
+			mobTargetScaleMax = number(builder, "mobTargetScaleMax", 1.5D, 1D, 4D);
+			comboScaleMin = number(builder, "comboScaleMin", 0.35D, 0.0625D, 1D);
+			comboScaleMax = number(builder, "comboScaleMax", 2D, 1D, 4D);
+			maidMarriageStageStatScales = stages(builder, "maidMarriageStageStatScales", List.of(0.25D, 0.40D, 0.65D), 0.20D);
+			maidMarriageStageVisualScales = stages(builder, "maidMarriageStageVisualScales", List.of(0.56D, 0.72D, 0.86D), 0.0625D);
+			if (builder != null) {
+				var ids = builder.translation("jojo.config.bodyScaleExemptStands")
+						.defineListAllowEmpty("bodyScaleExemptStands", List.<String>of(),
+								() -> JojoMod.MOD_ID + ":star_platinum", JojoModConfig::isStandIdString);
+				rotp.core.config.editor.ConfigChoices.register(ids, rotp.core.config.editor.ConfigChoices.stands());
+				bodyScaleExemptStands = ConfigValue.fromSpec(ids, List.of());
+				builder.pop();
+			}
+			else {
+				bodyScaleExemptStands = ConfigValue.synced(List.of());
+			}
+		}
+
+		private ConfigValue<Boolean> flag(ModConfigSpec.Builder builder, String key, boolean value) {
+			var field = builder == null ? ConfigValue.synced(value)
+					: ConfigValue.fromSpec(builder.translation("jojo.config." + key).define(key, value), value);
+			flags.add(field);
+			return field;
+		}
+
+		private ConfigValue<Double> number(ModConfigSpec.Builder builder, String key, double value, double min, double max) {
+			var field = builder == null ? ConfigValue.synced(value)
+					: ConfigValue.fromSpec(builder.translation("jojo.config." + key).defineInRange(key, value, min, max), value);
+			numbers.add(field);
+			return field;
+		}
+
+		private ConfigValue<StandStatRank> rank(ModConfigSpec.Builder builder, String key, StandStatRank value) {
+			var field = builder == null ? ConfigValue.synced(value)
+					: ConfigValue.fromSpec(builder.translation("jojo.config." + key).defineEnum(key, value), value);
+			ranks.add(field);
+			return field;
+		}
+
+		public double breakSpeed(int rank) {
+			return switch (rank) {
+				case 5 -> smallBodyBreakSpeedA.get();
+				case 4 -> smallBodyBreakSpeedB.get();
+				case 3 -> smallBodyBreakSpeedC.get();
+				case 2 -> smallBodyBreakSpeedD.get();
+				default -> smallBodyBreakSpeedE.get();
+			};
+		}
+
+		private static ConfigValue<List<? extends Number>> stages(ModConfigSpec.Builder builder, String key,
+				List<? extends Number> defaults, double min) {
+			if (builder == null) return ConfigValue.synced(defaults);
+			return ConfigValue.fromSpec(builder.translation("jojo.config." + key)
+					.<Number>defineList(key, defaults, () -> 1.0D, value -> value instanceof Number stage
+							&& stage.doubleValue() >= min && stage.doubleValue() <= 1), defaults);
+		}
+
+		public float stage(ConfigValue<List<? extends Number>> field, int index) {
+			var scales = field.get();
+			return (index < scales.size() ? scales : field.defaultValue).get(index).floatValue();
+		}
+
+		private BodyScale copy() {
+			BodyScale copy = new BodyScale(null);
+			for (int i = 0; i < flags.size(); i++) copy.flags.get(i).set(flags.get(i).get());
+			for (int i = 0; i < numbers.size(); i++) copy.numbers.get(i).set(numbers.get(i).get());
+			for (int i = 0; i < ranks.size(); i++) copy.ranks.get(i).set(ranks.get(i).get());
+			copy.maidMarriageStageStatScales.set(List.copyOf(maidMarriageStageStatScales.get()));
+			copy.maidMarriageStageVisualScales.set(List.copyOf(maidMarriageStageVisualScales.get()));
+			copy.bodyScaleExemptStands.set(List.copyOf(bodyScaleExemptStands.get()));
+			return copy;
+		}
+
+		private void write(RegistryFriendlyByteBuf buf) {
+			for (var field : flags) buf.writeBoolean(field.get());
+			for (var field : numbers) buf.writeDouble(field.get());
+			for (var field : ranks) buf.writeEnum(field.get());
+			for (int i = 0; i < 3; i++) {
+				buf.writeFloat(stage(maidMarriageStageStatScales, i));
+				buf.writeFloat(stage(maidMarriageStageVisualScales, i));
+			}
+			var ids = bodyScaleExemptStands.get();
+			NetworkPayloadValidation.requireOutboundCollectionSize(ids.size(), Common.SyncedValues.MAX_SYNCED_STAND_IDS,
+					"scale-exempt Stand");
+			buf.writeVarInt(ids.size());
+			for (String id : ids) buf.writeUtf(id, Common.SyncedValues.MAX_STAND_ID_LENGTH);
+		}
+
+		private static BodyScale read(RegistryFriendlyByteBuf buf) {
+			BodyScale result = new BodyScale(null);
+			for (var field : result.flags) field.set(buf.readBoolean());
+			for (var field : result.numbers) field.set(buf.readDouble());
+			for (var field : result.ranks) field.set(buf.readEnum(StandStatRank.class));
+			List<Float> stats = new ArrayList<>(), visuals = new ArrayList<>();
+			for (int i = 0; i < 3; i++) {
+				stats.add(buf.readFloat());
+				visuals.add(buf.readFloat());
+			}
+			result.maidMarriageStageStatScales.set(List.copyOf(stats));
+			result.maidMarriageStageVisualScales.set(List.copyOf(visuals));
+			int count = NetworkPayloadValidation.requireCollectionSize(buf.readVarInt(),
+					Common.SyncedValues.MAX_SYNCED_STAND_IDS, "scale-exempt Stand");
+			List<String> ids = new ArrayList<>(count);
+			for (int i = 0; i < count; i++) ids.add(buf.readUtf(Common.SyncedValues.MAX_STAND_ID_LENGTH));
+			result.bodyScaleExemptStands.set(List.copyOf(ids));
+			return result;
+		}
+	}
+
+	/** How rare a structure is, in chunks. The structure set of the same name takes both when a world is opened. */
+	public static final class StructureSpread {
+		public final ConfigValue<Integer> spacing;
+		public final ConfigValue<Integer> separation;
+
+		private StructureSpread(ModConfigSpec.Builder builder, String structureSet, String name, int spacing, int separation) {
+			ModConfigSpec.IntValue spacingValue = builder
+					.comment("At most one per area of this many chunks a side; larger is rarer.",
+							"Counts for new chunks once the world is reopened.")
+					.translation("jojo.config." + name + "SpacingChunks").worldRestart()
+					.defineInRange(name + "SpacingChunks", spacing, 1, StructureSpreadSettings.MAX_SPACING);
+			ModConfigSpec.IntValue separationValue = builder
+					.comment("Minimum distance between two, in chunks. At most the spacing minus 1 is used.")
+					.translation("jojo.config." + name + "SeparationChunks").worldRestart()
+					.defineInRange(name + "SeparationChunks", separation, 0, StructureSpreadSettings.MAX_SPACING - 1);
+			this.spacing = ConfigValue.fromSpec(spacingValue, spacing);
+			this.separation = ConfigValue.fromSpec(separationValue, separation);
+			StructureSpreadSettings.register(ResourceLocation.fromNamespaceAndPath(JojoMod.MOD_ID, structureSet),
+					spacingValue, separationValue);
+		}
+
+		private StructureSpread(int spacing, int separation) {
+			this.spacing = ConfigValue.synced(spacing);
+			this.separation = ConfigValue.synced(separation);
+		}
+	}
+
+	public static boolean isBodyScaleExemptStand(ResourceLocation id) {
+		MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
+		var config = getCommonConfigInstance(server == null || !server.isSameThread()).standBodyScale;
+		for (String entry : config.bodyScaleExemptStands.get()) {
+			if (id.equals(normalizeStandId(entry))) return true;
+		}
+		return false;
+	}
+
 	public static class Common {
+		public BodyScale standBodyScale;
 		public final ConfigValue<Boolean> keepStandOnDeath;
 		public final ConfigValue<Boolean> keepVampirismOnDeath;
 		public final ConfigValue<Boolean> keepHamonOnDeath;
 		public final ConfigValue<Boolean> dropStandDisc;
+		public final ConfigValue<Boolean> playersCanEjectStandDisc;
 		public final ConfigValue<Boolean> hamonTempleSpawn;
+		public final StructureSpread hamonTempleSpread;
 		public final ConfigValue<Boolean> meteoriteSpawn;
+		public final StructureSpread meteoriteSpread;
 		public final ConfigValue<Boolean> pillarManTempleSpawn;
+		public final StructureSpread pillarManTempleSpread;
+		public final ConfigValue<Double> suspiciousBlockFirstArrowChance;
+		public final ConfigValue<Double> suspiciousBlockArrowChance;
+		public final ConfigValue<Double> suspiciousBlockBeetleArrowChance;
+		public final ConfigValue<Double> desertPyramidBeetleArrowChance;
+		public final ConfigValue<Double> jungleTempleStoneMaskChance;
+		public final ConfigValue<Double> redstoneOreAjaStoneChance;
+		public final ConfigValue<Double> redstoneOreSuperAjaChance;
+		public final ConfigValue<Double> weaponsmithTommyGunChance;
+		public final ConfigValue<Double> fishingRedCoffinChance;
 		public final ConfigValue<Boolean> skipStandProgression;
 		public final ConfigValue<List<? extends Double>> resolveLvlPoints;
 		public final ConfigValue<Double> standExpMultiplier;
@@ -151,6 +425,10 @@ public class JojoModConfig {
 		public final ConfigValue<Double> standResistanceMultiplier;
 		public final ConfigValue<String> standBodyThroughWalls;
 		public final ConfigValue<Integer> standOxygenTankTicks;
+		public final ConfigValue<Boolean> strictMeleeStandDistance;
+		public final ConfigValue<Boolean> limitMeleeStandReach;
+		// server-side only
+		public final ConfigValue<Boolean> puppetOnPlayers;
 		public final ConfigValue<Double> hamonPointsMultiplier;
 		public final ConfigValue<Double> breathingTrainingMultiplier;
 		public final ConfigValue<Boolean> breathingTrainingDeterioration;
@@ -160,6 +438,7 @@ public class JojoModConfig {
 		public final ConfigValue<Boolean> mixHamonTechniques;
 		public final ConfigValue<List<? extends Integer>> techniqueSkillRequirements;
 		public final ConfigValue<Boolean> spawnCocoJumboTurtle;
+		public final ConfigValue<Double> cocoJumboTurtleChance;
 		public final ConfigValue<List<? extends String>> goldExperienceLifeformExceptions;
 		public final ConfigValue<List<? extends String>> lifeClassifierExceptions;
 		@Nullable
@@ -175,6 +454,9 @@ public class JojoModConfig {
 		public final ConfigValue<Boolean> soulAscension;
 		public final ConfigValue<Boolean> saveDestroyedBlocks;
 		public final ConfigValue<Boolean> endermenBeyondTimeSpace;
+		// server-side only
+		public final ConfigValue<Boolean> plantSpread;
+		public final ConfigValue<Double> plantSpreadRate;
 		public final ConfigValue<Boolean> powerAbilityGuards;
 		public final ConfigValue<List<? extends String>> bannedStands;
 		public final ConfigValue<List<? extends String>> standAbilityFatigueOverrides;
@@ -186,6 +468,7 @@ public class JojoModConfig {
 		// Stand uniqueness (R773); server-side only
 		public final ConfigValue<Boolean> mobsAvoidPlayerStands;
 		public final ConfigValue<Boolean> uniquePlayerStands;
+		public final ConfigValue<Boolean> excludeDiscStands;
 		public final ConfigValue<StandUniquenessApi.MultiplayerMode> multiplayerMode;
 		public final ConfigValue<StandUniquenessApi.Identity> standIdentity;
 		public final ConfigValue<Boolean> offlinePlayersHold;
@@ -198,6 +481,7 @@ public class JojoModConfig {
 		public final ConfigValue<Boolean> refundArrowLevelsOnRefusal;
 
 		private Common(ModConfigSpec.Builder builder) {
+			standBodyScale = new BodyScale(builder);
 			builder.push("Keep Powers After Death");
 			keepStandOnDeath = ConfigValue.fromSpec(
 					builder.translation("jojo.config.keepStandOnDeath")
@@ -216,17 +500,38 @@ public class JojoModConfig {
 					.define("dropStandDisc", false), false);
 			builder.pop();
 
-			// 1.16 structure toggles; server-side worldgen only, not synced.
+			// 1.16 structure toggles and how rare each structure is; server-side worldgen only, not synced.
 			builder.push("Structures Spawn");
 			hamonTempleSpawn = ConfigValue.fromSpec(
 					builder.translation("jojo.config.hamonTempleSpawn")
 					.define("hamonTempleSpawn", true), true);
+			hamonTempleSpread = new StructureSpread(builder, "hamon_temple", "hamonTemple", 64, 32);
 			meteoriteSpawn = ConfigValue.fromSpec(
 					builder.translation("jojo.config.meteoriteSpawn")
 					.define("meteoriteSpawn", true), true);
+			meteoriteSpread = new StructureSpread(builder, "meteorite", "meteorite", 96, 48);
 			pillarManTempleSpawn = ConfigValue.fromSpec(
 					builder.translation("jojo.config.pillarManTempleSpawn")
 					.define("pillarManTempleSpawn", true), true);
+			pillarManTempleSpread = new StructureSpread(builder, "pillarman_temple", "pillarManTemple", 112, 56);
+			builder.pop();
+
+			// how often this mod's finds turn up; rolled on the server, not synced
+			builder.comment("Chances in percent.").push("Loot");
+			suspiciousBlockFirstArrowChance = chance(builder, "suspiciousBlockFirstArrowChance", 25, null,
+					"Stand Arrow in a suspicious block, for the first finder of a world: up to five in five minutes.");
+			suspiciousBlockArrowChance = chance(builder, "suspiciousBlockArrowChance", 0.5, null,
+					"The same after that, for players without a Stand who have never found one.");
+			suspiciousBlockBeetleArrowChance = chance(builder, "suspiciousBlockBeetleArrowChance", 1, null,
+					"How often such a later arrow is the Beetle Arrow; once per world.");
+			desertPyramidBeetleArrowChance = chance(builder, "desertPyramidBeetleArrowChance", 2, "desert_pyramid_beetle_arrow");
+			jungleTempleStoneMaskChance = chance(builder, "jungleTempleStoneMaskChance", 8, "jungle_temple_stone_mask");
+			redstoneOreAjaStoneChance = chance(builder, "redstoneOreAjaStoneChance", 2, "redstone_ore_aja_stone",
+					"Without Fortune; Fortune I to III give 1.5, 2 and 2.5 times this.");
+			redstoneOreSuperAjaChance = chance(builder, "redstoneOreSuperAjaChance", 0.02, "redstone_ore_super_aja",
+					"Without Fortune; Fortune I to III give 1.5, 2 and 2.5 times this.");
+			weaponsmithTommyGunChance = chance(builder, "weaponsmithTommyGunChance", 5, "weaponsmith_tommy_gun");
+			fishingRedCoffinChance = chance(builder, "fishingRedCoffinChance", 5, "fishing_coffin");
 			builder.pop();
 
 			builder.push("Stand settings");
@@ -235,7 +540,7 @@ public class JojoModConfig {
 					builder.comment("Whether or not all of the abilities are unlocked after gaining a Stand in Survival.")
 					.translation("jojo.config.skipStandProgression")
 					.define("skipStandProgression", false), false);
-			resolveLvlPoints = ConfigValue.fromSpec(
+			resolveLvlPoints = ConfigValue.doublesFromSpec(
 					builder.comment("Max resolve points at each Resolve level (starting from 0).",
 							"Decrease these values to make getting to each level easier.",
 							"All values must be higher than 0.")
@@ -288,8 +593,18 @@ public class JojoModConfig {
 					builder.comment("Durability of Beetle Arrows found in desert temples.")
 					.translation("jojo.config.arrowDurabilityBeetle")
 					.defineInRange("arrowDurabilityBeetle", 250, 1, Integer.MAX_VALUE), 250);
+			// synced: the Stand info page shows the button only when the server allows it
+			playersCanEjectStandDisc = ConfigValue.fromSpec(
+					builder.comment("If enabled, players can turn their own Stand into its Disc from the Stand info page.",
+							"The Stand stays counted as taken and its progress stays with the player.")
+					.translation("jojo.config.playersCanEjectStandDisc")
+					.define("playersCanEjectStandDisc", false), false);
 
 			builder.push("Stand uniqueness");
+			excludeDiscStands = ConfigValue.fromSpec(
+					builder.comment("Keep Stands stored on discs out of player and creature awakening pools.")
+					.translation("jojo.config.excludeDiscStands")
+					.define("excludeDiscStands", true), true);
 			mobsAvoidPlayerStands = ConfigValue.fromSpec(
 					builder.comment("Rule 1, in single player and multiplayer: Stand Arrows and Stand-bearing mobs never give a mob",
 							"a Stand a player holds. A Stand a mob holds never keeps it from a player.")
@@ -327,7 +642,7 @@ public class JojoModConfig {
 					.defineInRange("offlineHoldExpiryDays", 0, 0, 36500), 0);
 			reservationsCountAsHeld = ConfigValue.fromSpec(
 					builder.comment("Whether a Stand a player gave up for a time still counts as his: the original during a",
-							"Temporary Stand Disc loan, his Stand on a Whitesnake disc bound to him, the Stand Boy II Man took.")
+							"Temporary Stand Disc loan, the Stand Boy II Man took.")
 					.translation("jojo.config.reservationsCountAsHeld")
 					.define("reservationsCountAsHeld", true), true);
 			mobRuleScope = ConfigValue.fromSpec(
@@ -466,6 +781,27 @@ public class JojoModConfig {
 					.translation("jojo.config.standOxygenTankTicks")
 					.defineInRange("standOxygenTankTicks", STAND_OXYGEN_TANK_TICKS_DEFAULT, 0, 72000),
 					STAND_OXYGEN_TANK_TICKS_DEFAULT);
+			// synced: a client moves the Stand it controls itself
+			strictMeleeStandDistance = ConfigValue.fromSpec(
+					builder.comment("When enabled, a melee Stand strikes at full strength only within its full-strength range, loses half of",
+							"its strength for each block past it (keeping a tenth at least) and reaches no more than two blocks past",
+							"it, under remote control too. When disabled, a Stand whose range is shorter than its user's reach keeps",
+							"85% of its strength up to that reach, then weakens to a quarter at its farthest reach.",
+							"Chases and skills with their own range are not affected.")
+					.translation("jojo.config.strictMeleeStandDistance")
+					.define("strictMeleeStandDistance", false), false);
+			limitMeleeStandReach = ConfigValue.fromSpec(
+					builder.comment("When enabled, the punches, barrages and melee specials of a melee Stand, and its remote control, reach",
+							"no further than 8 blocks from its user (at normal size). Chases and skills with their own range are not affected.",
+							"On in the PvP preset.")
+					.translation("jojo.config.limitMeleeStandReach")
+					.define("limitMeleeStandReach", false), false);
+			puppetOnPlayers = ConfigValue.fromSpec(
+					builder.comment("When enabled, Hierophant Green can also slip into another player's body, where PvP is on: never into friends,",
+							"team mates or creative players, for 10 seconds at most, and 3 seconds of walking against it throw it out.",
+							"When disabled, it only enters creatures.")
+					.translation("jojo.config.puppetOnPlayers")
+					.define("puppetOnPlayers", true), true);
 
 			builder.push("Hamon settings");
 			hamonPointsMultiplier = ConfigValue.fromSpec(
@@ -505,25 +841,25 @@ public class JojoModConfig {
 							() -> 20, JojoModConfig::isNonNegativeInteger),
 					defaultTechniqueSkillRequirements());
 			builder.pop();
-			maxBloodMultiplier = ConfigValue.fromSpec(
+			maxBloodMultiplier = ConfigValue.doublesFromSpec(
 					builder.comment("Max vampire blood multiplier by difficulty.",
 							"Values are used for Peaceful, Easy, Normal and Hard respectively.")
 					.translation("jojo.config.maxBloodMultiplier")
 					.defineList("maxBloodMultiplier", JojoModConfig::defaultMaxBloodMultiplier,
 							JojoModConfig::isPositiveFiniteDouble), defaultMaxBloodMultiplier());
-			bloodDrainMultiplier = ConfigValue.fromSpec(
+			bloodDrainMultiplier = ConfigValue.doublesFromSpec(
 					builder.comment("Blood and energy gain multiplier from blood-draining abilities by difficulty.",
 							"Values are used for Peaceful, Easy, Normal and Hard respectively.")
 					.translation("jojo.config.bloodDrainMultiplier")
 					.defineList("bloodDrainMultiplier", JojoModConfig::defaultBloodDrainMultiplier,
 							JojoModConfig::isNonNegativeFiniteDouble), defaultBloodDrainMultiplier());
-			bloodTickDown = ConfigValue.fromSpec(
+			bloodTickDown = ConfigValue.doublesFromSpec(
 					builder.comment("Vampire blood decrease per tick by difficulty.",
 							"Values are used for Peaceful, Easy, Normal and Hard respectively.")
 					.translation("jojo.config.bloodTickDown")
 					.defineList("bloodTickDown", JojoModConfig::defaultBloodTickDown,
 							JojoModConfig::isNonNegativeFiniteDouble), defaultBloodTickDown());
-			bloodHealCost = ConfigValue.fromSpec(
+			bloodHealCost = ConfigValue.doublesFromSpec(
 					builder.comment("Blood consumed for each point of natural healing by difficulty.",
 							"Values are used for Peaceful, Easy, Normal and Hard respectively.")
 					.translation("jojo.config.bloodHealCost")
@@ -534,7 +870,7 @@ public class JojoModConfig {
 					.translation("jojo.config.vampiresAggroMobs")
 					.define("vampiresAggroMobs", false), false);
 			undeadMobsSunDamage = ConfigValue.fromSpec(
-					builder.comment("Whether non-player undead mobs take sunlight damage from this mod.")
+					builder.comment("Whether or not undead mobs take damage under the sun similarly to vampires.")
 					.translation("jojo.config.undeadMobsSunDamage")
 					.define("undeadMobsSunDamage", false), false);
 			vampirismCuringDuration = ConfigValue.fromSpec(
@@ -568,6 +904,9 @@ public class JojoModConfig {
 					builder.comment("Whether or not a turtle mob that can get Mr. President Stand spawns naturally.")
 					.translation("jojo.config.spawnCocoJumboTurtle")
 					.define("spawnCocoJumboTurtle", true), true);
+			cocoJumboTurtleChance = chance(builder, "cocoJumboTurtleChance", 1.5, null,
+					"Chance in percent that a turtle spawning near a player brings that one along: five times this in newly generated",
+					"chunks, half to a sixth of it for a player who has met one.");
 			lifeformReturn = new LifeformReturnConfig(builder);
 			var lifeformExceptionsSpec = builder.comment("Gold Experience roster exceptions by entity type ID.",
 							"+namespace:entity admits a construct that meets the other rules; -namespace:entity excludes it.")
@@ -589,6 +928,20 @@ public class JojoModConfig {
 							"But what if there is an in-mod lore reason for this...")
 					.translation("jojo.config.endermenBeyondTimeSpace")
 					.define("endermenBeyondTimeSpace", true), true);
+			plantSpread = ConfigValue.fromSpec(
+					builder.translation("jojo.config.plantSpread").define("plantSpread", true), true);
+			plantSpreadRate = ConfigValue.fromSpec(
+					builder.translation("jojo.config.plantSpreadRate").defineInRange("plantSpreadRate", 1.0D, 0.0D, 4.0D), 1.0D);
+		}
+
+		/** A chance in percent; the loot modifier {@code find}, if there is one, takes it (LootChanceSettings). */
+		private static ConfigValue<Double> chance(ModConfigSpec.Builder builder, String name, double percent, @Nullable String find,
+				String... comment) {
+			ModConfigSpec.DoubleValue chance = builder.comment(comment).translation("jojo.config." + name).defineInRange(name, percent, 0, 100);
+			if (find != null) {
+				LootChanceSettings.register(JojoMod.resLoc(find), chance, 100);
+			}
+			return ConfigValue.fromSpec(chance, percent);
 		}
 
 		private static boolean validLifeformException(Object value) {
@@ -599,13 +952,27 @@ public class JojoModConfig {
 		}
 
 		private Common() {
+			standBodyScale = new BodyScale(null);
 			keepStandOnDeath = ConfigValue.synced(true);
 			keepVampirismOnDeath = ConfigValue.synced(true);
 			keepHamonOnDeath = ConfigValue.synced(true);
 			dropStandDisc = ConfigValue.synced(false);
+			playersCanEjectStandDisc = ConfigValue.synced(false);
 			hamonTempleSpawn = ConfigValue.synced(true);
+			hamonTempleSpread = new StructureSpread(64, 32);
 			meteoriteSpawn = ConfigValue.synced(true);
+			meteoriteSpread = new StructureSpread(96, 48);
 			pillarManTempleSpawn = ConfigValue.synced(true);
+			pillarManTempleSpread = new StructureSpread(112, 56);
+			suspiciousBlockFirstArrowChance = ConfigValue.synced(25.0D);
+			suspiciousBlockArrowChance = ConfigValue.synced(0.5D);
+			suspiciousBlockBeetleArrowChance = ConfigValue.synced(1.0D);
+			desertPyramidBeetleArrowChance = ConfigValue.synced(2.0D);
+			jungleTempleStoneMaskChance = ConfigValue.synced(8.0D);
+			redstoneOreAjaStoneChance = ConfigValue.synced(2.0D);
+			redstoneOreSuperAjaChance = ConfigValue.synced(0.02D);
+			weaponsmithTommyGunChance = ConfigValue.synced(5.0D);
+			fishingRedCoffinChance = ConfigValue.synced(5.0D);
 			skipStandProgression = ConfigValue.synced(false);
 			resolveLvlPoints = ConfigValue.synced(defaultResolveLvlPoints());
 			standExpMultiplier = ConfigValue.synced(1.0D);
@@ -625,6 +992,9 @@ public class JojoModConfig {
 			standResistanceMultiplier = ConfigValue.synced(1.0D);
 			standBodyThroughWalls = ConfigValue.synced(BODY_MODE_STANDARD);
 			standOxygenTankTicks = ConfigValue.synced(STAND_OXYGEN_TANK_TICKS_DEFAULT);
+			strictMeleeStandDistance = ConfigValue.synced(false);
+			limitMeleeStandReach = ConfigValue.synced(false);
+			puppetOnPlayers = ConfigValue.synced(true);
 			hamonPointsMultiplier = ConfigValue.synced(1.0D);
 			breathingTrainingMultiplier = ConfigValue.synced(1.0D);
 			breathingTrainingDeterioration = ConfigValue.synced(true);
@@ -634,6 +1004,7 @@ public class JojoModConfig {
 			mixHamonTechniques = ConfigValue.synced(false);
 			techniqueSkillRequirements = ConfigValue.synced(defaultTechniqueSkillRequirements());
 			spawnCocoJumboTurtle = ConfigValue.synced(true);
+			cocoJumboTurtleChance = ConfigValue.synced(1.5D);
 			goldExperienceLifeformExceptions = ConfigValue.synced(List.<String>of());
 			lifeClassifierExceptions = ConfigValue.synced(List.<String>of());
 			lifeformReturn = null;
@@ -648,6 +1019,8 @@ public class JojoModConfig {
 			soulAscension = ConfigValue.synced(true);
 			saveDestroyedBlocks = ConfigValue.synced(false);
 			endermenBeyondTimeSpace = ConfigValue.synced(true);
+			plantSpread = ConfigValue.synced(true);
+			plantSpreadRate = ConfigValue.synced(1.0D);
 			powerAbilityGuards = ConfigValue.synced(true);
 			bannedStands = ConfigValue.synced(List.<String>of());
 			standAbilityFatigueOverrides = ConfigValue.synced(AbilityFatigueOverrides.DEFAULTS);
@@ -658,6 +1031,7 @@ public class JojoModConfig {
 			arrowDurabilityBeetle = ConfigValue.synced(250);
 			mobsAvoidPlayerStands = ConfigValue.synced(true);
 			uniquePlayerStands = ConfigValue.synced(true);
+			excludeDiscStands = ConfigValue.synced(true);
 			multiplayerMode = ConfigValue.synced(StandUniquenessApi.MultiplayerMode.AUTO);
 			standIdentity = ConfigValue.synced(StandUniquenessApi.Identity.FAMILY);
 			offlinePlayersHold = ConfigValue.synced(true);
@@ -713,10 +1087,12 @@ public class JojoModConfig {
 		}
 
 		private void apply(SyncedValues values) {
+			standBodyScale = values.standBodyScale;
 			keepStandOnDeath.set(values.keepStandOnDeath);
 			keepVampirismOnDeath.set(values.keepVampirismOnDeath);
 			keepHamonOnDeath.set(values.keepHamonOnDeath);
 			dropStandDisc.set(values.dropStandDisc);
+			playersCanEjectStandDisc.set(values.playersCanEjectStandDisc);
 			skipStandProgression.set(values.skipStandProgression);
 			resolveLvlPoints.set(List.copyOf(values.resolveLvlPoints));
 			timeStopChunkRange.set(values.timeStopChunkRange);
@@ -732,6 +1108,8 @@ public class JojoModConfig {
 			standDamageMultiplier.set(values.standDamageMultiplier);
 			standResistanceMultiplier.set(values.standResistanceMultiplier);
 			standBodyThroughWalls.set(values.standBodyThroughBlocks ? BODY_MODE_PHASING : BODY_MODE_STANDARD);
+			strictMeleeStandDistance.set(values.strictMeleeStandDistance);
+			limitMeleeStandReach.set(values.limitMeleeStandReach);
 			hamonPointsMultiplier.set(values.hamonPointsMultiplier);
 			breathingTrainingMultiplier.set(values.breathingTrainingMultiplier);
 			breathingTrainingDeterioration.set(values.breathingTrainingDeterioration);
@@ -754,10 +1132,12 @@ public class JojoModConfig {
 		}
 
 		private void resetSyncedValues() {
+			standBodyScale = new BodyScale(null);
 			keepStandOnDeath.clearCache();
 			keepVampirismOnDeath.clearCache();
 			keepHamonOnDeath.clearCache();
 			dropStandDisc.clearCache();
+			playersCanEjectStandDisc.clearCache();
 			skipStandProgression.clearCache();
 			resolveLvlPoints.clearCache();
 			timeStopChunkRange.clearCache();
@@ -774,6 +1154,8 @@ public class JojoModConfig {
 			standDamageMultiplier.clearCache();
 			standResistanceMultiplier.clearCache();
 			standBodyThroughWalls.clearCache();
+			strictMeleeStandDistance.clearCache();
+			limitMeleeStandReach.clearCache();
 			hamonPointsMultiplier.clearCache();
 			breathingTrainingMultiplier.clearCache();
 			breathingTrainingDeterioration.clearCache();
@@ -796,11 +1178,13 @@ public class JojoModConfig {
 		}
 
 		public static class SyncedValues {
+			private final BodyScale standBodyScale;
 			private static final int MAX_SYNCED_DOUBLE_VALUES = 64;
 			private final boolean keepStandOnDeath;
 			private final boolean keepVampirismOnDeath;
 			private final boolean keepHamonOnDeath;
 			private final boolean dropStandDisc;
+			private final boolean playersCanEjectStandDisc;
 			private final boolean skipStandProgression;
 			private final List<Double> resolveLvlPoints;
 			private final int timeStopChunkRange;
@@ -816,6 +1200,8 @@ public class JojoModConfig {
 			private final double standDamageMultiplier;
 			private final double standResistanceMultiplier;
 			private final boolean standBodyThroughBlocks;
+			private final boolean strictMeleeStandDistance;
+			private final boolean limitMeleeStandReach;
 			private final double hamonPointsMultiplier;
 			private final double breathingTrainingMultiplier;
 			private final boolean breathingTrainingDeterioration;
@@ -842,10 +1228,12 @@ public class JojoModConfig {
 			private final int arrowDurabilityBeetle;
 
 			public SyncedValues(Common config) {
+				standBodyScale = config.standBodyScale.copy();
 				this.keepStandOnDeath = config.keepStandOnDeath.get();
 				this.keepVampirismOnDeath = config.keepVampirismOnDeath.get();
 				this.keepHamonOnDeath = config.keepHamonOnDeath.get();
 				this.dropStandDisc = config.dropStandDisc.get();
+				this.playersCanEjectStandDisc = config.playersCanEjectStandDisc.get();
 				this.skipStandProgression = config.skipStandProgression.get();
 				this.resolveLvlPoints = config.resolveLvlPoints.get().stream().map(Double::valueOf).toList();
 				this.timeStopChunkRange = config.timeStopChunkRange.get();
@@ -863,6 +1251,8 @@ public class JojoModConfig {
 				this.standDamageMultiplier = config.standDamageMultiplier.get();
 				this.standResistanceMultiplier = config.standResistanceMultiplier.get();
 				this.standBodyThroughBlocks = config.manualStandPassesThroughBlocks();
+				this.strictMeleeStandDistance = config.strictMeleeStandDistance.get();
+				this.limitMeleeStandReach = config.limitMeleeStandReach.get();
 				this.hamonPointsMultiplier = config.hamonPointsMultiplier.get();
 				this.breathingTrainingMultiplier = config.breathingTrainingMultiplier.get();
 				this.breathingTrainingDeterioration = config.breathingTrainingDeterioration.get();
@@ -901,6 +1291,7 @@ public class JojoModConfig {
 				this.breathingTrainingDeterioration = (flags & 0x80) != 0;
 				this.keepVampirismOnDeath = buf.readBoolean();
 				this.keepHamonOnDeath = buf.readBoolean();
+				this.playersCanEjectStandDisc = buf.readBoolean();
 				this.standDamageMultiplier = buf.readDouble();
 				this.standResistanceMultiplier = buf.readDouble();
 				this.hamonPointsMultiplier = buf.readDouble();
@@ -952,6 +1343,9 @@ public class JojoModConfig {
 				this.arrowDurability = Math.max(1, buf.readVarInt());
 				this.arrowDurabilityBeetle = Math.max(1, buf.readVarInt());
 				this.standBodyThroughBlocks = buf.readBoolean();
+				this.strictMeleeStandDistance = buf.readBoolean();
+				this.limitMeleeStandReach = buf.readBoolean();
+				standBodyScale = BodyScale.read(buf);
 			}
 
 			public void writeToBuf(RegistryFriendlyByteBuf buf) {
@@ -967,6 +1361,7 @@ public class JojoModConfig {
 				buf.writeByte(flags);
 				buf.writeBoolean(keepVampirismOnDeath);
 				buf.writeBoolean(keepHamonOnDeath);
+				buf.writeBoolean(playersCanEjectStandDisc);
 				buf.writeDouble(standDamageMultiplier);
 				buf.writeDouble(standResistanceMultiplier);
 				buf.writeDouble(hamonPointsMultiplier);
@@ -1009,6 +1404,9 @@ public class JojoModConfig {
 				buf.writeVarInt(arrowDurability);
 				buf.writeVarInt(arrowDurabilityBeetle);
 				buf.writeBoolean(standBodyThroughBlocks);
+				buf.writeBoolean(strictMeleeStandDistance);
+				buf.writeBoolean(limitMeleeStandReach);
+				standBodyScale.write(buf);
 			}
 
 			private static List<Double> readDoubleList(RegistryFriendlyByteBuf buf, List<Double> defaults,
@@ -1054,6 +1452,29 @@ public class JojoModConfig {
 		private static <T> ConfigValue<T> fromSpec(ModConfigSpec.ConfigValue<T> value, T defaultValue) {
 			return new ConfigValue<>(defaultValue, value::get, null);
 		}
+
+		/**
+		 * A list of decimals read as Doubles: a whole number written by hand ("resolveLvlPoints = [10, 20]") passes the
+		 * list's check but comes back an Integer, which its readers cast to Double. Read once for each list the spec holds.
+		 */
+		private static ConfigValue<List<? extends Double>> doublesFromSpec(ModConfigSpec.ConfigValue<List<? extends Double>> value,
+				List<? extends Double> defaultValue) {
+			java.util.concurrent.atomic.AtomicReference<DoublesRead> last = new java.util.concurrent.atomic.AtomicReference<>();
+			return new ConfigValue<>(defaultValue, () -> {
+				List<?> raw = value.get();
+				if (raw == null) {
+					return null;
+				}
+				DoublesRead read = last.get();
+				if (read == null || read.raw() != raw) {
+					read = new DoublesRead(raw, raw.stream().map(element -> ((Number) element).doubleValue()).toList());
+					last.set(read);
+				}
+				return read.doubles();
+			}, null);
+		}
+
+		private record DoublesRead(List<?> raw, List<Double> doubles) {}
 
 		private static <T> ConfigValue<T> synced(T defaultValue) {
 			return new ConfigValue<>(defaultValue, null, null);

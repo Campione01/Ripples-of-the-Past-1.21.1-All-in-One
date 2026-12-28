@@ -7,6 +7,7 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 import rotp.core.api.client.time.ClientRegionalTimeDilationPolicies;
 import rotp.core.api.client.time.ClientRegionalTimeDilationQuery;
 import rotp.core.api.client.time.ClientRegionalTimeDilationSurface;
+import rotp.core.client.timeflow.ClientTimerRegionalFactor;
 
 import it.unimi.dsi.fastutil.floats.FloatUnaryOperator;
 import net.minecraft.client.DeltaTracker;
@@ -37,6 +38,7 @@ public abstract class DeltaTrackerTimerRegionalTimeDilationMixin {
 						ClientRegionalTimeDilationSurface.TIMER,
 						position,
 						player));
+		ClientTimerRegionalFactor.set(factor);
 		return targetMillisecondsPerTick / factor;
 	}
 }

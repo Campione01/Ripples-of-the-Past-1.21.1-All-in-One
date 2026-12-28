@@ -50,8 +50,7 @@ public class GoldExperienceMarkedItemMarker extends MarkerRenderer {
         }
 
         GEItemMarkEffect outlined = GoldExperienceMarkItemAbility.getTargetedEffect(stand, mc.player);
-        double rangeSqr = GoldExperienceMarkItemAbility.MARKED_ITEM_TARGET_RANGE
-                * GoldExperienceMarkItemAbility.MARKED_ITEM_TARGET_RANGE;
+        double rangeSqr = GoldExperienceMarkItemAbility.markedItemRangeSqr(mc.player);
         stand.userStandEffects.getEffectsOfType(ModStandAbilities.EFFECT_GE_ITEM_MARK.get()).forEach(effect -> {
             ItemTracker tracker = effect.getItemTracker(true);
             Vec3 markerPos = tracker != null ? tracker.getPos(mc.level, partialTick) : null;

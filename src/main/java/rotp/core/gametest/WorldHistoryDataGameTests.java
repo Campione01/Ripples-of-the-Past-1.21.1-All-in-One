@@ -1,11 +1,14 @@
 package rotp.core.gametest;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 import javax.annotation.Nullable;
 
@@ -31,7 +34,10 @@ import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.mixin.history.ServerLevelHistoryAccessor;
 import rotp.core.subsystems.history.HistoryRuntime;
 import rotp.core.subsystems.history.HistorySettings;
+import rotp.core.subsystems.history.image.EntityImage;
+import rotp.core.subsystems.history.image.EntityImages;
 import rotp.core.subsystems.history.pending.ChunkPatch;
+import rotp.core.subsystems.history.session.WholeWorldSessionImpl;
 import rotp.core.subsystems.history.pending.PendingStore;
 import rotp.core.subsystems.history.pending.PendingWork;
 import rotp.core.subsystems.history.world.LoadedChunks;
@@ -64,7 +70,9 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BarrelBlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.storage.LevelResource;
@@ -72,6 +80,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -317,6 +326,84 @@ public final class WorldHistoryDataGameTests {
 		helper.succeed();
 	}
 
+	// A block entity that asks the level for its own place as it is taken away gets a new one made there while the old
+	// block still stands. That one goes too, and what the new block holds is its own.
+	@GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "silent_own_place")
+	public static void aSilentWriteLeavesNothingOfTheOldBlockBehind(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ServerLevel level = scene.level;
+		BlockPos cleared = scene.at(1, 1, 1);
+		BlockPos replaced = scene.at(3, 1, 1);
+		BlockState barrel = Blocks.BARREL.defaultBlockState();
+		for (BlockPos pos : List.of(cleared, replaced)) {
+			level.setBlockAndUpdate(pos, barrel);
+			level.setBlockEntity(new BarrelBlockEntity(pos, barrel) {
+				@Override
+				public void setRemoved() {
+					super.setRemoved();
+					level.getBlockEntity(worldPosition);
+				}
+			});
+		}
+
+		helper.assertTrue(SilentBlocks.set(level, cleared, Blocks.AIR.defaultBlockState())
+				&& SilentBlocks.set(level, replaced, Blocks.CHEST.defaultBlockState()), "a silent write changes the block");
+		// the level would make one where the chunk has none
+		BlockEntity left = level.getChunkAt(cleared).getBlockEntities().get(cleared);
+		BlockEntity own = level.getChunkAt(replaced).getBlockEntities().get(replaced);
+		helper.assertTrue(left == null, "the barrel is gone, and this is left where it stood: " + left);
+		helper.assertTrue(own instanceof ChestBlockEntity && !own.isRemoved(), "the chest does not hold its own: " + own);
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 50, batch = BATCH + "shared_images")
+	public static void twoMarksShareImagesAndReleaseTheirOwnReferences(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		HistoryRuntime runtime = HistoryRuntime.of(scene.server);
+		ServerLevel level = scene.level;
+		String firstName = "jojo_ripples_history_test_first";
+		String secondName = "jojo_ripples_history_test_second";
+		Counter.fetch(level, firstName).set(321);
+		Counter.fetch(level, secondName).set(321);
+		BlockPos pos = scene.at(2, 2, 2);
+		level.setBlockAndUpdate(pos, Blocks.BARREL.defaultBlockState());
+		BarrelBlockEntity barrel = (BarrelBlockEntity) level.getBlockEntity(pos);
+		barrel.setItem(0, new ItemStack(Items.GOLD_INGOT, 3));
+		WholeWorldSessionImpl first = (WholeWorldSessionImpl) scene.open("shared_one");
+		WholeWorldSessionImpl second = (WholeWorldSessionImpl) scene.open("shared_two");
+		helper.runAfterDelay(1, () -> {
+			var a = first.levels.get(level.dimension());
+			var b = second.levels.get(level.dimension());
+			var chunk = level.getChunkAt(pos);
+			long key = chunk.getPos().toLong();
+			helper.assertTrue(a.savedData.get(firstName).data() == b.savedData.get(firstName).data()
+					&& a.savedData.get(firstName).data() == a.savedData.get(secondName).data()
+					&& a.chunks.get(key).blockEntities.get(pos.asLong()) == b.chunks.get(key).blockEntities.get(pos.asLong()),
+					"identical saved and block entity images must share storage within and across marks");
+			helper.assertTrue(runtime.wholeWorldBytes() < first.usage().bytes() + second.usage().bytes(),
+					"the budget must count the union");
+			first.chunkUnloaded(level, chunk);
+			helper.assertTrue(!a.chunks.containsKey(key) && b.chunks.containsKey(key), "only one sample was unloaded");
+			first.chunkLoaded(level, chunk);
+			helper.assertTrue(a.chunks.get(key).blockEntities.get(pos.asLong()) == b.chunks.get(key).blockEntities.get(pos.asLong()),
+					"the remaining owner must keep the canonical image alive");
+			first.close();
+			first.close();
+			helper.assertTrue(runtime.wholeWorldBytes() == second.usage().bytes(), "one mark remains");
+			barrel.clearContent();
+			scene.rewind(second, RewindRequest.EVERYTHING);
+		});
+		helper.runAfterDelay(2, () -> {
+			scene.rewound();
+			helper.assertTrue(level.getBlockEntity(pos) instanceof BarrelBlockEntity back
+					&& back.getItem(0).is(Items.GOLD_INGOT) && back.getItem(0).getCount() == 3,
+					"the surviving mark must still restore the barrel");
+			second.close();
+			helper.assertTrue(runtime.wholeWorldBytes() == 0, "all image references must be released");
+			helper.succeed();
+		});
+	}
+
 	// The memory cap: a session that goes over it stops recording at once and is closed at the tick's end, with what it
 	// held freed; and no new session opens while the cap is reached.
 	@GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "budget")
@@ -342,6 +429,7 @@ public final class WorldHistoryDataGameTests {
 			helper.assertTrue(session.state() == HistorySession.State.CLOSED
 					&& session.closeReason() == HistoryCloseReason.BUDGET && session.usage().bytes() == 0L,
 					"it was closed at the tick's end and holds nothing: " + session.closeReason());
+			helper.assertTrue(HistoryRuntime.of(scene.server).wholeWorldBytes() == 0L, "closed mark still billed");
 			HistorySettings.setMemoryCapForTest(0L);
 			helper.assertTrue(!WorldHistory.openWholeWorld(scene.server,
 					WholeWorldRequest.of(JojoMod.resLoc("gametest_budget_second"), null)).opened(),
@@ -444,6 +532,147 @@ public final class WorldHistoryDataGameTests {
 			helper.assertTrue(!global.hasTombstone(pigId) && !global.hasTombstone(lateId),
 					"each stale copy was stopped once and is settled");
 			helper.succeed();
+		});
+	}
+
+	// Rewinds that keep leaving stale copies in chunks nobody visits again: the index of those copies stops at its cap,
+	// an entity past it is admitted only when it is already waited for, and the full index is saved and read as it was.
+	@GameTest(template = "empty", batch = BATCH + "tombstone_cap")
+	public static void theStaleCopyIndexStopsAtItsCap(GameTestHelper helper) {
+		HolderLookup.Provider registries = helper.getLevel().registryAccess();
+		PendingStore store = new PendingStore();
+		PendingStore.tombstoneCapForTests(1000);
+		try {
+			UUID first = null;
+			for (int rewind = 0; rewind < 100; rewind++) {
+				Predicate<UUID> admit = PendingStore.tombstoneAdmission(store);
+				PendingStore.Publication publication = store.preparePublication();
+				publication.reserveEpoch();
+				for (int copy = 0; copy < 100; copy++) {
+					UUID uuid = UUID.randomUUID();
+					first = first != null ? first : uuid;
+					if (admit.test(uuid)) {
+						publication.tombstone(uuid);
+					}
+				}
+				publication.publish();
+			}
+			helper.assertTrue(store.tombstoneCount() == 1000, "10,000 unread copies grew the index to " + store.tombstoneCount());
+			helper.assertTrue(PendingStore.tombstoneAdmission(store).test(first)
+					&& !PendingStore.tombstoneAdmission(store).test(UUID.randomUUID()),
+					"a full index still admits a copy it waits for, and no other");
+			CompoundTag saved = store.save(new CompoundTag(), registries);
+			PendingStore read = PendingStore.load(saved, registries);
+			helper.assertTrue(read.tombstoneCount() == store.tombstoneCount()
+							&& read.save(new CompoundTag(), registries).equals(saved),
+					"the full index is not read back as it was saved: " + read.tombstoneCount());
+		}
+		finally {
+			PendingStore.tombstoneCapForTests(null);
+		}
+		helper.succeed();
+	}
+
+	// With no room left in the index, a rewind leaves an entity it cannot see as it is instead of recreating it: its
+	// stored copy loads as the only one, next to the changed entity the index still had room for.
+	@NoGameTestChunkMargin
+	@GameTest(template = "empty", timeoutTicks = 600, batch = BATCH + "tombstone_full")
+	public static void aFullStaleCopyIndexLeavesUnseenEntitiesAsTheyAre(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ServerLevel level = scene.level;
+		GameTestChunkTickets tickets = new GameTestChunkTickets(helper);
+		ChunkPos chunk = new ChunkPos(GameTestChunkTickets.offGridCell(helper, 28));
+		tickets.holdChunk(chunk);
+		int y = helper.absolutePos(BlockPos.ZERO).getY() + 2;
+		scene.afterTest(() -> {
+			PendingStore.tombstoneCapForTests(null);
+			clearFarPlace(level, chunk);
+		});
+		Marker kept = EntityType.MARKER.create(level);
+		kept.setPos(chunk.getBlockAt(4, y + 2, 8).getBottomCenter());
+		level.addFreshEntity(kept);
+		UUID keptId = kept.getUUID();
+		Pig pig = pig(level, chunk.getBlockAt(8, y + 2, 8));
+		UUID pigId = pig.getUUID();
+		UUID[] lateId = new UUID[1];
+		WholeWorldSession session = scene.open("tombstone_full");
+
+		helper.runAfterDelay(1, () -> {
+			pig.setCustomName(Component.literal("after"));
+			lateId[0] = stand(level, chunk.getBlockAt(10, y + 2, 8)).getUUID();
+			tickets.release();
+			scene.when(() -> LoadedChunks.find(level, chunk.toLong()) == null && !inMemory(level, pigId), 300,
+					"the far chunk and its entities unload", () -> {
+						PendingStore before = PendingStore.existingGlobal(scene.server);
+						int cap = (before != null ? before.tombstoneCount() : 0) + 1;
+						PendingStore.tombstoneCapForTests(cap);
+						scene.rewind(session, RewindRequest.EVERYTHING);
+						helper.runAfterDelay(1, () -> {
+							RewindSummary summary = scene.rewound();
+							PendingStore global = PendingStore.existingGlobal(scene.server);
+							helper.assertTrue(global != null && global.tombstoneCount() <= cap && global.hasTombstone(pigId)
+											&& !global.hasTombstone(lateId[0]) && summary.entitiesLeft() >= 1,
+									"the index took the changed pig and left the later stand: " + summary);
+							tickets.holdChunk(chunk);
+							scene.when(() -> level.getEntity(keptId) != null, 200, "the far chunk's stored entities load", () -> {
+								Entity pigNow = level.getEntity(pigId);
+								helper.assertTrue(pigNow != null && !pigNow.hasCustomName(), "the pig is the mark's");
+								helper.assertTrue(level.getEntity(lateId[0]) != null,
+										"the stand the rewind left alone is still there, once");
+								helper.succeed();
+							});
+						});
+					});
+		});
+	}
+
+	// Two rewinds while a stale copy of a pig waits in a chunk nobody visits: the pig the second one makes carries a newer
+	// number than the record the first one left. It is not that copy, and the copy is still stopped.
+	@NoGameTestChunkMargin
+	@GameTest(template = "empty", timeoutTicks = 600, batch = BATCH + "tombstone_renewed")
+	public static void aPigMadeAgainIsNotTakenForItsOwnStaleCopy(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ServerLevel level = scene.level;
+		GameTestChunkTickets tickets = new GameTestChunkTickets(helper);
+		ChunkPos chunk = new ChunkPos(GameTestChunkTickets.offGridCell(helper, 34));
+		tickets.holdChunk(chunk);
+		int y = helper.absolutePos(BlockPos.ZERO).getY() + 2;
+		scene.afterTest(() -> clearFarPlace(level, chunk));
+		Marker kept = EntityType.MARKER.create(level);
+		kept.setPos(chunk.getBlockAt(4, y + 2, 8).getBottomCenter());
+		level.addFreshEntity(kept);
+		UUID keptId = kept.getUUID();
+		Pig pig = pig(level, scene.at(1, 2, 1));
+		UUID pigId = pig.getUUID();
+		WholeWorldSession session = scene.open("tombstone_renewed");
+
+		helper.runAfterDelay(1, () -> {
+			pig.setPos(chunk.getBlockAt(8, y + 2, 8).getBottomCenter());
+			tickets.release();
+			scene.when(() -> LoadedChunks.find(level, chunk.toLong()) == null && !inMemory(level, pigId), 300,
+					"the far chunk and the pig in it unload", () -> {
+						scene.rewind(session, RewindRequest.EVERYTHING);
+						helper.runAfterDelay(1, () -> {
+							scene.rewound();
+							helper.assertTrue(PendingStore.existingGlobal(scene.server).hasTombstone(pigId)
+									&& level.getEntity(pigId) != null, "Fixture: the pig is back and its stored copy is recorded");
+							level.getEntity(pigId).setCustomName(Component.literal("after"));
+							scene.rewind(session, RewindRequest.EVERYTHING);
+						});
+						helper.runAfterDelay(2, () -> {
+							scene.rewound();
+							Entity pigNow = level.getEntity(pigId);
+							helper.assertTrue(pigNow != null && !pigNow.hasCustomName()
+									&& !PendingWork.isStaleCopy(scene.server, pigNow), "the pig made last is taken for its own stale copy");
+							tickets.holdChunk(chunk);
+							scene.when(() -> level.getEntity(keptId) != null, 200, "the far chunk's stored entities load", () -> {
+								helper.assertTrue(level.getEntity(pigId) == pigNow
+										&& !PendingStore.existingGlobal(scene.server).hasTombstone(pigId),
+										"the stored copy was not stopped as its chunk loaded");
+								helper.succeed();
+							});
+						});
+					});
 		});
 	}
 
@@ -801,7 +1030,7 @@ public final class WorldHistoryDataGameTests {
 		});
 	}
 
-	private static Pig pig(ServerLevel level, BlockPos pos) {
+	static Pig pig(ServerLevel level, BlockPos pos) {
 		Pig pig = EntityType.PIG.create(level);
 		pig.setPos(pos.getBottomCenter());
 		pig.setNoGravity(true);
@@ -812,7 +1041,7 @@ public final class WorldHistoryDataGameTests {
 	}
 
 	// the game test world is kept between runs: a scene away from its cell takes its blocks and entities out again
-	private static void clearFarPlace(ServerLevel level, ChunkPos chunk, BlockPos... blocks) {
+	static void clearFarPlace(ServerLevel level, ChunkPos chunk, BlockPos... blocks) {
 		for (BlockPos pos : blocks) {
 			Clearable.tryClear(level.getBlockEntity(pos));
 			level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
@@ -880,6 +1109,87 @@ public final class WorldHistoryDataGameTests {
 			helper.assertTrue(store.players().isEmpty() && !PendingStore.anyPlayer, "nothing waits any more");
 			helper.succeed();
 		});
+	}
+
+	// Another mod fails in the middle of putting a player back at the login: they go on with what their file held, and what
+	// waited for them is not written over that by a later save.
+	@GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "login_failed")
+	public static void aPlayerWhoCannotBePutBackAtTheLoginGoesOnWithTheirOwn(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.floor(2);
+		ServerPlayer player = scene.player(1.5, 2.0, 1.5);
+		UUID uuid = player.getUUID();
+		player.getInventory().setItem(0, new ItemStack(Items.DIAMOND, 7));
+		WholeWorldSession session = scene.open("login_failed");
+		int[] respawns = { 0 };
+		Consumer<PlayerEvent.PlayerRespawnEvent> failsOnce = event -> {
+			if (event.getEntity().getUUID().equals(uuid) && ++respawns[0] == 1) {
+				throw new IllegalStateException("Injected respawn failure");
+			}
+		};
+		helper.runAfterDelay(1, () -> {
+			player.getInventory().setItem(0, new ItemStack(Items.DIRT));
+			scene.server.getPlayerList().remove(player);
+			scene.rewind(session, RewindRequest.EVERYTHING);
+		});
+		helper.runAfterDelay(2, () -> {
+			scene.rewound();
+			helper.assertTrue(PendingStore.global(scene.server).player(uuid) != null, "Fixture: the player's data waits");
+			scene.login(player.getGameProfile());
+			NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerRespawnEvent.class, failsOnce);
+			scene.afterTest(() -> NeoForge.EVENT_BUS.unregister(failsOnce));
+		});
+		helper.runAfterDelay(3, () -> {
+			ServerPlayer now = scene.online(uuid);
+			helper.assertTrue(respawns[0] == 2 && now != null && now.getInventory().getItem(0).is(Items.DIRT)
+					&& now.connection.player == now, "after " + respawns[0] + " respawns the player holds "
+							+ (now != null ? now.getInventory().getItem(0) : "nothing and is gone"));
+			scene.server.getPlayerList().remove(now);
+			PendingWork.worldSaved(scene.server);
+			helper.assertTrue(itemInFile(scene, uuid).equals("minecraft:dirt"),
+					"a later save writes over the player's file: " + itemInFile(scene, uuid));
+			helper.succeed();
+		});
+	}
+
+	// An offline player's file that cannot be replaced keeps his data waiting, and no save leaves a temporary file behind.
+	@GameTest(template = "empty", batch = BATCH + "offline_write")
+	public static void aFailedOfflineWriteLeavesNoTemporaryFile(GameTestHelper helper) throws IOException {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ServerPlayer player = scene.player(1.5, 2.0, 1.5);
+		UUID uuid = player.getUUID();
+		EntityImage image = EntityImages.image(player, EntityImages.savePlayer(player));
+		scene.server.getPlayerList().remove(player);
+		Path directory = scene.server.getWorldPath(LevelResource.PLAYER_DATA_DIR);
+		// a backup that cannot be deleted: vanilla's replace gives up and the write fails
+		Path blocker = directory.resolve(uuid + ".dat_old");
+		PendingStore store = PendingStore.global(scene.server);
+		try {
+			Files.createDirectories(blocker);
+			Files.writeString(blocker.resolve("keep"), "x");
+			store.putPlayer(uuid, image);
+			PendingWork.worldSaved(scene.server);
+			PendingWork.worldSaved(scene.server);
+			List<Path> temporary = temporaryFiles(directory, uuid);
+			helper.assertTrue(store.player(uuid) != null, "Fixture: the failed write settled the offline player");
+			helper.assertTrue(temporary.isEmpty(), "failed writes left temporary files: " + temporary);
+		}
+		finally {
+			store.removePlayer(uuid);
+			PendingStore.refreshFlags(scene.server);
+			for (Path file : temporaryFiles(directory, uuid)) {
+				Files.deleteIfExists(file);
+			}
+			Files.deleteIfExists(blocker.resolve("keep"));
+			Files.deleteIfExists(blocker);
+		}
+		helper.succeed();
+	}
+
+	private static List<Path> temporaryFiles(Path directory, UUID uuid) throws IOException {
+		try (Stream<Path> files = Files.list(directory)) {
+			return files.filter(file -> file.getFileName().toString().startsWith(uuid + "-")).toList();
+		}
 	}
 
 	private static String itemInFile(WorldHistoryScene scene, UUID uuid) {

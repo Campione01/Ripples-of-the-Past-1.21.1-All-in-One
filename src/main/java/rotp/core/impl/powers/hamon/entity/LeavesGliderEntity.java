@@ -451,10 +451,19 @@ public class LeavesGliderEntity extends Entity implements IEntityWithComplexSpaw
 		updateBbHeight();
 	}
 
-	private void liftFromGround(Entity passenger) {
+	/** Within a block of the ground under it, where 1.16 let its rider leap as from the ground. */
+	public boolean isWithinOneBlockOfGround() {
+		return groundGap() < 1.0D;
+	}
+
+	private double groundGap() {
 		Vec3 downward = new Vec3(0.0D, -1.0D, 0.0D);
-		double groundGap = -Entity.collideBoundingBox(this, downward, getBoundingBox(), level(),
+		return -Entity.collideBoundingBox(this, downward, getBoundingBox(), level(),
 				level().getEntityCollisions(this, getBoundingBox().expandTowards(downward))).y;
+	}
+
+	private void liftFromGround(Entity passenger) {
+		double groundGap = groundGap();
 		if (groundGap < 1.0D) {
 			float liftUp = 1.0F - (float) groundGap;
 			move(MoverType.SELF, new Vec3(0.0D, passenger.getBbHeight() + liftUp, 0.0D));

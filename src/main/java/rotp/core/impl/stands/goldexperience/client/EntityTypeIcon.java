@@ -5,6 +5,8 @@ import java.util.Map;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.client.ClientAbilityIconCanvas;
+import rotp.core.api.power.AbilityIconCanvas;
 import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.core.JojoMod;
 import rotp.core.util.mc.entitysubtype.EntitySubtype;
@@ -36,6 +38,12 @@ public final class EntityTypeIcon {
         renderIcon(entityType, poseStack, x, y, BlitFloat.NO_TINT);
     }
 
+    public static void renderIcon(EntitySubtype<?> entityType, AbilityIconCanvas canvas) {
+        if (canvas instanceof ClientAbilityIconCanvas slot) {
+            renderIcon(entityType, slot.graphics().pose(), slot.x(), slot.y(), slot.color());
+        }
+    }
+
     public static void renderIcon(EntitySubtype<?> entityType, PoseStack poseStack, float x, float y, int color) {
         ResourceLocation icon = getIcon(entityType);
         if (icon != UNKNOWN) {
@@ -44,6 +52,13 @@ public final class EntityTypeIcon {
         else {
             renderFallbackLetters(entityType.getDescription(), poseStack, x, y, color);
         }
+    }
+
+    /** The kind's own entity_icon texture (16 x 16), or null when its mod ships none. */
+    @Nullable
+    public static ResourceLocation icon(EntitySubtype<?> entityType) {
+        ResourceLocation icon = getIcon(entityType);
+        return icon != UNKNOWN ? icon : null;
     }
 
     private static ResourceLocation getIcon(EntitySubtype<?> entityType) {

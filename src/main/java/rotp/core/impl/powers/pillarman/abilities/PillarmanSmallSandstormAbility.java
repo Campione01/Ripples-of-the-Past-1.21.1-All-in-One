@@ -1,5 +1,6 @@
 package rotp.core.impl.powers.pillarman.abilities;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
@@ -46,10 +47,11 @@ public class PillarmanSmallSandstormAbility extends PillarmanActionAbility {
 				return;
 			}
 			user.swing(InteractionHand.MAIN_HAND, true);
+			var size = StandUserSize.power(user);
 			PillarmanDivineSandstormEntity sandstormWave = new PillarmanDivineSandstormEntity(level, user, 0)
 					.setAtmospheric(false)
-					.setRadius(1.5F)
-					.setDamage(6.0F)
+					.setRadius(1.5F * size.moveSizeScale())
+					.setDamage(6.0F * size.statScale())
 					.setDuration(40);
 			sandstormWave.shootFromRotation(user, 1.5F, 1.0F);
 			level.addFreshEntity(sandstormWave);

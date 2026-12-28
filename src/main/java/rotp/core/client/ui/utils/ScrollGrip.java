@@ -4,6 +4,9 @@ import javax.annotation.Nullable;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import rotp.core.client.ui.hamonkit.HamonLayout;
+import rotp.core.client.ui.hamonkit.HamonTheme;
+import rotp.core.client.ui.hamonkit.HamonWindow;
 import rotp.core.config.client.screen.PaperKit;
 
 /**
@@ -227,6 +230,14 @@ public final class ScrollGrip {
 			return;
 		}
 		PaperKit.scrollBar(graphics, barX, barY, track, thumbY(), thumb(), held || overBar(mouseX, mouseY));
+	}
+
+	/** The Hamon window's bar in {@code theme}; the bar should be placed {@link HamonLayout#SCROLL_BAR_WIDTH} wide. */
+	public void renderHamon(GuiGraphics graphics, HamonTheme theme) {
+		if (!scrolls()) {
+			return;
+		}
+		HamonWindow.scrollBar(graphics, theme, barX, barY, track, thumbY(), thumb());
 	}
 
 	/** A thin bar in the colours of a dark window (the Hamon pages): a faint track and a light thumb. */

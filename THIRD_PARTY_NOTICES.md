@@ -33,6 +33,22 @@ grant fixed at the revision above. The complete GPLv3 text is in `LICENSE`.
 
 The complete MIT text is in `licenses/MIT-MOCHA.txt`.
 
+## JLayer
+
+- Project: JLayer, the MP3 decoder by JavaZoom
+- Version: 1.0.1, Maven `javazoom:jlayer:1.0.1`
+  (jar SHA-1 `2bfef7a5a4c9af2184ff74b460b6d7d24349b98a`)
+- Source: <http://www.javazoom.net/javalayer/javalayer.html>
+- License: GNU LGPL, version 2 or later; the 2.1 text is included
+  (the release's pom names the GNU Lesser General Public License and links
+  <http://www.gnu.org/copyleft/lesser.html>)
+- Local use: decodes the player's own MP3 files for the Resolve music
+  setting. The jar is shipped unmodified, as a separate library inside the mod
+  jar (jar-in-jar), so it can be replaced by another build of the same
+  library. The copy the build uses is in `libs/maven/javazoom/jlayer/1.0.1/`.
+
+The complete LGPL 2.1 text is in `licenses/LGPL-2.1.txt`.
+
 ## React Native
 
 - Project: React Native
@@ -113,6 +129,14 @@ For this combined work the GPL version 3 option is used; its text is in
   his air back and refills out of the water while the Stand is out, shown above the air bar) informed the Stand oxygen
   reserve (`StandOxygenTanks`, `StandOxygenTank`, 2026-11-26). Design reference to Roundabout (Hydraheads/RoundaboutMod,
   Roundabout License v1.2); the code is written for this project, and no Roundabout code, text or asset is used.
+
+## Design reference: RuOK
+
+- Project: RuOK Mod 1.7.4 by MCTeamPotato and Awei (GPL version 3)
+- Local use: the interaction of its HUD position editor (the live world behind a transparent screen, dragging a
+  stand-in for each HUD item, and keeping items on the screen both while dragging and when drawing) informed the HUD
+  layout editor (`HudLayoutScreen`, `HudLayoutEditScreen`, 2026-12-12). Design only: no RuOK code, text or asset is
+  used; the code and text are this project's own.
 
 ## Independently rewritten prior-art path
 

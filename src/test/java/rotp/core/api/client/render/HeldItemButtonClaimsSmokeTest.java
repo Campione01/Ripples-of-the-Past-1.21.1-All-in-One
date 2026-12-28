@@ -4,7 +4,11 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import rotp.core.powersystem.ability.controls.InputMethod;
+
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 
 /**
  * OQ-C22: a held item can claim a mouse button from the Stand's moves (Sex Pistols' revolver takes the left button), and
@@ -36,12 +40,41 @@ public final class HeldItemButtonClaimsSmokeTest {
 			refused = true;
 		}
 		require(refused, "an owner registers its claim once");
+		verifyPictures();
 
 		String hud = compact(source("client/ui/hud_power/PowerHudControlsElement.java"));
 		require(hud.contains("ItemStackclaimingItem=HeldItemButtonClaims.claimingItem(mc.player,claimedButton(ability.key));"
 				+ "if(!claimingItem.isEmpty()){"), "the HUD asks the claims for each mouse-button slot");
 		require(hud.contains("GuiItemIcon.render(guiGraphics,null,claimingItem,x+3,y+3,alpha);"),
 				"a claimed slot shows the held item");
+		require(hud.contains("if(!renderClaimPicture(guiGraphics,mc,ability,claimingItem,x+3,y+3,alpha)){GuiItemIcon.render(")
+				&& hud.contains("if(!renderClaimPicture(guiGraphics,mc,ability,claimingItem,x+SkillSprite.ICON_OFFSET,iconY(y,ability),alpha)){GuiItemIcon.render("),
+				"or the claim's own picture, in both looks");
+	}
+
+	/** A claim may give a picture for the tap and one for the hold; one that gives none, or fails at it, leaves the held item. */
+	private static void verifyPictures() {
+		HeldItemButtonClaims.Button left = HeldItemButtonClaims.Button.LEFT;
+		HeldItemButtonClaims.Button right = HeldItemButtonClaims.Button.RIGHT;
+		require(HeldItemButtonClaims.claimingPicture(null, null, left, InputMethod.CLICK) == null, "a claim that says nothing of a picture shows the item");
+		HeldItemButtonClaims.register(ResourceLocation.fromNamespaceAndPath("rotp_test", "sword"), new HeldItemButtonClaims.Claim() {
+			@Override
+			public boolean claims(Player player, ItemStack held, HeldItemButtonClaims.Button button) {
+				return button == right;
+			}
+
+			@Override
+			public ResourceLocation picture(Player player, ItemStack held, HeldItemButtonClaims.Button button, InputMethod inputMethod) {
+				if (player == null && inputMethod == null) {
+					throw new IllegalStateException("a broken picture");
+				}
+				return ResourceLocation.fromNamespaceAndPath("rotp_test", inputMethod == InputMethod.HOLD ? "flurry" : "slash");
+			}
+		});
+		require(HeldItemButtonClaims.claimingPicture(null, null, right, InputMethod.CLICK).getPath().equals("slash")
+				&& HeldItemButtonClaims.claimingPicture(null, null, right, InputMethod.HOLD).getPath().equals("flurry"), "one picture for the tap, one for the hold");
+		require(HeldItemButtonClaims.claimingPicture(null, null, right, null) == null, "a picture that fails leaves the item");
+		require(HeldItemButtonClaims.claimingPicture(null, null, left, InputMethod.HOLD) == null, "the other button's claim is another one's");
 	}
 
 	private static String compact(String text) {

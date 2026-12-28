@@ -123,6 +123,9 @@ public class PillarmanBodyPartRenderer<T extends PillarmanExtendingBodyPartEntit
 		poseStack.scale(1.0F, -1.0F, -1.0F);
 		poseStack.mulPose(Axis.YP.rotationDegrees(MathUtil.yRotDegFromVec(extentVec)));
 		poseStack.mulPose(Axis.XP.rotationDegrees(MathUtil.xRotDegFromVec(extentVec)));
+		// The world-space endpoints already include the owner's extension range.
+		float size = entity.getSizeScale();
+		poseStack.scale(size, size, 1.0F);
 
 		if (firstSegment != null) {
 			renderOriginalSegments(length, poseStack, vertexBuilder, packedLight);

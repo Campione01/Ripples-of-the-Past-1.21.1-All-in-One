@@ -8,8 +8,11 @@ import javax.annotation.Nullable;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import rotp.core.api.client.ClientAbilityIconCanvas;
+import rotp.core.api.power.AbilityIconCanvas;
 import rotp.core.api.power.AbilityRefusals;
 import rotp.core.api.stand.StandAbilityFatigue;
+import rotp.core.api.timestop.TimeStopRestrictions;
 import rotp.core.client.ClientProxy;
 import rotp.core.client.ClientTimeStopHandler;
 import rotp.core.client.input.AbilityInputState;
@@ -17,7 +20,6 @@ import rotp.core.client.input.InputHandler;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
 import rotp.core.client.ui.hud_power.WindupIndicator;
-import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.config.client.PlayerClientBroadcastedSettings;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModStatusEffects;
@@ -61,6 +63,8 @@ import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.api.distmarker.OnlyIn;
 
 public class Ability {
 	public final AbilityType<?> abilityType;
@@ -102,7 +106,8 @@ public class Ability {
 	protected Component abilityName(Power<?> context, String postfix, Object... args) {
 		String translationKey = getTranslationKey(postfix);
 		if (context instanceof StandPower standPower && StandSkinsLoader.getInstance() != null) {
-			StandSkin skin = StandSkinsLoader.getInstance().getSkin(standPower);
+			StandSkin skin = borrowedFromStand != null ? StandSkinsLoader.getInstance().getDefaultSkin(borrowedFromStand)
+					: StandSkinsLoader.getInstance().getSkin(standPower);
 			if (skin != null) {
 				return skin.translatable(translationKey, args);
 			}
@@ -145,6 +150,14 @@ public class Ability {
 	
 	public boolean addToControlSchemeEditing() {
 		return !isSubAbility && !isPassive();
+	}
+
+	/**
+	 * Whether the controls screen leaves out this ability's hotbar slot while {@link #isAbilityAvailable(Power)} is
+	 * false. For an ability the player is not told of before it can be used; every other slot stays there to be ordered.
+	 */
+	public boolean isUntoldWhileUnavailable() {
+		return false;
 	}
 
 	/**
@@ -524,13 +537,46 @@ public class Ability {
 	 */
 	// FIXME target parameter (or a simple enough getter)
 	public void onConditionCheck(Power<?> context, AvailableAbilities abilities, AbilityConditionCheck thisAbility) {
+		refusedByCooldown = false;
 		ConditionCheck check = checkConditions(context);
 		thisAbility.conditionCheck = check;
 		
 		LivingEntity user = context.getUser();
 		if (user != null && user.level().isClientSide() && user == ClientProxy.getClientPlayer()) {
 			thisAbility.clientInputState = cl_abilityInputState(context)._value;
+			if (!check.isPositive() && refusedByCooldown && isUsableButForCooldown(context)) {
+				thisAbility.conditionCheck = check.asCooldownOnly();
+			}
 		}
+	}
+
+	// an ability belongs to the moveset of one power on one side, so only its own side's thread is here
+	private boolean refusedByCooldown;
+	private boolean leavesOutCooldown;
+
+	private boolean isUsableButForCooldown(Power<?> context) {
+		leavesOutCooldown = true;
+		try {
+			return checkConditions(context).isPositive();
+		}
+		finally {
+			leavesOutCooldown = false;
+		}
+	}
+
+	/**
+	 * For a check of the conditions that asks the ability's own cooldown: whether it refuses for it now. An ability that asks
+	 * by this is shown as cooling and not as unusable while nothing else refuses it: the client asks its own player's
+	 * abilities a second time with the cooldown left out ({@link ConditionCheck#isCooldownOnly}).
+	 *
+	 * @param onCooldown whether the ability's cooldown is running
+	 */
+	protected final boolean isRefusedByCooldown(boolean onCooldown) {
+		if (leavesOutCooldown) {
+			return false;
+		}
+		refusedByCooldown |= onCooldown;
+		return onCooldown;
 	}
 	
 	public ConditionCheck checkConditions(Power<?> context) {
@@ -544,6 +590,7 @@ public class Ability {
 	@ApiStatus.Internal
 	public ConditionCheck checkMainModLogicConditions(Power<?> context) {
 		if (context != null && (rotp.core.api.time.EntityTimeRates.isPersonallyFrozen(context.getUser())
+				|| TimeStopRestrictions.blocksAbility(context.getUser(), this)
 				|| ZeroingSpectatorAccess.isRestricted(context.getUser()) && !context.canUsePower(this))) {
 			return ConditionCheck.NEGATIVE;
 		}
@@ -566,7 +613,7 @@ public class Ability {
 		}
 		if (context instanceof StandPower standPower
 				&& !PlayerClientBroadcastedSettings.isNoStandAbilityCooldownEnabled(standPower)
-				&& standPower.isAbilityOnCooldown(name())) {
+				&& isRefusedByCooldown(standPower.isAbilityOnCooldown(name()))) {
 			// 1.16 PowerBaseImpl.checkRequirements refused an action on cooldown without a message
 			return ConditionCheck.NEGATIVE;
 		}
@@ -814,6 +861,15 @@ public class Ability {
 	}
 
 	/**
+	 * How much is left of something this ability started that stays on for a set time: 1 at its beginning, down to 0; 0 or
+	 * less when nothing runs, the default. Read on the client from the user's own state, every frame. While it is above 0 the
+	 * HUD lights the ability's slots, with the Stand out or away, and lays a gold rim round them that gets darker with it.
+	 */
+	public float cl_timeLeftShare(LivingEntity user, float partialTick) {
+		return 0;
+	}
+
+	/**
 	 * 1.16 ActionsOverlayGui.renderActionIcon heldReadyToFire: whether this ability's action, still held, has been held
 	 * for its hold-to-fire length (1.16 getHoldDurationToFire above 0), so that letting go of its key fires it. The HUD
 	 * then fills the slots showing the ability green behind its icon and draws the slot frame of a selected slot (the
@@ -875,15 +931,6 @@ public class Ability {
 	@ApiStatus.OverrideOnly
 	public void appendWarnings(List<Component> warnings, @Nullable Power<?> context, Player clientPlayerUser) {}
 	
-	/**
-	 * Whether the skill bar's warning row shows this ability's warnings while it is the selected slot of a bar used by a
-	 * key, not only while a mouse button uses it. For abilities whose warnings are refusals of their current state: some
-	 * write their description there for the slot's tooltip.
-	 */
-	public boolean warnsWhileSelected() {
-		return false;
-	}
-
 	public String getSpriteName(Power<?> context) {
 		return spriteName;
 	}
@@ -898,13 +945,29 @@ public class Ability {
 		return ResourceLocation.fromNamespaceAndPath(getResourceNamespace(), spriteName);
 	}
 	
+	/** Draws the ability's icon, on the client only; {@code context} is null where nobody's power is shown. */
+	public void drawAbilityIcon(Power<?> context, AbilityIconCanvas canvas) {
+		canvas.icon();
+	}
+
+	/**
+	 * What the HUD, the wheel and the screens call. It stays for the add-ons that override it; an override of
+	 * {@link #drawAbilityIcon} names no client type and leaves the class readable on a dedicated server.
+	 */
+	@Deprecated
+	@OnlyIn(Dist.CLIENT)
 	public void renderAbilityIcon(Power<?> context, GuiGraphics guiGraphics, TextureAtlasSprite sprite, float x, float y, int color) {
-		BlitFloat.blit(guiGraphics.pose(), Minecraft.getInstance(), sprite, x, y, 16, 16, 0, color);
+		drawAbilityIcon(context, new ClientAbilityIconCanvas(guiGraphics, sprite, x, y, color));
 	}
 	
 	// 
 	
 	
+	/**
+	 * What the user's client adds to a press for the server or, with {@code isClientPlayer} false, the server for the clients
+	 * that see the user. Asked twice for one press of the user's client, for its own run of the press and as the packet for
+	 * the server is made, so asking must not change anything.
+	 */
 	public void writeExtraInput(FriendlyByteBuf serverboundBuf, LivingEntity user, boolean isClientPlayer) {}
 
 	
@@ -915,6 +978,7 @@ public class Ability {
 	@Nullable
 	public HeldInput onKeyPress(Level level, LivingEntity user, FriendlyByteBuf extraClientInput, 
 			InputMethod inputMethod, float clickHoldResolveTime, BufferingState bufferingState) {
+		if (TimeStopRestrictions.blocksAbility(user, this)) return null;
 		bufferingState.isActionSuccess = true;
 		onKeyPress(level, user, extraClientInput, inputMethod, clickHoldResolveTime);
 		onClick(level, user, extraClientInput);

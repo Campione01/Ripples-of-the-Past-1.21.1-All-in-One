@@ -86,7 +86,8 @@ public final class SurfaceScreenRectSmokeTest {
 						&& groupBox.contains("SurfaceScreenRect.pixels(draw.ndcBounds(), width, height, SurfaceScreenRect.MARGIN)"),
 				"a group's box must hold every one of its surfaces, in the drain's target size");
 		String queue = between(framebuffer, "public void drawBodySurface(", "private void drainBodySurfaces(");
-		ordered(queue, "queueBodySurface(meshData, surfaceMaterial, ModShaders.getInstance().coreStandTranslucent, true,",
+		ordered(queue, "drawStandSurface(meshData, surfaceMaterial, ModShaders.getInstance().coreStandTranslucent,",
+				"queueBodySurface(meshData, surfaceMaterial, program, true,",
 				"queueBodySurface(meshData, surfaceMaterial, replayShader, false,",
 				"replayShader, viewDepth, ownerId, groupKey, emissionOrder, bodyPass, knownTransform);");
 		String draw = read(root.resolve("src/main/java/rotp/core/client/shader/StandSurfaceDraw.java"));
@@ -99,6 +100,9 @@ public final class SurfaceScreenRectSmokeTest {
 		String program = read(root.resolve("src/main/resources/assets/jojo_ripples/shaders/core/stand_translucent.json"));
 		check(program.contains("\"vertex\": \"rendertype_entity_translucent\""),
 				"the queued surface shader must place vertices with vanilla's entity vertex stage");
+		String unlit = read(root.resolve("src/main/resources/assets/jojo_ripples/shaders/core/stand_translucent_unlit.vsh"));
+		check(unlit.contains("gl_Position = ProjMat * ModelViewMat * vec4(Position, 1.0);"),
+				"the unlit queued surface shader must place vertices as vanilla's entity vertex stage does");
 	}
 
 	// Read from the class as loaded: javac copies a constant into every class that names it.

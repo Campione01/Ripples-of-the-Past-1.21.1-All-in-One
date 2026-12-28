@@ -8,6 +8,7 @@ import java.util.Map;
 
 import javax.annotation.Nullable;
 
+import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 import rotp.core.client.entityanim.RotpAnimDefinition;
@@ -20,6 +21,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 
 import net.minecraft.client.animation.AnimationChannel;
 import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.util.Mth;
 
 /**
  * One arm of a Stand's rig as its afterimages draw it, built once per model. The bones from the root to the arm are walked
@@ -36,6 +38,8 @@ public final class AfterimageArm {
 	private final String[] names;
 	private final boolean[] hidden;
 	private final Map<RotpAnimDefinition, ClipChannels> clips = new IdentityHashMap<>();
+	private final Quaternionf parentRotation = new Quaternionf();
+	private final Quaternionf localPitch = new Quaternionf();
 
 	private AfterimageArm(ModelPart arm, List<ModelPart> toArm, List<ModelPart> parts, List<String> names,
 			@Nullable Collection<ModelPart> initiallyHidden) {
@@ -93,6 +97,30 @@ public final class AfterimageArm {
 		return arm;
 	}
 
+	/**
+	 * The clip keys the look on the shoulder under a turning torso. Pitch around the Stand's
+	 * horizontal axis, not the torso's changing local X axis. Keep the stroke and its pivot.
+	 */
+	public void alignBarragePitch(float viewPitch) {
+		String parentName = names[toArm.length - 1];
+		boolean keyed = parentName.endsWith("_arm_xrot") || parentName.endsWith("ArmXRot");
+		// Rigs without a pitch bone turn the arm itself about the same pivot.
+		int shoulder = keyed ? toArm.length - 1 : toArm.length;
+		ModelPart look = keyed ? toArm[shoulder] : arm;
+		float pitch = keyed ? look.xRot : viewPitch * Mth.DEG_TO_RAD;
+		if (pitch == 0) return;
+		Quaternionf parent = parentRotation.identity();
+		for (int i = 0; i < shoulder; i++) {
+			ModelPart part = toArm[i];
+			parent.rotateZYX(part.zRot, part.yRot, part.xRot);
+		}
+		// P * (P^-1 * pitch * P) = pitch * P. As in OfficialPlayerBones, invert XYZ
+		// to extract ModelPart's ZYX angles on JOML 1.10.5.
+		localPitch.set(parent).conjugate().rotateX(pitch).mul(parent)
+				.rotateZYX(look.zRot, look.yRot, keyed ? 0 : look.xRot).conjugate().getEulerAnglesXYZ(SCRATCH);
+		look.setRotation(-SCRATCH.x, -SCRATCH.y, -SCRATCH.z);
+	}
+
 	/** Bones a pose touches. */
 	public int partCount() {
 		return parts.length;
@@ -100,6 +128,15 @@ public final class AfterimageArm {
 
 	/** The clip's pose at this time on these bones alone. */
 	public void pose(RotpAnimDefinition clip, @Nullable AnimMolangVariables molang, float seconds) {
+		pose(clip, molang, seconds, 0);
+	}
+
+	void pose(RotpAnimDefinition clip, @Nullable AnimMolangVariables molang, float seconds, float swingAmount) {
+		pose(clip, molang, seconds, swingAmount, 0);
+	}
+
+	/** As above, the arm also rolled by {@code coneRoll} (radians) at the height of the swing. */
+	void pose(RotpAnimDefinition clip, @Nullable AnimMolangVariables molang, float seconds, float swingAmount, float coneRoll) {
 		ClipChannels channels = clips.get(clip);
 		if (channels == null) {
 			channels = new ClipChannels(clip, names);
@@ -125,6 +162,11 @@ public final class AfterimageArm {
 				}
 			}
 		}
+		// Official two-handed stroke: gather toward forward before applying the look, preserving the clip's roll.
+		arm.xRot = Mth.lerp(swingAmount, arm.xRot, -Mth.HALF_PI);
+		arm.yRot = Mth.lerp(swingAmount, arm.yRot, 0);
+		arm.zRot = Mth.lerp(swingAmount, arm.zRot, arm.zRot + coneRoll);
+		alignBarragePitch(molang != null ? molang.xRot : 0);
 	}
 
 	/** Moves the pose to the arm's parent. Render the arm next, inside the caller's pushed pose. */

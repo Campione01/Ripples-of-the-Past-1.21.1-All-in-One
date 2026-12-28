@@ -30,9 +30,19 @@ public class FreezeEffect extends StatusEffectModified implements StatusEffectAp
 
 	@Override
 	public boolean applyEffectTick(LivingEntity entity, int amplifier) {
-		if (!entity.level().isClientSide()
-				&& (entity.getRemainingFireTicks() > 0 || entity.level().dimensionType().ultraWarm())) {
+		if (entity.level().isClientSide()) {
+			return true;
+		}
+		if (entity.getRemainingFireTicks() > 0 || entity.level().dimensionType().ultraWarm()) {
 			entity.removeEffect(ModStatusEffects.FREEZE);
+		}
+		else if (entity.canFreeze() && isApplicable(entity)) {
+			// Vanilla thaws two ticks per tick outside powder snow. Leave full freezing to vanilla.
+			int frozen = entity.getTicksFrozen();
+			int cap = entity.getTicksRequiredToFreeze() - 1;
+			if (frozen < cap) {
+				entity.setTicksFrozen(Math.min(cap, frozen + 3 + amplifier));
+			}
 		}
 		return true;
 	}

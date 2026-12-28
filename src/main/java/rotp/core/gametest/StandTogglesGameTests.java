@@ -13,6 +13,7 @@ import rotp.core.core.JojoRegistries;
 import rotp.core.impl.stands._entitybase.StandEntityPunchAbility;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModGamerules;
+import rotp.core.mechanics.KnockbackCollisionImpact;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
@@ -49,6 +50,8 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.BellBlockEntity;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -232,6 +235,106 @@ public final class StandTogglesGameTests {
 					"with the toggle off a long-range Stand's range is " + s.stand.getMaxRangeForMovement(s.user) + ", not its effective " + effective);
 		}
 		helper.succeed();
+	}
+
+	private static final BlockPos SLAM_AT = new BlockPos(2, 1, 2);
+
+	@GameTest(template = "empty", timeoutTicks = 60)
+	public static void standSlamRingsASingleBell(GameTestHelper helper) {
+		try (Scene s = new Scene(helper, "star_platinum")) {
+			helper.setBlock(SLAM_AT.below(), Blocks.STONE);
+			helper.setBlock(SLAM_AT, Blocks.BELL);
+			BellBlockEntity bell = (BellBlockEntity) helper.getBlockEntity(SLAM_AT);
+			helper.assertTrue(!bell.shaking, "The bell was already ringing");
+			s.settings().standBreaksBlocks = false;
+			slam(s, cow -> helper.assertTrue(bell.shaking, "The Stand impact did not ring the bell"));
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60)
+	public static void standSlamChillsOnEntryButNotThroughStone(GameTestHelper helper) {
+		try (Scene s = new Scene(helper, "star_platinum")) {
+			helper.setBlock(SLAM_AT, Blocks.STONE);
+			helper.setBlock(SLAM_AT.east(), Blocks.POWDER_SNOW);
+			slam(s, cow -> helper.assertTrue(cow.getTicksFrozen() == 0, "Impact reached through the wall"));
+			helper.setBlock(SLAM_AT, Blocks.AIR);
+			slam(s, cow -> helper.assertTrue(cow.getTicksFrozen() > 0
+					&& cow.getTicksFrozen() < cow.getTicksRequiredToFreeze(), "Powder snow did not give a partial chill"));
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60)
+	public static void standSlamObeysBlockProtectionAndHurtsOnHazards(GameTestHelper helper) {
+		try (Scene s = new Scene(helper, "star_platinum")) {
+			helper.setBlock(SLAM_AT.below(), Blocks.DIRT);
+			helper.setBlock(SLAM_AT, Blocks.SCAFFOLDING);
+			s.setRule(true);
+			s.settings().standBreaksBlocks = false;
+			slam(s, cow -> helper.assertTrue(helper.getBlockState(SLAM_AT).is(Blocks.SCAFFOLDING),
+					"The user's breaking toggle was ignored"));
+			s.settings().standBreaksBlocks = true;
+			s.setRule(false);
+			slam(s, cow -> helper.assertTrue(helper.getBlockState(SLAM_AT).is(Blocks.SCAFFOLDING),
+					"The block breaking rule was ignored"));
+			s.setRule(true);
+			slam(s, cow -> helper.assertTrue(helper.getBlockState(SLAM_AT).isAir(), "Scaffolding withstood the hit"));
+			helper.setBlock(SLAM_AT, Blocks.MAGMA_BLOCK);
+			slam(s, cow -> helper.assertTrue(cow.isOnFire(), "Magma did not ignite the target"));
+			helper.setBlock(SLAM_AT, Blocks.POINTED_DRIPSTONE);
+			slam(s, cow -> helper.assertTrue(cow.getHealth() <= cow.getMaxHealth() - 2, "Dripstone did not impale the target"));
+			helper.setBlock(SLAM_AT, Blocks.SWEET_BERRY_BUSH);
+			slam(s, cow -> helper.assertTrue(cow.getHealth() < cow.getMaxHealth(), "The berry bush did not prick the target"));
+		}
+		helper.succeed();
+	}
+
+	// R775: the slam breaks scaffolding as the user's other Stand breaking does, with no drop for a creative user
+	@GameTest(template = "empty", timeoutTicks = 60)
+	public static void standSlamDropsNoScaffoldingForACreativeUser(GameTestHelper helper) {
+		AABB around = new AABB(helper.absolutePos(SLAM_AT)).inflate(3.0D);
+		try (Scene s = new Scene(helper, "star_platinum")) {
+			helper.setBlock(SLAM_AT.below(), Blocks.DIRT);
+			s.setRule(true);
+			s.settings().standBreaksBlocks = true;
+			s.user.setGameMode(GameType.CREATIVE);
+			helper.setBlock(SLAM_AT, Blocks.SCAFFOLDING);
+			slam(s, cow -> helper.assertTrue(helper.getBlockState(SLAM_AT).isAir(),
+					"premise: scaffolding withstood the creative user's Stand"));
+			int creative = scaffoldingDrops(helper, around).size();
+			scaffoldingDrops(helper, around).forEach(ItemEntity::discard);
+			s.user.setGameMode(GameType.SURVIVAL);
+			helper.setBlock(SLAM_AT, Blocks.SCAFFOLDING);
+			slam(s, cow -> helper.assertTrue(helper.getBlockState(SLAM_AT).isAir(),
+					"premise: scaffolding withstood the survival user's Stand"));
+			int survival = scaffoldingDrops(helper, around).size();
+			helper.assertTrue(creative == 0 && survival == 1, "a Stand slam dropped " + creative
+					+ " scaffolding for a creative user and " + survival + " for a survival one, not 0 and 1");
+		}
+		finally {
+			scaffoldingDrops(helper, around).forEach(ItemEntity::discard);
+		}
+		helper.succeed();
+	}
+
+	private static List<ItemEntity> scaffoldingDrops(GameTestHelper helper, AABB around) {
+		return helper.getLevel().getEntitiesOfClass(ItemEntity.class, around, item -> item.getItem().is(Items.SCAFFOLDING));
+	}
+
+	// Use Entity.move so the test includes vanilla clipping and the impact mixin.
+	private static void slam(Scene scene, java.util.function.Consumer<Cow> check) {
+		Cow cow = scene.helper.spawn(EntityType.COW, new Vec3(1.0, 1.05, 2.5));
+		try {
+			Vec3 launch = new Vec3(2.25, 0, 0);
+			cow.setDeltaMovement(launch);
+			KnockbackCollisionImpact.getHandler(cow).onPunchSetKnockbackImpact(launch, scene.stand);
+			cow.move(MoverType.SELF, launch);
+			check.accept(cow);
+		}
+		finally {
+			cow.discard();
+		}
 	}
 
 	private static EntityActionInstance probe(Ability ability, Runnable onTick) {

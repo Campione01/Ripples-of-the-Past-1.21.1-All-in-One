@@ -394,6 +394,10 @@ public class LivingComponentAction implements SynchronizablePlayerData, TickingE
 			SyncType sync,
 			long networkGeneration,
 			boolean authoritativeClientState) {
+		if (action != null && action.ability instanceof Ability && !authoritativeClientState
+				&& action.blockedByAbsoluteStop(action.powerUser.getEntityLiving(entity.level()), entity)) {
+			return null;
+		}
 		// A way for the performer entity to the changed action, i.e. for a Stand entity to reset offset to idle
 		
 		if (setActionCallback != null && setActionCallback.onActionSet(action)) {
@@ -442,6 +446,10 @@ public class LivingComponentAction implements SynchronizablePlayerData, TickingE
 				case TRACKING_AND_SELF -> PacketDistributor.sendToPlayersTrackingEntityAndSelf(entity, new TrEntityActionInstancePacket(
 						entity.getId(), entity.getUUID(), actionGeneration, action, slot));
 				default -> {}
+			}
+			// after its removal callbacks and the release cooldown, so the clients end their copies on the state they keep
+			if (prevAction != null && prevAction != action && sync != SyncType.TRACKING_AND_SELF) {
+				prevAction.syncUntoldStop();
 			}
 		}
 		
@@ -598,6 +606,7 @@ public class LivingComponentAction implements SynchronizablePlayerData, TickingE
 	 */
 	@ApiStatus.Internal
 	public boolean isActionPausedInStoppedTime() {
+		if (action != null && action.blockedByAbsoluteStop()) return true;
 		if (action == null || !(entity.level() instanceof ServerLevel level)) {
 			return false;
 		}

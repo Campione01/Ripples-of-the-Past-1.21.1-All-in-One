@@ -42,8 +42,9 @@ public class ThrownBlockEntity extends BlockShardEntity {
 			SoundType sounds = block.getSoundType(level, blockPosition(), this);
 			level.playSound(null, getX(), getY(), getZ(), sounds.getBreakSound(), SoundSource.BLOCKS,
 					(sounds.getVolume() + 1.0F) / 2.0F, sounds.getPitch() * 0.8F);
+			double spread = 0.25D * getFxScale();
 			level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, block), getX(), getY() + getBbHeight() / 2.0F, getZ(),
-					SHATTER_PARTICLES, 0.25D, 0.25D, 0.25D, 0.15D);
+					SHATTER_PARTICLES, spread, spread, spread, 0.15D * getFxScale());
 			discard();
 		}
 	}

@@ -2,6 +2,7 @@ package rotp.core.impl.powers.vampirism.abilities;
 
 import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.impl.powers.vampirism.VampirismPowerType;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.init.ModSoundEvents;
@@ -14,10 +15,12 @@ import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
+import rotp.core.subsystems.scale.EntityBodyScaleApplier;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
 import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.subsystems.target.LiquidOnlyClipContext;
+import rotp.core.subsystems.target.StandPrecisionRay;
 import rotp.core.util.functions.DamageUtil;
 import rotp.core.impl.powers.vampirism.VampirismState;
 
@@ -118,10 +121,11 @@ public class VampirismFreezeAbility extends VampirismActionAbility {
 				if (!freezeAbility.canApplyFreeze(user)) {
 					return;
 				}
+				float margin = StandUserSize.power(user).fxScale();
 				Vec3 particlePos = user.position().add(
-						(randomOffset(user.getBbWidth() + 1.0F)),
-						user.getRandom().nextDouble() * (user.getBbHeight() + 1.0F),
-						(randomOffset(user.getBbWidth() + 1.0F)));
+						randomOffset(user.getBbWidth() + margin),
+						user.getRandom().nextDouble() * (user.getBbHeight() + margin),
+						randomOffset(user.getBbWidth() + margin));
 				level.addParticle(ParticleTypes.CLOUD, particlePos.x, particlePos.y, particlePos.z, 0, 0, 0);
 				return;
 			}
@@ -149,18 +153,17 @@ public class VampirismFreezeAbility extends VampirismActionAbility {
 				state.blood().consume(HOLD_BLOOD_COST);
 			}
 
-			ActionTarget target = ActionTarget.EMPTY;
-			if (LivingComponentAction.getAim(user) != null) {
-				target = LivingComponentAction.getAim(user).getTarget();
-			}
+			StandUserSize.Snapshot size = StandUserSize.power(user);
+			ActionTarget target = StandPrecisionRay.powerPickBySize(user);
 			if (target.getType() == TargetType.ENTITY) {
-				Entity entityTarget = target.resolveEntityId(level).getEntity();
+				Entity entityTarget = target.getEntity();
 				if (entityTarget instanceof LivingEntity targetLiving && !targetLiving.isOnFire()
-						&& ActionTargetRange.isEntityWithinRange(user, targetLiving, MAX_RANGE_SQ_ENTITY_TARGET)) {
-					freezeTarget(user, targetLiving);
+						&& ActionTargetRange.isEntityWithinRange(user, targetLiving,
+								ActionTargetRange.scaledRangeSq(user, MAX_RANGE_SQ_ENTITY_TARGET))) {
+					freezeTarget(user, targetLiving, size.statScale());
 				}
 			}
-			frostWalkerImitation(user, level, user.blockPosition(), 4);
+			frostWalkerImitation(user, level, user.blockPosition(), size);
 		}
 
 		@Override
@@ -185,11 +188,12 @@ public class VampirismFreezeAbility extends VampirismActionAbility {
 		}
 	}
 
-	private static void freezeTarget(LivingEntity user, LivingEntity targetLiving) {
+	private static void freezeTarget(LivingEntity user, LivingEntity targetLiving, float damageScale) {
 		Level level = user.level();
 		int difficulty = level.getDifficulty().getId();
-		float damage = (float) Math.pow(2, difficulty) * 0.5F;
-		if (targetLiving.getType() == EntityType.SKELETON && targetLiving.isAlive() && targetLiving.getHealth() <= damage) {
+		float damage = (float) Math.pow(2, difficulty) * 0.5F * damageScale;
+		if (targetLiving.getType() == EntityType.SKELETON && targetLiving.isAlive() && targetLiving.getHealth()
+				<= damage * EntityBodyScaleApplier.bodyDamageTaken(targetLiving, VampFreezeAbility.freezeDamageSource(user))) {
 			if (!refusesFreezeEffect(user, targetLiving, Kind.TRANSFORM)) {
 				turnSkeletonIntoStray(targetLiving);
 			}
@@ -239,12 +243,14 @@ public class VampirismFreezeAbility extends VampirismActionAbility {
 		return true;
 	}
 
-	private static void frostWalkerImitation(LivingEntity entity, Level level, BlockPos entityPos, int radius) {
+	private static void frostWalkerImitation(LivingEntity entity, Level level, BlockPos entityPos, StandUserSize.Snapshot size) {
 		if (entity.onGround()) {
+			float radius = Math.max(1.0F, 4.0F * size.moveSizeScale());
+			int extent = Mth.ceil(radius);
 			BlockPos.MutableBlockPos posMutable = new BlockPos.MutableBlockPos();
 			for (BlockPos blockPos : BlockPos.betweenClosed(
-					entityPos.offset(-radius, -1, -radius),
-					entityPos.offset(radius, -1, radius))) {
+					entityPos.offset(-extent, -1, -extent),
+					entityPos.offset(extent, -1, extent))) {
 				if (blockPos.closerToCenterThan(entity.position(), radius)) {
 					posMutable.set(blockPos.getX(), blockPos.getY() + 1, blockPos.getZ());
 					if (level.getBlockState(posMutable).isAir()) {
@@ -255,7 +261,7 @@ public class VampirismFreezeAbility extends VampirismActionAbility {
 		}
 
 		Vec3 eyePos = entity.getEyePosition(1.0F);
-		Vec3 lookVec = entity.getLookAngle();
+		Vec3 lookVec = entity.getLookAngle().scale(size.rangeScale());
 		HitResult rayTraceResult = level.clip(new LiquidOnlyClipContext(
 				eyePos.add(lookVec), eyePos.add(lookVec.scale(8)), ClipContext.Fluid.SOURCE_ONLY, entity));
 		if (rayTraceResult.getType() == HitResult.Type.BLOCK) {

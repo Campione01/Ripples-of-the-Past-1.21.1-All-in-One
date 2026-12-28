@@ -2279,7 +2279,7 @@ public final class StandTargetRangeGameTests {
 			standActions.setAction(action, fixture.user, SyncType.NO_SYNC);
 			action.actionPerformStart();
 			List<MRCrossfireHurricaneEntity> shots = fixture.level.getEntitiesOfClass(MRCrossfireHurricaneEntity.class,
-					fixture.user.getBoundingBox().inflate(16.0D));
+					fixture.user.getBoundingBox().inflate(16.0D), shot -> shot.getOwner() == stand);
 			Vec3 homesOn = shots.isEmpty() ? null : specialTargetOf(shots.get(0));
 			shots.forEach(Entity::discard);
 			standActions.setAction(null, fixture.user, SyncType.NO_SYNC);
@@ -2324,7 +2324,7 @@ public final class StandTargetRangeGameTests {
 			float pitch = stand.getXRot();
 			float head = stand.getYHeadRot();
 			List<MRCrossfireHurricaneEntity> shots = fixture.level.getEntitiesOfClass(MRCrossfireHurricaneEntity.class,
-					fixture.user.getBoundingBox().inflate(16.0D));
+					fixture.user.getBoundingBox().inflate(16.0D), shot -> shot.getOwner() == stand);
 			// the first ankh leaves on the Stand's look, the others 1.5 degrees around it
 			boolean shotAlongLook = shots.stream().anyMatch(shot -> Math.abs(net.minecraft.util.Mth.wrapDegrees(
 					rotp.core.util.functions.MathUtil.yRotDegFromVec(shot.getDeltaMovement()) - yaw)) < 0.1F

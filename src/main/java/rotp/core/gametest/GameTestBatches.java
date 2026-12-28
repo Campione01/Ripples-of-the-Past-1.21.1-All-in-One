@@ -24,6 +24,16 @@ final class GameTestBatches {
 	 */
 	static final String TIME_STOP = "jojo_ripples_time_stop";
 
+	/**
+	 * Batch for tests that put an absolute stop over their own cells. The start of an absolute stop drops the held keys,
+	 * queued presses and pending double presses of every entity it holds, and that loss outlasts the stop: one put and
+	 * ended in the same tick in TIME_STOP still wiped a neighbour cell's first press, depending on where the random test
+	 * grid fell. Only such tests run here, each one within its own tick, so none of them waits on an input another one
+	 * drops. A test that moves its absolute stop far from every test cell (TimeStopState.Instance.withArea) stays in
+	 * TIME_STOP; one that builds its stop on a far chunk runs here too: the source pin cannot see where that chunk is.
+	 */
+	static final String ABSOLUTE_TIME_STOP = "jojo_ripples_absolute_time_stop";
+
 	/** The heavy-pulse suite needs normal-time inputs between its own stopped-target cases. */
 	static final String DETACHED_HEAVY_TIME_STOP = "jojo_ripples_detached_heavy_time_stop";
 
@@ -33,7 +43,7 @@ final class GameTestBatches {
 	/** The eye beam scenes hold their stops over their cells for several ticks, one scene at a time. */
 	static final String HELD_TIME_STOP_EYE_BEAM = "jojo_ripples_held_time_stop_eye_beam";
 
-	// What stopped time does to the world: a level's held redstone waits for its last stop, so each test runs alone.
+	// What stopped time does to the world: each cell holds its own circuit until the last covering stop ends.
 	static final String WORLD_RANDOM_TICKS = "jojo_ripples_time_stop_world_random_ticks";
 	static final String WORLD_RANGE_COST = "jojo_ripples_time_stop_range_cost";
 	static final String WORLD_DIRTY_DATA = "jojo_ripples_time_stop_dirty_data";
@@ -61,6 +71,15 @@ final class GameTestBatches {
 
 	/** The world-history rewind beside a stop a creature keeps up over its cells. */
 	static final String KEPT_UP_TIME_STOP_WORLD_HISTORY = "jojo_ripples_world_history_kept_up_time_stop";
+
+	/** A place that goes back to a moment while a stop is held over it from before the moment to after the write. */
+	static final String HELD_TIME_STOP_AREA_HISTORY = "jojo_ripples_area_history_time_stop";
+
+	/** The scene takes its listed players out at its end, and the last one to leave ends every stop of every level. */
+	static final String TIME_STOP_SOUL_RESPAWN = "jojo_ripples_soul_respawn_time_stop";
+
+	/** The plants' meadow under fast time: its stop reaches four chunks round it, over the cells beside. */
+	static final String TIME_STOP_NATURAL_FLORA = "jojo_ripples_natural_flora_time_stop";
 
 	/** A level's tick rates act on the whole level, so the test that sets them runs alone. */
 	static final String LEVEL_TICK_RATES = "jojo_ripples_level_tick_rates";

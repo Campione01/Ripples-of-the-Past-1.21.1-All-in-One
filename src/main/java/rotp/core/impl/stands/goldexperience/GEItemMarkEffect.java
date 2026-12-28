@@ -60,6 +60,8 @@ public class GEItemMarkEffect extends StandEffectInstance {
 
         if (!level.isClientSide() && level instanceof ServerLevel serverLevel) {
             ItemTracker tracker = getItemTracker(true);
+            var pos = tracker != null ? tracker.getAtBlockPos() : null;
+            if (pos != null && serverLevel.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) == null) return;
             if (tracker == null || tracker.getItem() == null || tracker.getItem().isEmpty()
                     || !tracker.checkItemIsThere(serverLevel)) {
                 remove();

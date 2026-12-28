@@ -18,6 +18,15 @@ import net.minecraft.nbt.NbtIo;
  */
 public final class TagBytes {
 	private final byte[] bytes;
+	private int contentHash;
+
+	int contentHash() {
+		if (contentHash == 0) {
+			int hash = Arrays.hashCode(bytes);
+			contentHash = hash != 0 ? hash : 1;
+		}
+		return contentHash;
+	}
 
 	private TagBytes(byte[] bytes) {
 		this.bytes = bytes;
@@ -49,6 +58,16 @@ public final class TagBytes {
 
 	public int size() {
 		return bytes.length;
+	}
+
+	/** Whether these bytes stand in it somewhere: a name of plain letters that is not there is in none of its tags. */
+	public boolean contains(byte[] part) {
+		for (int start = 0; start <= bytes.length - part.length; start++) {
+			if (bytes[start] == part[0] && Arrays.equals(bytes, start, start + part.length, part, 0, part.length)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	public byte[] raw() {

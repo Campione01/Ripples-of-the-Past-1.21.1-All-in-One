@@ -18,6 +18,7 @@ import org.joml.Vector4f;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL30;
+import org.lwjgl.system.MemoryStack;
 
 import rotp.core.client.cosmos.CosmosRenderExtent;
 import rotp.core.client.shader.ModShaders;
@@ -1185,6 +1186,15 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		}
 	}
 
+	/**
+	 * Called by the core on the render thread when the game closes. The drawing state is not kept: Minecraft has freed its
+	 * textures by then, and binding one of them again is a GL error.
+	 */
+	@ApiStatus.Internal
+	public static void closeAtShutdown() {
+		releaseTargetsRaw();
+	}
+
 	private static void runCapturePass(Runnable action) {
 		int previous = CAPTURE_DEPTH.get();
 		CAPTURE_DEPTH.set(previous + 1);
@@ -1544,6 +1554,14 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		public VertexConsumer setNormal(
 				float x, float y, float z) {
 			return this;
+		}
+
+		// Sodium's VertexBufferWriter, which the core's mixin plugin adds to this class when Sodium is present; its raw
+		// writes are dropped as the vertex-by-vertex ones are (sodium$-prefixed in newer Sodium, plain in older).
+		public void sodium$push(MemoryStack stack, long pointer, int count, VertexFormat format) {
+		}
+
+		public void push(MemoryStack stack, long pointer, int count, VertexFormat format) {
 		}
 	}
 

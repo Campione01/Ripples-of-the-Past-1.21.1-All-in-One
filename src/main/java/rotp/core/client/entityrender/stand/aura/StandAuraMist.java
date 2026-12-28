@@ -9,14 +9,17 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 
 import org.joml.Vector3f;
+import org.lwjgl.system.MemoryStack;
 
 import rotp.core.api.client.render.ClientRenderCompatibility;
 import rotp.core.api.client.render.EntityMaskPostEffect;
 import rotp.core.client.rendertype.ModRenderTypes;
+import rotp.core.client.rendertype.TransformingVertexWriter;
 import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.config.client.ClientModSettings;
 import rotp.core.config.client.StandAuraSettings;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.blaze3d.vertex.VertexFormat;
 
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
@@ -136,7 +139,7 @@ final class StandAuraMist {
                 * StandAuraMistTexture.PEAK;
         float[] rgb = {(color >> 16 & 0xFF) / 255.0F, (color >> 8 & 0xFF) / 255.0F, (color & 0xFF) / 255.0F};
         VertexConsumer vertices = buffers.apply(
-                ModRenderTypes.standTranslucentNoDepthWrite(StandAuraMistTexture.id()));
+                ModRenderTypes.standEmissiveNoDepthWrite(StandAuraMistTexture.id()));
         Vector3f left = camera.getLeftVector();
         Vector3f up = camera.getUpVector();
         for (Puff puff : emitter.puffs) {
@@ -384,6 +387,32 @@ final class StandAuraMist {
         @Override
         public VertexConsumer setUv2(int u, int v) {
             return this;
+        }
+
+        // Sodium's VertexBufferWriter, which the core's mixin plugin adds to this class when Sodium is present
+        // (sodium$-prefixed in newer Sodium, plain in older): its raw writes are recorded as the vertex-by-vertex ones are.
+        public boolean sodium$canUseIntrinsics() {
+            return true;
+        }
+
+        public boolean sodium$canUseIntrinsics(VertexFormat format) {
+            return TransformingVertexWriter.canReplay(format);
+        }
+
+        public void sodium$push(MemoryStack stack, long pointer, int count, VertexFormat format) {
+            TransformingVertexWriter.replay(this, pointer, count, format);
+        }
+
+        public boolean canUseIntrinsics() {
+            return true;
+        }
+
+        public boolean canUseIntrinsics(VertexFormat format) {
+            return TransformingVertexWriter.canReplay(format);
+        }
+
+        public void push(MemoryStack stack, long pointer, int count, VertexFormat format) {
+            TransformingVertexWriter.replay(this, pointer, count, format);
         }
 
         Quads finish() {

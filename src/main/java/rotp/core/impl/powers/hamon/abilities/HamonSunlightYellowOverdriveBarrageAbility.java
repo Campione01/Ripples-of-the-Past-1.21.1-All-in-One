@@ -1,5 +1,7 @@
 package rotp.core.impl.powers.hamon.abilities;
 
+import rotp.core.api.hamon.HamonBlockContactEvent;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.entityanim.PreFrameEntityAnimCalc.LivingAnimState;
 import rotp.core.init.ModParticles;
 import rotp.core.init.ModStatusEffects;
@@ -230,7 +232,7 @@ public class HamonSunlightYellowOverdriveBarrageAbility extends HamonActionRunti
 				}
 				return;
 			}
-			ActionTarget target = getAimTarget(user, level);
+			ActionTarget target = HamonAbilityHelpers.getAimTarget(user, level);
 			if (target.getType() == TargetType.BLOCK) {
 				hitBlock(level, user, target.getBlockPos());
 			}
@@ -248,8 +250,11 @@ public class HamonSunlightYellowOverdriveBarrageAbility extends HamonActionRunti
 			syncPhaseChanges();
 
 			Level level = level();
-			ActionTarget target = getAimTarget(user, level);
-			if (target.getType() == TargetType.ENTITY && target.getMainEntity() instanceof LivingEntity livingTarget) {
+			ActionTarget target = HamonAbilityHelpers.getAimTarget(user, level);
+			if (target.getType() == TargetType.BLOCK) {
+				HamonBlockContactEvent.post(level, target.getBlockPos(), user, HamonBlockContactEvent.Kind.PUNCH);
+			}
+			else if (target.getType() == TargetType.ENTITY && target.getMainEntity() instanceof LivingEntity livingTarget) {
 				livingTarget.removeEffect(ModStatusEffects.IMMOBILIZE);
 				HamonData hamon = hamonAbility() != null ? hamonAbility().getHamonData(hamonAbility().getUserPower(user)) : null;
 				float efficiency = hamon != null
@@ -266,12 +271,6 @@ public class HamonSunlightYellowOverdriveBarrageAbility extends HamonActionRunti
 				vanillaAttackPreservingInvulnerability(user, livingTarget);
 				user.swing(InteractionHand.MAIN_HAND, true);
 			}
-		}
-
-		private static ActionTarget getAimTarget(LivingEntity user, Level level) {
-			var aim = LivingComponentAction.getAim(user);
-			ActionTarget target = aim != null ? aim.getTarget() : ActionTarget.EMPTY;
-			return target != null ? target.resolveEntityId(level) : ActionTarget.EMPTY;
 		}
 
 		private static void hitEntity(Level level, LivingEntity user, LivingEntity target) {
@@ -294,6 +293,9 @@ public class HamonSunlightYellowOverdriveBarrageAbility extends HamonActionRunti
 		}
 
 		private static void vanillaAttackPreservingInvulnerability(LivingEntity user, LivingEntity target) {
+			if (!HamonAbilityHelpers.reachesWithOwnBlow(user, target)) {
+				return;
+			}
 			int invulTicks = target.invulnerableTime;
 			if (user instanceof Player player) {
 				player.attack(target);
@@ -321,6 +323,7 @@ public class HamonSunlightYellowOverdriveBarrageAbility extends HamonActionRunti
 				return;
 			}
 			BlockState blockState = level.getBlockState(blockPos);
+			HamonBlockContactEvent.post(serverLevel, blockPos, blockState, user, HamonBlockContactEvent.Kind.PUNCH);
 			if (blockState.isAir() || !JojoModUtil.canEntityDestroy(serverLevel, blockPos, blockState, user)) {
 				return;
 			}
@@ -350,7 +353,8 @@ public class HamonSunlightYellowOverdriveBarrageAbility extends HamonActionRunti
 		}
 
 		private static void knockbackFinisher(LivingEntity user, LivingEntity target) {
-			target.knockback(2.0D, user.getX() - target.getX(), user.getZ() - target.getZ());
+			target.knockback(2.0D * StandUserSize.power(user).statScale(),
+					user.getX() - target.getX(), user.getZ() - target.getZ());
 			target.hurtMarked = true;
 		}
 

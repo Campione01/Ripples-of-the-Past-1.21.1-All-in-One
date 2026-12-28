@@ -5,6 +5,8 @@ import java.util.List;
 import javax.annotation.Nullable;
 
 import rotp.core.JojoModConfig;
+import rotp.core.api.hamon.HamonTargetRedirects;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModCriteriaTriggers;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.init.ModItems;
@@ -12,16 +14,19 @@ import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.item.GlovesItem;
 import rotp.core.mechanics.HamonSpreadEffect;
 import rotp.core.api.entity.EntityWeaknesses;
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.mechanics.CoreWeaknesses;
 import rotp.core.mechanics.JojoDefinitions;
 import rotp.core.network.s2c.TrHamonParticlesPacket;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.subsystems.target.ActionTarget;
+import rotp.core.subsystems.target.StandPrecisionRay;
 import rotp.core.util.functions.DamageUtil;
 import rotp.core.impl.powers.hamon.EntityHamonChargeState;
 import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.hamon.ModHamonSkills;
+import rotp.core.impl.powers.hamon.entity.CrimsonBubbleEntity;
 import rotp.core.impl.powers.pillarman.PillarmanData;
 
 import net.minecraft.core.particles.ParticleOptions;
@@ -69,6 +74,7 @@ public final class HamonAbilityHelpers {
 
 	@Nullable
 	public static LivingEntity findFrontConeTarget(LivingEntity user, Level level, double reach, double minCos) {
+		reach *= StandUserSize.power(user).reachScale();
 		Vec3 lookXZ = user.getLookAngle().multiply(1.0, 0.0, 1.0).normalize();
 		AABB cone = user.getBoundingBox().inflate(reach, 0.5, reach).expandTowards(lookXZ.scale(reach));
 		List<LivingEntity> candidates = level.getEntitiesOfClass(LivingEntity.class, cone,
@@ -91,6 +97,7 @@ public final class HamonAbilityHelpers {
 	}
 
 	public static List<LivingEntity> findFrontConeTargets(LivingEntity user, Level level, double reach, double minCos) {
+		reach *= StandUserSize.power(user).reachScale();
 		Vec3 lookXZ = user.getLookAngle().multiply(1.0, 0.0, 1.0).normalize();
 		AABB cone = user.getBoundingBox().inflate(reach, 0.5, reach).expandTowards(lookXZ.scale(reach));
 		Vec3 origin = user.position();
@@ -112,19 +119,26 @@ public final class HamonAbilityHelpers {
 		return PlayerPower.getPowerData(target, ModPlayerPowers.PILLAR_MAN).isPresent() ? 0.5F : 1.0F;
 	}
 
-	public static boolean hamonHurt(LivingEntity target, LivingEntity user, float baseDamage) {
+	public static boolean hamonHurt(@Nullable LivingEntity target, LivingEntity user, float baseDamage) {
 		return hamonHurt(target, baseDamage, user, user);
 	}
 
-	public static boolean hamonHurt(LivingEntity target, float baseDamage,
+	public static boolean hamonHurt(@Nullable LivingEntity target, float baseDamage,
 			@Nullable Entity directEntity, @Nullable Entity causingEntity) {
 		return hamonHurt(target, baseDamage, directEntity, causingEntity, null);
 	}
 
+	// Only direct attacks can travel along an aimed conductor. Never retarget a projectile or a different victim.
+	@Nullable
+	private static LivingEntity damageTarget(@Nullable LivingEntity target, @Nullable Entity direct) {
+		return target == null && direct instanceof LivingEntity attacker ? HamonTargetRedirects.find(attacker, null) : target;
+	}
+
 	// sparkParticle: 1.16 HamonAttackProperties.hamonParticle, null for the default spark
-	public static boolean hamonHurt(LivingEntity target, float baseDamage,
+	public static boolean hamonHurt(@Nullable LivingEntity target, float baseDamage,
 			@Nullable Entity directEntity, @Nullable Entity causingEntity, @Nullable ParticleOptions sparkParticle) {
-		if (refusesHamonHit(target)) {
+		target = damageTarget(target, directEntity);
+		if (target == null || refusesHamonHit(target)) {
 			return false;
 		}
 		return hamonHurtWithAmountAndSparks(target, Math.max(hamonDamageAmount(target, baseDamage), 0.0F),
@@ -150,15 +164,17 @@ public final class HamonAbilityHelpers {
 		return DamageUtil.make(level, ModDamageTypes.HAMON, directEntity, causingEntity != null ? causingEntity : directEntity);
 	}
 
-	public static boolean hamonHurtWithSource(LivingEntity target, float baseDamage, DamageSource source) {
-		if (refusesHamonHit(target)) {
+	public static boolean hamonHurtWithSource(@Nullable LivingEntity target, float baseDamage, DamageSource source) {
+		target = damageTarget(target, source.getDirectEntity());
+		if (target == null || refusesHamonHit(target)) {
 			return false;
 		}
 		return hamonHurtWithAmount(target, Math.max(hamonDamageAmount(target, baseDamage), 0.0F), source);
 	}
 
-	public static boolean hamonHurtWithAmount(LivingEntity target, float damage, DamageSource source) {
-		return hamonHurtWithAmountAndSparks(target, damage, source, null);
+	public static boolean hamonHurtWithAmount(@Nullable LivingEntity target, float damage, DamageSource source) {
+		target = damageTarget(target, source.getDirectEntity());
+		return target != null && hamonHurtWithAmountAndSparks(target, damage, source, null);
 	}
 
 	private static boolean hamonHurtWithAmountAndSparks(LivingEntity target, float damage, DamageSource source,
@@ -166,8 +182,10 @@ public final class HamonAbilityHelpers {
 		if (targetHasHamonDamageImmunity(target)) {
 			return false;
 		}
+		StandUserSize.Snapshot size = source.getEntity() instanceof LivingEntity attacker
+				? StandUserSize.power(attacker) : StandUserSize.IDENTITY;
 		float dealtDamage = hamonDamageAfterSuppression(target,
-				damage * (sourceEntityHamonMultiplier(source) * configHamonDamageMultiplier()));
+				damage * (sourceEntityHamonMultiplier(source) * size.statScale() * configHamonDamageMultiplier()));
 		int invulTicks = target.invulnerableTime;
 		float lastHurt = target.lastHurt;
 		target.invulnerableTime = 0;
@@ -176,7 +194,8 @@ public final class HamonAbilityHelpers {
 		target.lastHurt = lastHurt;
 		if (hurt) {
 			target.hurtMarked = true;
-			sendHamonSparkEmitter(target, dealtDamage, sparkParticle);
+			float fxScale = source.getEntity() instanceof CrimsonBubbleEntity bubble ? bubble.getFxScale() : size.fxScale();
+			sendHamonSparkEmitter(target, dealtDamage, sparkParticle, fxScale);
 			applyHamonSpread(target, damage, source);
 			if (target instanceof ServerPlayer player
 					&& target.getItemBySlot(EquipmentSlot.HEAD).is(ModItems.SATIPOROJA_SCARF.get())
@@ -187,28 +206,27 @@ public final class HamonAbilityHelpers {
 		return hurt;
 	}
 
-	public static boolean hamonHurtWithAmount(LivingEntity target, float damage, DamageSource source,
+	public static boolean hamonHurtWithAmount(@Nullable LivingEntity target, float damage, DamageSource source,
 			HamonAttackProperties attackProperties) {
 		if (attackProperties.sourceEntityHamonMultiplier) {
 			return hamonHurtWithAmount(target, damage, source);
 		}
-		return hamonHurtWithoutSourceEntityMultiplier(target, damage, source);
+		target = damageTarget(target, source.getDirectEntity());
+		return target != null && hurtBlastContact(target, damage, source);
 	}
 
-	private static boolean hamonHurtWithoutSourceEntityMultiplier(LivingEntity target, float damage, DamageSource source) {
-		if (targetHasHamonDamageImmunity(target)) {
+	/** Blast damage already accounts for its source. Only the struck part applies its damage rules. */
+	@org.jetbrains.annotations.ApiStatus.Internal
+	public static boolean hurtBlastContact(Entity contact, float damage, DamageSource source) {
+		if (!(TargetContacts.owner(contact) instanceof LivingEntity target) || targetHasHamonDamageImmunity(target)) {
 			return false;
 		}
-		int invulTicks = target.invulnerableTime;
-		float lastHurt = target.lastHurt;
-		target.invulnerableTime = 0;
 		float dealtDamage = hamonDamageAfterSuppression(target, damage * configHamonDamageMultiplier());
-		boolean hurt = target.hurt(source, dealtDamage);
-		target.invulnerableTime = invulTicks;
-		target.lastHurt = lastHurt;
+		boolean hurt = DamageUtil.hurtThroughInvulTicks(contact, source, dealtDamage);
 		if (hurt) {
 			target.hurtMarked = true;
-			sendHamonSparkEmitter(target, dealtDamage, null);
+			sendHamonSparkEmitter(target, dealtDamage, null, source.getEntity() instanceof LivingEntity attacker
+					? StandUserSize.power(attacker).fxScale() : 1.0F);
 			if (target instanceof ServerPlayer player
 					&& target.getItemBySlot(EquipmentSlot.HEAD).is(ModItems.SATIPOROJA_SCARF.get())
 					&& JojoDefinitions.isAffectedByHamon(target)) {
@@ -296,12 +314,13 @@ public final class HamonAbilityHelpers {
 	}
 
 	// 1.16 DamageUtil.dealHamonDamage: every landed Hamon hit sparks on the target, scaled by the dealt damage
-	private static void sendHamonSparkEmitter(LivingEntity target, float dealtDamage, @Nullable ParticleOptions sparkParticle) {
+	private static void sendHamonSparkEmitter(LivingEntity target, float dealtDamage, @Nullable ParticleOptions sparkParticle,
+			float fxScale) {
 		if (target.level().isClientSide()) {
 			return;
 		}
 		TrHamonParticlesPacket packet = TrHamonParticlesPacket.emitter(target,
-				dealtDamage / (HamonData.MAX_HAMON_STRENGTH_MULTIPLIER * 5.0F), 1.0F, sparkParticle);
+				dealtDamage / (HamonData.MAX_HAMON_STRENGTH_MULTIPLIER * 5.0F), 1.0F, sparkParticle, fxScale);
 		if (packet != null) {
 			lastSparkEmitter = packet;
 			TrHamonParticlesPacket.send(target, packet);
@@ -334,7 +353,20 @@ public final class HamonAbilityHelpers {
 
 	/** The user's aim, on its own client the aim it sends ({@link LivingComponentAction#getAimTarget}). */
 	public static ActionTarget getAimTarget(LivingEntity user, Level level) {
-		return LivingComponentAction.getAimTarget(user);
+		return HamonTargetRedirects.aim(user, LivingComponentAction.getAimTarget(user));
+	}
+
+	/** {@link #getAimTarget} for a technique whose range follows the user's size ({@link StandPrecisionRay#powerPickBySize}). */
+	public static ActionTarget getAimTargetBySize(LivingEntity user) {
+		return HamonTargetRedirects.aim(user, StandPrecisionRay.powerPickBySize(user));
+	}
+
+	/**
+	 * 1.16 made a player's own blow on what his crosshair picked, within his reach. A conductor
+	 * ({@link HamonTargetRedirects}) carries the Hamon to a farther target, not the fist or weapon.
+	 */
+	public static boolean reachesWithOwnBlow(LivingEntity attacker, Entity target) {
+		return !(attacker instanceof Player player) || player.canInteractWithEntity(target, 1.0D);
 	}
 
 	public static void doMeleeAttack(LivingEntity attacker, LivingEntity target) {

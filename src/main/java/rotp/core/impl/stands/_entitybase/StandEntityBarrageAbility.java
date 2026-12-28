@@ -10,6 +10,12 @@ import java.util.function.Function;
 import javax.annotation.Nullable;
 
 import net.minecraft.core.Holder;
+import rotp.core.api.control.CreeperFuseSuppressionProviders;
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.interplay.InterplayRules;
+import rotp.core.api.simulation.EntitySimulations;
+import rotp.core.api.stand.StandBlow;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.client.sound.barrage.StandCrySoundHandler;
@@ -58,13 +64,16 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import rotp.core.core.JojoMod;
+import rotp.core.powersystem.standpower.entity.StandWeaponHands;
 
 public class StandEntityBarrageAbility extends StandEntityAbility {
 	@Nullable private Holder<SoundEvent> barrageHitSound;
@@ -266,6 +275,11 @@ public class StandEntityBarrageAbility extends StandEntityAbility {
 	}
 	
 	public static class StandEntityBarrage extends EntityActionInstance implements SyncedDataHolderExtended {
+		@Override
+		protected boolean usesStandAttackContacts() {
+			return true;
+		}
+
 		// the entity the last hit met if it was the Stand's clash opponent when the hit was thrown, -1 for none: the clash
 		// lock is decided from it
 		private static final EntityDataAccessor<Integer> CLASH_HIT_ENTITY_ID = SynchedEntityData.defineId(
@@ -284,6 +298,8 @@ public class StandEntityBarrageAbility extends StandEntityAbility {
 		@Nullable private ActionTarget pressedAt;
 		// server: the entity the barrage last aimed at, which it follows and stops for out of its reach (StandMeleeReach)
 		@Nullable private Entity reachTarget;
+		// each side for itself: the hits that sounded, for hands that take turns
+		private int soundedBlows;
 
 		public StandEntityBarrage(EntityActionType ability) {
 			super(ability);
@@ -310,7 +326,7 @@ public class StandEntityBarrageAbility extends StandEntityAbility {
 		private void setPunchedTarget(@Nullable ActionTarget target, @Nullable Entity clashOpponentAtHit) {
 			punchedTarget = target;
 			Entity entity = target != null && target.getType() == ActionTarget.TargetType.ENTITY
-					? target.copy().resolveEntityId(level()).getEntity() : null;
+					? target.forStandAttack().resolveEntityId(level()).getEntity() : null;
 			synchedData.set(CLASH_HIT_ENTITY_ID,
 					entity != null && entity == clashOpponentAtHit ? entity.getId() : -1);
 		}
@@ -361,7 +377,7 @@ public class StandEntityBarrageAbility extends StandEntityAbility {
 				ActionTarget target = setActionTargetSnapshot(directional && !level.isClientSide()
 						? clipDirectionalBarrageTarget(stand, this, 1.0F) : pressedAt);
 				if (!level.isClientSide() && target.getType() == ActionTarget.TargetType.ENTITY) {
-					reachTarget = target.resolveEntityId(level).getMainEntity();
+					reachTarget = liveReachContact(target.forStandAttack().resolveEntityId(level).getEntity());
 				}
 				setStandFrontOffsetFromTarget(stand, reachPlacement(stand, placementTarget(stand, this, target, directional)),
 						minOffset, maxOffset);
@@ -377,7 +393,7 @@ public class StandEntityBarrageAbility extends StandEntityAbility {
 						if (usesEndlessBarrageCry(stand)) {
 							StandCrySoundHandler.create(stand, getBarrageCrySound(), 1, 1, stopCry);
 						}
-						else {
+						else if (ClientsideSoundsHelper.hasSample(getBarrageCrySound(), stand)) {
 							// 1.16 StandEntityAction.playSoundAtStand: one clip, cut off when the barrage leaves PERFORM
 							ClientsideSoundsHelper.playNonVanillaClassSound(new EntityStoppableSoundInstance(
 									ClientsideSoundsHelper.withStandSkin(getBarrageCrySound(), stand), stand.getSoundSource(),
@@ -437,7 +453,7 @@ public class StandEntityBarrageAbility extends StandEntityAbility {
 					aimAs = AimingEntity.CAMERA_ENTITY;
 				}
 				else {
-					standRotationTarget = target.copy().resolveEntityId(level);
+					standRotationTarget = target.forStandAttack().resolveEntityId(level);
 					aimAs = AimingEntity.STAND;
 				}
 				StandEntityPunchAbility.releaseUnlockedPunchTarget(stand, this);
@@ -450,7 +466,7 @@ public class StandEntityBarrageAbility extends StandEntityAbility {
 				if (hitsThisTick > 0 && level.isClientSide()) {
 					if (ClientGlobals.canHearStand(stand)) {
 						level.playLocalSound(stand.getX(), stand.getEyeY(), stand.getZ(), ClientsideSoundsHelper.withStandSkin(
-								getBarrageSwingSound(), stand),
+								StandWeaponHands.swingSound(stand, StandBlow.BARRAGE, takeSoundingHand(), getBarrageSwingSound()), stand),
 								stand.getSoundSource(), getBarrageSwingVolume(stand), getBarrageSwingPitch(stand), false);
 					}
 				}
@@ -478,13 +494,45 @@ public class StandEntityBarrageAbility extends StandEntityAbility {
 					if (entityTarget && impactSoundDue != null && !impactSoundDue) {
 						playSound = false;
 					}
-					TrBarrageHitSoundPacket.send(stand, playSound, getBarrageHitSound(), soundPos);
+					TrBarrageHitSoundPacket.send(stand, playSound, StandWeaponHands.hitSound(stand, StandBlow.BARRAGE,
+							takeSoundingHand(), getBarrageHitSound()), soundPos);
 					setPunchedTarget(target, clashOpponentAtHit);
+				}
+				// A hit turns toward the point struck for damage. The visible swings, including ticks
+				// between hits, follow the current view on both sides, unless the task holds a clash.
+				if (directional && stand.followingUserIsEnabled() && !stand.aimsWithoutUser() && stand.getUser() instanceof Player user
+						&& heldClashOpponent(stand, this).isEmpty(level)) {
+					stand.setXRot(user.getXRot());
+					stand.setYRot(user.getYRot());
+					stand.setYHeadRot(user.getYRot());
+					stand.yBodyRot = user.getYRot();
 				}
 				if (standPower != null && (!paysAsDefault || level.isClientSide())) {
 					standPower.consumeStamina(4, true);
 				}
 			}
+		}
+
+		@Override
+		@Nullable
+		public InteractionHand getStrikingHand() {
+			return !isGrabVariation() && performer instanceof StandEntity stand
+					? StandWeaponHands.onlyHand(stand, StandBlow.BARRAGE) : null;
+		}
+
+		/** Whether the Stand's weapon has both hands strike in turn here, in a barrage made for a single arm too. */
+		public boolean strikesInTurn() {
+			return !isGrabVariation() && performer instanceof StandEntity stand && StandWeaponHands.inTurn(stand, StandBlow.BARRAGE);
+		}
+
+		// the hits of one tick sound as one
+		@Nullable
+		private InteractionHand takeSoundingHand() {
+			InteractionHand only = getStrikingHand();
+			if (only != null || isGrabVariation()) {
+				return only;
+			}
+			return (soundedBlows++ & 1) == 0 ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND;
 		}
 
 		// what the hit's aim met, the target it strikes or one out of the Stand's reach, by the rule its target was aimed with
@@ -535,19 +583,47 @@ public class StandEntityBarrageAbility extends StandEntityAbility {
 			if (isGrabVariation()) {
 				return false;
 			}
-			Entity aimed = target.getType() == ActionTarget.TargetType.ENTITY ? target.getMainEntity() : null;
+			Entity aimed = target.getType() == ActionTarget.TargetType.ENTITY ? target.getEntity() : null;
 			if (aimed != null) {
-				reachTarget = aimed;
+				reachTarget = liveReachContact(aimed);
 				return false;
 			}
-			if (reachTarget != null && (reachTarget.isRemoved() || !reachTarget.isAlive())) {
-				reachTarget = null;
-			}
+			reachTarget = liveReachContact(reachTarget);
 			if (reachTarget != null && StandMeleeReach.leftReach(stand, reachTarget)) {
 				reachTarget = null;
 				return true;
 			}
 			return false;
+		}
+
+		// Placement follows the point of contact, but a limb can outlive its owner.
+		@Nullable
+		private static Entity liveReachContact(@Nullable Entity contact) {
+			if (contact == null) {
+				return null;
+			}
+			Entity owner = TargetContacts.owner(contact);
+			return owner.isRemoved() || !owner.isAlive() ? null : contact;
+		}
+
+		@Override
+		public boolean setStandFrontOffsetFromTarget(StandEntity stand, @Nullable ActionTarget target,
+				double minOffset, double maxOffset) {
+			// A Stand-only mob cannot step closer. If its smaller Stand falls short, let it take the same
+			// position as a punch toward the AI's target. Each hit still has to find and reach its own target.
+			if (!stand.level().isClientSide() && stand.isAimedByMobAI() && isDirectionalBarrage(stand, this)
+					&& (target == null || target.isEmpty(stand.level()))) {
+				Entity aimed = stand.getMobAITarget();
+				LivingEntity user = stand.getUser();
+				if (aimed != null && StandUserSize.of(stand).reachScale() < 1
+						&& StandMeleeReach.userDistance(user, aimed) > maxOffset * stand.offsetFromUser.horizontalScale(user)
+								+ stand.getAttributeValue(Attributes.ENTITY_INTERACTION_RANGE)
+						&& StandEntityPunchAbility.canStandHit(stand, aimed) && StandMeleeReach.userSees(user, aimed)) {
+					target = new ActionTarget(aimed);
+					maxOffset = StandEntityPunchAbility.maxPunchOffset(stand);
+				}
+			}
+			return super.setStandFrontOffsetFromTarget(stand, target, minOffset, maxOffset);
 		}
 
 		private boolean canRefreshFrontOffset(StandEntity stand) {
@@ -744,7 +820,12 @@ public class StandEntityBarrageAbility extends StandEntityAbility {
 				boolean resolve = isResolveBarrage(stand);
 				DamageSource dmgSource = makeBarrageDamageSource(stand, targetEntity);
 				float dmgAmount = StandStatFormulas.getBarrageHitDamage(stand.getAttackDamage(), stand.getPrecision()) * hitsThisTick;
-				boolean hurt = standEntityAttack(stand, targetEntity, dmgSource, dmgAmount);
+				boolean hurt = standEntityAttack(stand, target.getEntity(), dmgSource, dmgAmount);
+				if (hurt && targetEntity instanceof Creeper creeper && creeper.isAlive()
+						&& !EntitySimulations.isSimulated(stand) && !EntitySimulations.isSimulated(creeper)) {
+					InterplayRules.trigger(BARRAGE_DAZE, null, stand, creeper, creeper.blockPosition(),
+							() -> LAST_BARRAGE_HIT.put(creeper, creeper.tickCount));
+				}
 				if (hurt && resolve) {
 					pinResolveBarrageTarget(targetEntity);
 				}
@@ -807,7 +888,7 @@ public class StandEntityBarrageAbility extends StandEntityAbility {
 		Vec3 previous = action.getSyncedStandOffset();
 		ActionTarget offsetTarget = target;
 		if (target.getType() == ActionTarget.TargetType.ENTITY && target.getClipPos().isPresent()) {
-			offsetTarget = target.copy().resolveEntityId(stand.level()).withClipPos(Optional.empty());
+			offsetTarget = target.forStandAttack().copy().resolveEntityId(stand.level()).withClipPos(Optional.empty());
 		}
 		action.setStandFrontOffsetFromTarget(stand, offsetTarget, minOffset, maxOffset);
 		if (!Objects.equals(previous, action.getSyncedStandOffset()) && !action.sendsStandOffsetChanges()) {
@@ -829,6 +910,19 @@ public class StandEntityBarrageAbility extends StandEntityAbility {
 	public static boolean isResolveBarrage(StandEntity stand) {
 		LivingEntity user = stand.getUser();
 		return user != null && user.hasEffect(ModStatusEffects.RESOLVE);
+	}
+
+	// Design reference: Roundabout DazeCreeperIgnite. The core fuse provider owns suppression.
+	private static final ResourceLocation BARRAGE_DAZE = JojoMod.resLoc("barrage_creeper_daze");
+	private static final int DAZE_TICKS = 20;
+	// Server only. Measure each window in the target's own ticks, including a fuse tick pending on the hit tick.
+	private static final Map<Creeper, Integer> LAST_BARRAGE_HIT = new WeakHashMap<>();
+	static {
+		CreeperFuseSuppressionProviders.register(BARRAGE_DAZE, creeper -> {
+			if (creeper.level().isClientSide() || EntitySimulations.isSimulated(creeper)) return false;
+			Integer hit = LAST_BARRAGE_HIT.get(creeper);
+			return hit != null && Integer.compareUnsigned(creeper.tickCount - hit, DAZE_TICKS) <= 0;
+		});
 	}
 
 	public static final ResourceLocation RESOLVE_BARRAGE_NO_GRAVITY_ID = JojoMod.resLoc("resolve_barrage_no_gravity");

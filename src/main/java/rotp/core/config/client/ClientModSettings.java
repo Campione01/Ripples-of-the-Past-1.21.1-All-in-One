@@ -1,18 +1,21 @@
 package rotp.core.config.client;
 
-import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.StandardCopyOption;
+import java.util.Collection;
+import java.util.Map;
 import java.util.Map.Entry;
+import java.util.TreeMap;
 import java.util.function.Consumer;
 
 import org.jetbrains.annotations.ApiStatus;
 import org.slf4j.Logger;
 
 import rotp.core.api.phantom.PhantomMoments;
+import rotp.core.client.sound.resolvebgm.ResolveBgmChoice;
 import rotp.core.mechanics.clothes.ClothesArmorPriority;
 import rotp.core.util.functions.FileSystemUtil;
 import com.google.common.base.Charsets;
@@ -27,6 +30,7 @@ public class ClientModSettings {
 
 	public static class Settings {
 		private static final float DEFAULT_STAND_TRANSPARENCY = 25.0F;
+		public static final float DEFAULT_HIT_FEEL_STRENGTH = 0.5F;
 
 		public float standStatsTranslucency = 0.75F;
 		public boolean standStatsInvertBnW = false;
@@ -42,6 +46,10 @@ public class ClientModSettings {
 		public boolean releaseToUseAbility = false;
 		public boolean compactStandHotbar = false;
 		public boolean standExpBar = false;
+		/** When the energy and stamina bars show their numbers (HUD-V1 reads it). */
+		public HudBarNumbers hudBarNumbers = HudBarNumbers.ON_CHANGE;
+		/** The look of the mod's screens: this version's, or the classic one of those it redesigned. */
+		public UiStyle uiStyle = UiStyle.NEW;
 		public ResolveHudLayout resolveHudLayout = ResolveHudLayout.STRIP;
 		public LeapIconMode leapIcon = LeapIconMode.WHILE_RECHARGING;
 		public boolean showBreakBlocksToggle = false;
@@ -51,22 +59,44 @@ public class ClientModSettings {
 		public boolean resolveShaders = true;
 		public boolean timeStopAnimation = true;
 		public boolean standMotionTilt = true;
-		public boolean poseOnLmbRmb = true;
 		public boolean standAimMarker = false;
 		public float standTransparency = DEFAULT_STAND_TRANSPARENCY;
 		public float standOthersTransparency = DEFAULT_STAND_TRANSPARENCY;
-		public boolean classicStandObstruction = true;
-		public boolean standOutline = true;
+		public StandInView standInView = StandInView.DEFAULT;
+		/** Only with {@link StandInView#TRANSLUCENT}: the Stand fades while it stands in the view (StandViewFade). */
+		public boolean standFadeInView = false;
+		/** {@link #standInView} as add-ons built before it read it (sanitize); never saved, and what is written here is lost. */
+		@Deprecated public transient boolean classicStandObstruction;
+		/** As {@link #classicStandObstruction}: whether the outline is drawn. */
+		@Deprecated public transient boolean standOutline;
+		public BarrageAfterimageStyle barrageAfterimageStyle = BarrageAfterimageStyle.DEFAULT;
 		public StandAuraSettings standAura = new StandAuraSettings();
 
 		public boolean menacingParticles = true;
 		public boolean ownAfkMenacingFirstPerson = true;
 		public boolean characterVoiceLines = true;
+		/**
+		 * What plays while Resolve lasts (rotp.core.client.sound.resolvebgm.ResolveBgmChoice): the Stand's own OST, none, or
+		 * the name of an audio file in the resolve_bgm folder beside this file.
+		 */
+		public String resolveBgm = ResolveBgmChoice.STAND_OST;
+		/** Its volume in percent, on top of the Records slider. */
+		public int resolveBgmVolume = ResolveBgmChoice.DEFAULT_VOLUME;
 		public boolean screenSplash = false;
+		/** Hit feel (rotp.core.client.hitfeel.HitFeel): off by default, as neither 1.16 nor the official port had it. */
+		public boolean hitStop = false;
+		public float hitStopStrength = DEFAULT_HIT_FEEL_STRENGTH;
+		public boolean cameraShake = false;
+		public float cameraShakeStrength = DEFAULT_HIT_FEEL_STRENGTH;
 		/** How many ticks before a fated moment its gold phantom appears (rotp.core.api.phantom.PhantomMoments). */
 		public int phantomMomentLeadTicks = PhantomMoments.DEFAULT_LEAD_TICKS;
+		public SoulAscensionStyle soulAscensionStyle = SoulAscensionStyle.DEFAULT;
 		public boolean toggleDisableHotbars = false;
 		public boolean tutorialEnabled = true;
+		/** Where the player moved HUD elements to (the HUD layout editor); an element with no entry sits at its default. */
+		public HudLayoutSettings hudLayout = new HudLayoutSettings();
+		/** The skin picked ahead for each Stand, put on when it is gained with none chosen (StandSkinPresets). */
+		public StandSkinPresets standSkinPresets = new StandSkinPresets();
 
 		public boolean thirdPersonHamonAura = true;
 		public boolean firstPersonHamonAura = true;
@@ -79,6 +109,8 @@ public class ClientModSettings {
 		private void sanitize() {
 			standTransparency = clampTransparency(standTransparency);
 			standOthersTransparency = clampTransparency(standOthersTransparency);
+			hitStopStrength = clampUnit(hitStopStrength);
+			cameraShakeStrength = clampUnit(cameraShakeStrength);
 			if (standAura == null) {
 				standAura = new StandAuraSettings();
 			}
@@ -92,8 +124,39 @@ public class ClientModSettings {
 			if (leapIcon == null) {
 				leapIcon = LeapIconMode.WHILE_RECHARGING;
 			}
+			// a name this version does not know reads as null
+			if (hudBarNumbers == null) {
+				hudBarNumbers = HudBarNumbers.ON_CHANGE;
+			}
+			if (uiStyle == null) {
+				uiStyle = UiStyle.NEW;
+			}
+			// a saved name that is not a file of the folder itself (a path, an unknown kind of file) plays the Stand's OST
+			if (!ResolveBgmChoice.isValid(resolveBgm)) {
+				resolveBgm = ResolveBgmChoice.STAND_OST;
+			}
+			resolveBgmVolume = Math.max(0, Math.min(100, resolveBgmVolume));
+			if (standInView == null) {
+				standInView = StandInView.DEFAULT;
+			}
+			classicStandObstruction = standInView != StandInView.TRANSLUCENT;
+			standOutline = standInView == StandInView.OUTLINE;
+			if (barrageAfterimageStyle == null) {
+				barrageAfterimageStyle = BarrageAfterimageStyle.DEFAULT;
+			}
 			phantomMomentLeadTicks = Math.max(PhantomMoments.MIN_LEAD_TICKS,
 					Math.min(PhantomMoments.MAX_LEAD_TICKS, phantomMomentLeadTicks));
+			if (soulAscensionStyle == null) {
+				soulAscensionStyle = SoulAscensionStyle.DEFAULT;
+			}
+			if (hudLayout == null) {
+				hudLayout = new HudLayoutSettings();
+			}
+			hudLayout.sanitize();
+			if (standSkinPresets == null) {
+				standSkinPresets = new StandSkinPresets();
+			}
+			standSkinPresets.sanitize();
 		}
 
 		/** Turned back on, the tutorial shows all its tips again (TutorialProgress): the official version's "Reset Tutorial". */
@@ -109,6 +172,109 @@ public class ClientModSettings {
 				return DEFAULT_STAND_TRANSPARENCY;
 			}
 			return Math.max(0.0F, Math.min(100.0F, transparency));
+		}
+
+		private static float clampUnit(float strength) {
+			return Float.isFinite(strength) ? Math.max(0.0F, Math.min(1.0F, strength)) : DEFAULT_HIT_FEEL_STRENGTH;
+		}
+	}
+
+	/**
+	 * The HUD layout: per element id ({@code namespace:path}) the offset of its pivot from its anchor in GUI pixels and its
+	 * scale. Ids of modules not loaded now are kept as they are, for when the module comes back.
+	 */
+	public static class HudLayoutSettings {
+		public static final int VERSION = 1;
+		public static final float MIN_SCALE = 0.5F;
+		public static final float MAX_SCALE = 2.0F;
+		public static final int MAX_OFFSET = 4096;
+		private static final Logger LOGGER = LogUtils.getLogger();
+		private static boolean newerVersionLogged;
+
+		public int version = VERSION;
+		public Map<String, HudPlacement> elements = new TreeMap<>();
+
+		void sanitize() {
+			if (version > VERSION && !newerVersionLogged) {
+				newerVersionLogged = true;
+				LOGGER.warn("The HUD layout was saved by a newer version ({}); its entries are kept as they are", version);
+			}
+			if (version < 1) {
+				version = VERSION;
+			}
+			Map<String, HudPlacement> kept = new TreeMap<>();
+			if (elements != null) {
+				for (Map.Entry<String, HudPlacement> entry : elements.entrySet()) {
+					HudPlacement placement = entry.getValue();
+					if (isValidKey(entry.getKey()) && placement != null && Float.isFinite(placement.scale)) {
+						placement.scale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, placement.scale));
+						placement.scale = Math.round(placement.scale * 10000) / 10000.0F;
+						placement.dx = Math.max(-MAX_OFFSET, Math.min(MAX_OFFSET, placement.dx));
+						placement.dy = Math.max(-MAX_OFFSET, Math.min(MAX_OFFSET, placement.dy));
+						kept.put(entry.getKey(), placement);
+					}
+				}
+			}
+			elements = kept;
+		}
+
+		/** An element back at its default place: no entry under its id, nor under an id it was saved under before. */
+		public static void reset(Map<String, HudPlacement> elements, String id, Collection<String> aliases) {
+			elements.remove(id);
+			aliases.forEach(elements::remove);
+		}
+
+		/** Every element back at its default place, those of modules not loaded now too. */
+		public void resetAll() {
+			elements.clear();
+		}
+
+		/** A deep copy, for an editor's draft. */
+		public Map<String, HudPlacement> copyElements() {
+			Map<String, HudPlacement> copy = new TreeMap<>();
+			if (elements != null) {
+				elements.forEach((id, placement) -> copy.put(id, placement.copy()));
+			}
+			return copy;
+		}
+
+		/** Lowercase {@code namespace:path}, the characters of a resource location. */
+		public static boolean isValidKey(String key) {
+			return key != null && key.matches("[a-z0-9_.-]+:[a-z0-9_./-]+");
+		}
+	}
+
+	public static class HudPlacement {
+		public int dx;
+		public int dy;
+		public float scale = 1.0F;
+
+		public HudPlacement() {}
+
+		public HudPlacement(int dx, int dy, float scale) {
+			this.dx = dx;
+			this.dy = dy;
+			this.scale = scale;
+		}
+
+		public HudPlacement copy() {
+			return new HudPlacement(dx, dy, scale);
+		}
+
+		@Override
+		public boolean equals(Object other) {
+			return other instanceof HudPlacement placement && placement.dx == dx && placement.dy == dy
+					&& Float.compare(placement.scale, scale) == 0;
+		}
+
+		@Override
+		public int hashCode() {
+			return (dx * 31 + dy) * 31 + Float.hashCode(scale);
+		}
+
+		@Override
+		public String toString() {
+			return "HudPlacement[dx=" + dx + ", dy=" + dy + ", scale=" + scale + "]";
 		}
 	}
 
@@ -153,8 +319,18 @@ public class ClientModSettings {
 			return;
 		}
 
-		try (BufferedReader reader = Files.newReader(path, Charsets.UTF_8)) {
-			JsonElement element = gson.fromJson(reader, JsonElement.class);
+		String text;
+		try {
+			text = new String(java.nio.file.Files.readAllBytes(path.toPath()), Charsets.UTF_8);
+		}
+		catch (IOException unreadable) {
+			// the file may be sound and only unreadable now (another program's lock, its permissions): kept as it is
+			keepUnreadFile = true;
+			LOGGER.error("Could not read mod client settings; using defaults and leaving {} as it is", path, unreadable);
+			return;
+		}
+		try {
+			JsonElement element = gson.fromJson(text, JsonElement.class);
 			if (element == null || !element.isJsonObject()) {
 				backupInvalidSettings(path, "not a JSON object");
 				save();
@@ -183,13 +359,10 @@ public class ClientModSettings {
 		JsonObject migrated = loaded.deepCopy();
 		migrateInversePercentage(migrated, "standOpacity", "standTransparency");
 		migrateInversePercentage(migrated, "standOthersOpacity", "standOthersTransparency");
-		if (!migrated.has("classicStandObstruction") && migrated.has("standObstructionMode")) {
-			Boolean classic = readLegacyClassicStandObstruction(migrated.get("standObstructionMode"));
-			if (classic != null) {
-				migrated.addProperty("classicStandObstruction", classic);
-			}
-		}
+		// standInView replaced these three; everybody starts with its default (the owner, 12-23)
 		migrated.remove("standObstructionMode");
+		migrated.remove("classicStandObstruction");
+		migrated.remove("standOutline");
 		migrated.remove("standOpacity");
 		migrated.remove("standOthersOpacity");
 		return migrated;
@@ -198,8 +371,12 @@ public class ClientModSettings {
 	private JsonObject normalizeStandDisplaySettings(JsonObject settings) {
 		normalizeTransparencyField(settings, "standTransparency");
 		normalizeTransparencyField(settings, "standOthersTransparency");
-		normalizeBooleanField(settings, "classicStandObstruction");
-		normalizeBooleanField(settings, "standOutline");
+		// a value of the wrong kind is dropped alone, as Gson would refuse the whole file over it; an unknown name reads as null
+		JsonElement inView = settings.get("standInView");
+		if (inView != null && !(inView.isJsonPrimitive() && inView.getAsJsonPrimitive().isString())) {
+			settings.remove("standInView");
+		}
+		normalizeBooleanField(settings, "standFadeInView");
 		normalizeBooleanField(settings, "compactStandHotbar");
 		if (settings.has("broadcasted") && settings.get("broadcasted").isJsonObject()) {
 			normalizeBooleanField(settings.getAsJsonObject("broadcasted"), "standAttackTargetLock");
@@ -208,7 +385,83 @@ public class ClientModSettings {
 			normalizeBooleanField(settings.getAsJsonObject("broadcasted"), "standPicksUpItems");
 			normalizeBooleanField(settings.getAsJsonObject("broadcasted"), "standMovesBeyondEffectiveRange");
 		}
+		normalizeHudLayout(settings);
+		normalizeResolveBgm(settings);
+		StandSkinPresets.normalize(settings);
 		return settings;
+	}
+
+	// a Resolve music value of the wrong kind is dropped alone, as Gson would refuse the whole file over it
+	private void normalizeResolveBgm(JsonObject settings) {
+		JsonElement music = settings.get(ResolveBgmChoice.KEY);
+		if (music != null && !(music.isJsonPrimitive() && music.getAsJsonPrimitive().isString())) {
+			settings.remove(ResolveBgmChoice.KEY);
+		}
+		if (settings.has(ResolveBgmChoice.VOLUME_KEY)) {
+			Float volume = readFiniteFloat(settings.get(ResolveBgmChoice.VOLUME_KEY));
+			if (volume == null) {
+				settings.remove(ResolveBgmChoice.VOLUME_KEY);
+			}
+			else {
+				settings.addProperty(ResolveBgmChoice.VOLUME_KEY, Math.round(Math.max(0, Math.min(100, volume))));
+			}
+		}
+	}
+
+	// a broken HUD layout entry is dropped alone: it must not cost the player the rest of the file
+	private void normalizeHudLayout(JsonObject settings) {
+		JsonElement layout = settings.get("hudLayout");
+		if (layout == null) {
+			return;
+		}
+		if (!layout.isJsonObject()) {
+			settings.remove("hudLayout");
+			return;
+		}
+		JsonObject layoutObject = layout.getAsJsonObject();
+		Float version = readFiniteFloat(layoutObject.get("version"));
+		if (layoutObject.has("version") && (version == null || version != Math.rint(version))) {
+			layoutObject.remove("version");
+		}
+		JsonElement elements = layoutObject.get("elements");
+		if (elements == null) {
+			return;
+		}
+		if (!elements.isJsonObject()) {
+			layoutObject.remove("elements");
+			return;
+		}
+		JsonObject kept = new JsonObject();
+		for (Entry<String, JsonElement> entry : elements.getAsJsonObject().entrySet()) {
+			JsonObject placement = readHudPlacement(entry.getValue());
+			if (placement != null) {
+				kept.add(entry.getKey(), placement);
+			}
+		}
+		layoutObject.add("elements", kept);
+	}
+
+	/** An entry with its offsets whole and in range, or null when a value there is not a finite number. */
+	private JsonObject readHudPlacement(JsonElement value) {
+		if (value == null || !value.isJsonObject()) {
+			return null;
+		}
+		JsonObject placement = value.getAsJsonObject();
+		Float dx = placement.has("dx") ? readFiniteFloat(placement.get("dx")) : Float.valueOf(0);
+		Float dy = placement.has("dy") ? readFiniteFloat(placement.get("dy")) : Float.valueOf(0);
+		Float scale = placement.has("scale") ? readFiniteFloat(placement.get("scale")) : Float.valueOf(1);
+		if (dx == null || dy == null || scale == null) {
+			return null;
+		}
+		JsonObject normalized = new JsonObject();
+		normalized.addProperty("dx", clampHudOffset(dx));
+		normalized.addProperty("dy", clampHudOffset(dy));
+		normalized.addProperty("scale", Math.max(HudLayoutSettings.MIN_SCALE, Math.min(HudLayoutSettings.MAX_SCALE, scale)));
+		return normalized;
+	}
+
+	private static int clampHudOffset(float offset) {
+		return Math.round(Math.max(-HudLayoutSettings.MAX_OFFSET, Math.min(HudLayoutSettings.MAX_OFFSET, offset)));
 	}
 
 	private void migrateInversePercentage(JsonObject migrated, String legacyKey, String newKey) {
@@ -234,20 +487,6 @@ public class ClientModSettings {
 			return null;
 		}
 		return value.getAsBoolean();
-	}
-
-	private Boolean readLegacyClassicStandObstruction(JsonElement value) {
-		if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) {
-			return null;
-		}
-		String mode = value.getAsString();
-		if ("CLASSIC_1_16_5".equals(mode)) {
-			return true;
-		}
-		if ("OFFICIAL_1_21_1".equals(mode)) {
-			return false;
-		}
-		return null;
 	}
 
 	private float clampPercentage(float value) {
@@ -329,6 +568,10 @@ public class ClientModSettings {
 	}
 
 	private boolean save(Settings settings) {
+		if (keepUnreadFile) {
+			LOGGER.warn("Not saving mod client settings over {}, which could not be read", optionsFile);
+			return false;
+		}
 		File tempFile = null;
 		try {
 			settings.sanitize();
@@ -371,6 +614,7 @@ public class ClientModSettings {
 	private final File optionsFile;
 	private final Gson gson;
 	private Settings settings = new Settings();
+	private boolean keepUnreadFile;
 
 	public static void init(File optionsFile) {
 		if (instance == null || !sameOptionsFile(instance.optionsFile, optionsFile)) {

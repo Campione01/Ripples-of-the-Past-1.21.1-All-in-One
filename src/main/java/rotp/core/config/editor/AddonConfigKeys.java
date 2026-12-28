@@ -13,8 +13,8 @@ public final class AddonConfigKeys {
 			"rotp_kingcrimson/King Crimson Time Erase Config.timeEraseDynamicCooldownMultiplier",
 			"rotp_kingcrimson/King Crimson Time Erase Config.timeEraseDynamicMinimumCooldown",
 			"darkbluemoon/darkbluemoon.barnacleTrapDuration",
-			"rotp_yellowtemperance/client.enableAppleSkinIntegration",
-			"rotp_yellowtemperance/client.standPortraitNamespaces");
+			// not a setting: The World Over Heaven's own note that it has carried over an old file's limits
+			"rotp_twoh/worldRuleLimitsVersion");
 
 	private AddonConfigKeys() {}
 

@@ -1,8 +1,13 @@
 package rotp.core.impl.stands.silverchariot;
 
-import java.util.List;
+import javax.annotation.Nullable;
 
+import rotp.core.api.entity.TargetContact;
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.stand.StandBlow;
 import rotp.core.api.stand.StandSkillWalls;
+import rotp.core.api.stand.StandUserSize;
+import rotp.core.api.stand.StandWeaponProfiles;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.customobjects.DamageSourceModified;
@@ -22,17 +27,29 @@ import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.powersystem.standpower.entity.StandStatFormulas;
 import rotp.core.subsystems.target.AimingEntity;
 import rotp.core.subsystems.target.ActionTarget;
+import rotp.core.subsystems.target.HitResultUtil;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 import rotp.core.impl.stands._entitybase.StandEntityBarrageAbility;
 import rotp.core.impl.stands._entitybase.StandEntityHeavyPunchAbility;
 import rotp.core.powersystem.standpower.StandSpecials;
+import rotp.core.powersystem.standpower.entity.StandWeaponHands;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.tags.FluidTags;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 public class SilverChariotSweepingAttackAbility extends StandEntityAbility {
@@ -81,23 +98,34 @@ public class SilverChariotSweepingAttackAbility extends StandEntityAbility {
 		if (!check.isPositive()) {
 			return check;
 		}
-		if (lacksRapier(context)) {
+		if (lacksBlade(context)) {
 			return ConditionCheck.createNegative("chariot_rapier");
 		}
 		return check;
 	}
 
-	private static boolean lacksRapier(Power<?> context) {
+	private static boolean lacksBlade(Power<?> context) {
 		// Client-aware: the HUD greys the move from the Stand's synced flag
-		return !SilverChariotState.hasRapier(PowerClass.STAND.cast(context));
+		return !SilverChariotState.hasBlade(PowerClass.STAND.cast(context));
 	}
 
 	public static class SweepingStrike extends EntityActionInstance {
+		@Override
+		protected boolean usesStandAttackContacts() {
+			return true;
+		}
+
 		private boolean playedSwingSound;
 		private boolean recoveryReread;
 
 		public SweepingStrike(EntityActionType ability) {
 			super(ability);
+		}
+
+		@Override
+		@Nullable
+		public InteractionHand getStrikingHand() {
+			return getPerformer() instanceof StandEntity stand ? StandWeaponHands.silverChariotCut(stand) : null;
 		}
 
 		@Override
@@ -158,12 +186,14 @@ public class SilverChariotSweepingAttackAbility extends StandEntityAbility {
 			}
 			lookXZ = lookXZ.normalize();
 			level.playLocalSound(stand.getX(), stand.getEyeY(), stand.getZ(),
-					ClientsideSoundsHelper.withStandSkin(ModSoundEvents.SILVER_CHARIOT_SWEEP_HEAVY.get(), stand),
+					ClientsideSoundsHelper.withStandSkin(StandWeaponHands.swingSound(stand, StandBlow.HEAVY, getStrikingHand(),
+							ModSoundEvents.SILVER_CHARIOT_SWEEP_HEAVY.get()), stand),
 					stand.getSoundSource(), 1.0F, 1.0F, false);
+			float size = StandUserSize.of(stand).visualScale();
 			level.addParticle(ParticleTypes.SWEEP_ATTACK,
-					stand.getX() + lookXZ.x,
+					stand.getX() + lookXZ.x * size,
 					stand.getY(0.5),
-					stand.getZ() + lookXZ.z,
+					stand.getZ() + lookXZ.z * size,
 					lookXZ.x, 0.0, lookXZ.z);
 			playedSwingSound = true;
 		}
@@ -178,11 +208,11 @@ public class SilverChariotSweepingAttackAbility extends StandEntityAbility {
 			if (user == null) {
 				return;
 			}
-			SilverChariotState state = SilverChariotState.get(user);
-			if (state != null && !state.hasRapier()) {
+			if (!(getPerformer() instanceof StandEntity stand)) {
 				return;
 			}
-			if (!(getPerformer() instanceof StandEntity stand)) {
+			SilverChariotState state = SilverChariotState.get(user);
+			if (state != null && !state.hasRapier() && StandWeaponProfiles.held(stand) == null) {
 				return;
 			}
 			Vec3 lookVec = stand.getLookAngle();
@@ -192,9 +222,9 @@ public class SilverChariotSweepingAttackAbility extends StandEntityAbility {
 			if (lookVec.lengthSqr() < 1.0E-6) {
 				lookVec = new Vec3(0.0, 0.0, 1.0);
 			}
-			lookVec = lookVec.normalize();
+			Vec3 sweepLook = lookVec.normalize();
 
-			Vec3 lookXZ = lookVec.multiply(1.0, 0.0, 1.0);
+			Vec3 lookXZ = sweepLook.multiply(1.0, 0.0, 1.0);
 			if (lookXZ.lengthSqr() < 1.0E-6) {
 				lookXZ = user.getLookAngle().multiply(1.0, 0.0, 1.0);
 			}
@@ -205,14 +235,14 @@ public class SilverChariotSweepingAttackAbility extends StandEntityAbility {
 			double reach = stand.getAttributeValue(Attributes.ENTITY_INTERACTION_RANGE);
 			AABB area = stand.getBoundingBox().inflate(reach, 0.0, reach);
 			boolean wallsHide = StandSkillWalls.wallsHideEntities(level, this);
-			List<LivingEntity> targets = level.getEntitiesOfClass(LivingEntity.class, area,
-					e -> e != user && e != stand && !e.isSpectator() && e.isAlive() && e.isPickable() && stand.canAttack(e)
-							&& !(wallsHide && StandEntityHeavyPunchAbility.wallHidesFromStand(stand, e)));
-			for (LivingEntity target : targets) {
-				Vec3 toTarget = target.position().subtract(stand.position());
-				if (toTarget.lengthSqr() < 1e-6) continue;
-				Vec3 targetVec = toTarget.normalize();
-				double cos = lookVec.dot(targetVec);
+			boolean burningAtStart = stand.isSilverChariotRapierOnFire();
+			boolean struck = false;
+			for (TargetContact hit : TargetContacts.partContacts(level, area, stand.position(),
+					(contact, owner) -> owner instanceof LivingEntity living && living != user && living != stand
+							&& !living.isSpectator() && living.isAlive() && contact.isPickable() && stand.canAttack(living)
+							&& sweepCosine(stand, sweepLook, contact.position()) > -0.5
+							&& !(wallsHide && StandEntityHeavyPunchAbility.wallHidesFromStand(stand, contact)))) {
+				double cos = sweepCosine(stand, sweepLook, hit.contact().position());
 				if (cos <= -0.5) continue;
 				float dmgAmount = StandStatFormulas.getHeavyAttackDamage(stand.getAttackDamage());
 				if (cos < 0.5) {
@@ -221,8 +251,12 @@ public class SilverChariotSweepingAttackAbility extends StandEntityAbility {
 				DamageSource dmgSource = makePunchDamageSource();
 				((DamageSourceModified) dmgSource).jojo_ripples$modifyKnockback(1F, 1);
 				((DamageSourceModified) dmgSource).jojo_ripples$setStandInvulTicks(10);
-				if (standEntityAttack(stand, target, dmgSource, dmgAmount)) {
-					SilverChariotDashAttackAbility.afterHeavyHit(stand, target);
+				if (standEntityAttack(stand, hit.contact(), dmgSource, dmgAmount)) {
+					if (!struck) {
+						StandWeaponHands.playHitSound(stand, StandBlow.HEAVY, getStrikingHand(), hit.contact().getBoundingBox().getCenter());
+						struck = true;
+					}
+					SilverChariotDashAttackAbility.afterHeavyHit(stand, hit.owner());
 				}
 			}
 			// 1.16 StandEntityTask paid after the sweep and ignored the result: a short bar just drops to 0
@@ -234,13 +268,56 @@ public class SilverChariotSweepingAttackAbility extends StandEntityAbility {
 					stand.getZ() + lookXZ.z,
 					lookXZ.x, 0.0, lookXZ.z);
 
-			if (stand.isSilverChariotRapierOnFire()) {
+			// Only spend a flame the blade already carried into this sweep.
+			if (burningAtStart && stand.isSilverChariotRapierOnFire()) {
 				SCFlameSwingEntity flame = new SCFlameSwingEntity(stand, level);
 				flame.shootFromRotation(stand, 1.5F, 0.0F);
 				addProjectileWithStandStats(flame);
 				stand.removeSilverChariotRapierFire();
 			}
+			else if (stand.canCatchSilverChariotFire()) {
+				sweepFireSources(stand, area, sweepLook, wallsHide);
+			}
+		}
 
+		private static double sweepCosine(StandEntity stand, Vec3 look, Vec3 pos) {
+			Vec3 delta = pos.subtract(stand.position());
+			return delta.lengthSqr() < 1.0E-6 ? -1.0 : look.dot(delta.normalize());
+		}
+
+		private static void sweepFireSources(StandEntity stand, AABB area, Vec3 look, boolean wallsHide) {
+			Level level = stand.level();
+			for (Projectile shot : level.getEntitiesOfClass(Projectile.class, area, Projectile::isAlive)) {
+				if (insideSweep(stand, look, shot.position())
+						&& !(wallsHide && StandEntityHeavyPunchAbility.wallHidesFromStand(stand, shot))
+						&& stand.catchSilverChariotProjectileFire(shot)) {
+					return;
+				}
+			}
+
+			BlockPos min = BlockPos.containing(area.minX, area.minY, area.minZ);
+			BlockPos max = BlockPos.containing(Math.nextDown(area.maxX), Math.nextDown(area.maxY), Math.nextDown(area.maxZ));
+			for (BlockPos pos : BlockPos.betweenClosed(min, max)) {
+				if (!level.hasChunkAt(pos)) continue;
+				BlockState state = level.getBlockState(pos);
+				if (!(state.is(BlockTags.FIRE) || state.getFluidState().is(FluidTags.LAVA)
+						|| state.is(BlockTags.CAMPFIRES) && state.getOptionalValue(BlockStateProperties.LIT).orElse(false))) {
+					continue;
+				}
+				Vec3 center = Vec3.atCenterOf(pos);
+				if (!insideSweep(stand, look, center)) continue;
+				if (wallsHide) {
+					BlockHitResult hit = HitResultUtil.clipBlocks(new ClipContext(stand.getEyePosition(), center,
+							ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, stand), level);
+					if (hit.getType() != HitResult.Type.MISS && !hit.getBlockPos().equals(pos)) continue;
+				}
+				if (stand.catchSilverChariotBlockFire(pos)) return;
+			}
+		}
+
+		private static boolean insideSweep(StandEntity stand, Vec3 look, Vec3 pos) {
+			Vec3 delta = pos.subtract(stand.position());
+			return delta.lengthSqr() < 1.0E-6 || look.dot(delta.normalize()) > -0.5;
 		}
 	}
 

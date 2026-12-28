@@ -9,6 +9,7 @@ public final class JojoMenuEntryContractSmokeTest {
 
 	public static void main(String[] args) {
 		run();
+		System.out.println("JoJo menu entry contract smoke test passed");
 	}
 
 	public static void run() {
@@ -53,10 +54,9 @@ public final class JojoMenuEntryContractSmokeTest {
 						"category.powerClass != null"),
 				"Stand must precede other power-backed categories");
 
-		String controlsContract = between(
+		String controlsContract = declaration(
 				menuTabs,
-				"public static final Tab EDIT_CONTROL_SCHEMES",
-				"\n\t\n\n}");
+				"public static final Tab EDIT_CONTROL_SCHEMES");
 		check(controlsContract.contains(
 				"new Tab(CATEGORY_CONTROLS, null, null)"),
 				"controls fallback tab must remain registered");
@@ -115,6 +115,17 @@ public final class JojoMenuEntryContractSmokeTest {
 					"failed to isolate menu controls contract");
 		}
 		return source.substring(start, end);
+	}
+
+	// a field's whole declaration, anonymous body included: up to the next public static final field, or the class's end
+	private static String declaration(String source, String startToken) {
+		int start = source.indexOf(startToken);
+		if (start < 0) {
+			throw new AssertionError(
+					"failed to isolate menu controls contract");
+		}
+		int next = source.indexOf("public static final ", start + startToken.length());
+		return source.substring(start, next >= 0 ? next : source.lastIndexOf('}'));
 	}
 
 	private static String read(Path path) {

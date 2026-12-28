@@ -8,6 +8,9 @@ import com.mojang.blaze3d.systems.RenderSystem;
 
 import rotp.core.client.ClientProxy;
 import rotp.core.client.render.item.InventoryItemHighlight;
+import rotp.core.client.ui.hud_layout.CoreHudLayout;
+import rotp.core.client.ui.hud_layout.HudLayout;
+import rotp.core.client.ui.hud_layout.Placement;
 import rotp.core.client.ui.hud_misc.VanillaGuiHelper;
 import rotp.core.client.ui.hud_misc.VanillaHudSprites;
 import rotp.core.init.ModBlocks;
@@ -16,6 +19,7 @@ import rotp.core.init.ModStatusEffects;
 import rotp.core.mixin.entity_like_player.puppetcontrol.client.GuiAccessor;
 import rotp.core.mrpresident.CocoJumboTurtleEntity;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.subsystems.soul.client.ControllerSoul;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.DeltaTracker;
@@ -64,6 +68,10 @@ public final class CocoJumboClientDiscovery {
 	}
 
 	private static void showExitHint(Minecraft mc) {
+		// a soul's clicks are dropped, so it cannot leave this way
+		if (ControllerSoul.isCameraEntityPlayerSoul()) {
+			return;
+		}
 		if (mc.hitResult == null || mc.hitResult.getType() != HitResult.Type.BLOCK
 				|| !(mc.hitResult instanceof BlockHitResult blockHit)) {
 			return;
@@ -73,33 +81,62 @@ public final class CocoJumboClientDiscovery {
 		}
 	}
 
+	// in the offhand frame's place on the offhand side; the HUD layout moves it past vanilla's frame while that shows
 	public static void renderCarriedSlot(GuiGraphics guiGraphics, DeltaTracker deltaTracker) {
 		Minecraft mc = Minecraft.getInstance();
-		if (mc.player == null || mc.player.isSpectator()) {
+		if (!carriesTurtle(mc)) {
 			return;
+		}
+		try (Placement placement = HudLayout.place(guiGraphics, CoreHudLayout.COCO_JUMBO_SLOT,
+				CoreHudLayout.cocoJumboSlot(HudLayout.frame()))) {
+			if (placement.shown()) {
+				renderSlot(guiGraphics, deltaTracker, mc, new ItemStack(ModItems.COCO_JUMBO_SHELL.get()));
+			}
+		}
+	}
+
+	private static boolean carriesTurtle(Minecraft mc) {
+		if (mc.player == null || mc.player.isSpectator()) {
+			return false;
 		}
 		for (Entity passenger : mc.player.getPassengers()) {
 			if (CocoJumboTurtleEntity.isCarriedTurtle(passenger, mc.player)) {
-				VanillaHudSprites.cacheSpritePaths((GuiAccessor) mc.gui);
-				ItemStack turtleItemIcon = new ItemStack(ModItems.COCO_JUMBO_SHELL.get());
-				HumanoidArm offHand = mc.player.getMainArm().getOpposite();
-				int screenHeight = guiGraphics.guiHeight();
-				int halfWidth = guiGraphics.guiWidth() / 2;
-				int frameY = screenHeight - 23;
-				RenderSystem.enableBlend();
-				RenderSystem.defaultBlendFunc();
-				if (offHand == HumanoidArm.LEFT) {
-					guiGraphics.blitSprite(VanillaHudSprites.HOTBAR_OFFHAND_LEFT_SPRITE, halfWidth - 91 - 29, frameY, 29, 24);
-				}
-				else {
-					guiGraphics.blitSprite(VanillaHudSprites.HOTBAR_OFFHAND_RIGHT_SPRITE, halfWidth + 91, frameY, 29, 24);
-				}
-				RenderSystem.disableBlend();
-				int itemX = offHand == HumanoidArm.LEFT ? halfWidth - 91 - 26 : halfWidth + 91 + 10;
-				int itemY = screenHeight - 16 - 3;
-				VanillaGuiHelper.renderSlot(guiGraphics, itemX, itemY, deltaTracker, mc.player, turtleItemIcon, mc, 22);
-				return;
+				return true;
 			}
 		}
+		return false;
+	}
+
+	/** Whether the player carries Coco Jumbo, whose slot shows beside the hotbar. */
+	public static boolean showsCarriedSlot() {
+		Minecraft mc = Minecraft.getInstance();
+		return !mc.options.hideGui && carriesTurtle(mc);
+	}
+
+	public static void renderPreview(GuiGraphics guiGraphics, DeltaTracker deltaTracker) {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.player != null) {
+			renderSlot(guiGraphics, deltaTracker, mc, new ItemStack(ModItems.COCO_JUMBO_SHELL.get()));
+		}
+	}
+
+	private static void renderSlot(GuiGraphics guiGraphics, DeltaTracker deltaTracker, Minecraft mc, ItemStack turtleItemIcon) {
+		VanillaHudSprites.cacheSpritePaths((GuiAccessor) mc.gui);
+		HumanoidArm offHand = mc.player.getMainArm().getOpposite();
+		int screenHeight = guiGraphics.guiHeight();
+		int halfWidth = guiGraphics.guiWidth() / 2;
+		int frameY = screenHeight - 23;
+		RenderSystem.enableBlend();
+		RenderSystem.defaultBlendFunc();
+		if (offHand == HumanoidArm.LEFT) {
+			guiGraphics.blitSprite(VanillaHudSprites.HOTBAR_OFFHAND_LEFT_SPRITE, halfWidth - 91 - 29, frameY, 29, 24);
+		}
+		else {
+			guiGraphics.blitSprite(VanillaHudSprites.HOTBAR_OFFHAND_RIGHT_SPRITE, halfWidth + 91, frameY, 29, 24);
+		}
+		RenderSystem.disableBlend();
+		int itemX = offHand == HumanoidArm.LEFT ? halfWidth - 91 - 26 : halfWidth + 91 + 10;
+		int itemY = screenHeight - 16 - 3;
+		VanillaGuiHelper.renderSlot(guiGraphics, itemX, itemY, deltaTracker, mc.player, turtleItemIcon, mc, 22);
 	}
 }

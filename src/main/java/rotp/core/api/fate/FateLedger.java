@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
@@ -117,6 +118,20 @@ public final class FateLedger {
 		return runtime != null && runtime.recordTyped(new FateNode(kind, subject, 0, payload, cause, null));
 	}
 
+	/**
+	 * After a rewind that took back only some of what has happened since its mark (Gold Experience Requiem's Return to
+	 * Zero): what it undid is no fate any more and leaves every open recording. A landing's own rewind needs no such call.
+	 *
+	 * @param since  the game time of that rewind's mark, {@link rotp.core.api.history.HistorySession#markGameTime}
+	 * @param undone asked for each node that was recorded later than that
+	 * @return how many nodes the recordings let go of, all together
+	 */
+	public static int takeBack(MinecraftServer server, long since, Predicate<FateNode> undone) {
+		Objects.requireNonNull(undone, "undone");
+		FateRuntime runtime = FateRuntime.of(server);
+		return runtime != null ? runtime.takeBack(since, undone) : 0;
+	}
+
 	/** The handler that brings nodes of an add-on's kind about. Register once, at mod setup. */
 	public static void registerNodeKind(ResourceLocation kind, NodeHandler handler) {
 		FateRuntime.registerNodeKind(Objects.requireNonNull(kind, "kind"), Objects.requireNonNull(handler, "handler"));
@@ -159,6 +174,8 @@ public final class FateLedger {
 	 * blast settled at the press of its second way: its moment comes round again {@code ChainSession.landingAge()}
 	 * ticks after the chain's rewind). Hand the ledger to {@link #apply} after that rewind's commit.
 	 *
+	 * <p>A death among them is no death that has happened: {@link FateKinds#SETTLED} says which creatures live on after it.</p>
+	 *
 	 * <p>A node that asks for a clip gets its subject's last 20 ticks up to now and none after. The tracker tells the
 	 * ledgers only while one records: a recording opened when the ability starts to charge gives those ticks; without
 	 * one the clip holds how the subject stands now.</p>
@@ -170,7 +187,12 @@ public final class FateLedger {
 		int length = 0;
 		for (SettledNode node : nodes) {
 			FateClip clip = node.takeClip() && node.subject() != null && runtime != null ? runtime.snapshot(node.subject()) : null;
-			settled.add(new FateNode(node.kind(), node.subject(), node.offset(), node.payload(), node.cause(), clip));
+			CompoundTag payload = node.payload();
+			if (node.kind().equals(FateKinds.DEATH)) {
+				payload = payload.copy();
+				payload.putBoolean(FateKinds.SETTLED, true);
+			}
+			settled.add(new FateNode(node.kind(), node.subject(), node.offset(), payload, node.cause(), clip));
 			length = Math.max(length, node.offset());
 		}
 		return Ledger.of(source, settled, length, false);

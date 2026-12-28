@@ -19,6 +19,7 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
+import net.minecraft.client.renderer.entity.NoopRenderer;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
@@ -95,6 +96,32 @@ public final class LifeformPortrait {
         if (!drawn) {
             drawEgg(graphics, subtype.vanillaType, x, y, size);
         }
+    }
+
+    /**
+     * Only the creature of this kind and variant, as {@link #render(GuiGraphics, EntitySubtype, int, int, int)} draws it;
+     * false, with nothing drawn, when it cannot be: no world, an invisible creature, a renderer that draws nothing, or one
+     * that failed before.
+     */
+    public static boolean renderModel(GuiGraphics graphics, EntitySubtype<?> subtype, int x, int y, int size) {
+        Minecraft mc = Minecraft.getInstance();
+        ResourceLocation typeId = BuiltInRegistries.ENTITY_TYPE.getKey(subtype.vanillaType);
+        if (mc.level == null || UNDRAWABLE.contains(typeId)) {
+            return false;
+        }
+        return renderModel(graphics, EntityTypeToInstance.getEntityInstance(subtype, mc.level), x, y, size);
+    }
+
+    /** {@link #renderModel(GuiGraphics, EntitySubtype, int, int, int)} for a creature made for the purpose (a variant). */
+    public static boolean renderModel(GuiGraphics graphics, @Nullable Entity entity, int x, int y, int size) {
+        if (entity == null || entity.isInvisible() || UNDRAWABLE.contains(BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()))
+                || Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(entity) instanceof NoopRenderer) {
+            return false;
+        }
+        graphics.enableScissor(x, y, x + size, y + size);
+        boolean drawn = draw(graphics, entity, x, y, size, 1.0F);
+        graphics.disableScissor();
+        return drawn;
     }
 
     private static boolean draw(GuiGraphics graphics, Entity entity, int x, int y, int size, float partialTick) {

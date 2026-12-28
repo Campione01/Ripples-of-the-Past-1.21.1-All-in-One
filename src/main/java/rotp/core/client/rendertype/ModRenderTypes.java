@@ -4,9 +4,13 @@ import java.util.Optional;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
+
+import javax.annotation.Nullable;
 
 import rotp.core.api.client.render.ClientRenderCompatibility;
 import rotp.core.api.client.render.EntityMaskPostEffect;
@@ -15,10 +19,13 @@ import rotp.core.client.entityrender.stand.StandEntityRenderState;
 import rotp.core.client.shader.ModShaders;
 import rotp.core.client.shader.StandDrainProfile;
 import rotp.core.client.shader.StandSurfaceComparison;
+import rotp.core.client.shader.StandSurfaceDraw;
 import rotp.core.client.shader.StandTranslucencyFramebuffer;
+import rotp.core.client.shader.SurfaceCrowd;
 import rotp.core.client.shader.SurfaceRange;
 import rotp.core.client.shader.core.RenderTargetState;
 import rotp.core.core.JojoMod;
+import com.google.common.base.Suppliers;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferUploader;
@@ -34,10 +41,14 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.FastColor;
+import net.minecraft.util.Mth;
 
 public final class ModRenderTypes extends RenderType {
 	private static final RenderStateShard.ShaderStateShard RENDERTYPE_STAND_TRANSLUCENT_SHADER =
 			new RenderStateShard.ShaderStateShard(() -> ModShaders.getInstance().coreStandTranslucent);
+	private static final RenderStateShard.ShaderStateShard RENDERTYPE_STAND_TRANSLUCENT_UNLIT_SHADER =
+			new RenderStateShard.ShaderStateShard(() -> standProgram(true));
 	private static final RenderStateShard.TransparencyStateShard STAND_SURFACE_DIAGNOSTIC_TRANSPARENCY =
 			new RenderStateShard.TransparencyStateShard(JojoMod.MOD_ID + ":stand_surface_diagnostic",
 					() -> {
@@ -62,6 +73,46 @@ public final class ModRenderTypes extends RenderType {
 						RenderSystem.disableBlend();
 						RenderSystem.defaultBlendFunc();
 					});
+	private static final RenderStateShard.TransparencyStateShard STAND_VIEW_VEIL_TRANSPARENCY =
+			new RenderStateShard.TransparencyStateShard(JojoMod.MOD_ID + ":stand_view_veil",
+					() -> {
+						// Nothing of its own: it only takes away from the premultiplied colour and coverage drawn before it.
+						RenderSystem.enableBlend();
+						RenderSystem.blendFuncSeparate(
+								GlStateManager.SourceFactor.ZERO, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,
+								GlStateManager.SourceFactor.ZERO, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);
+					}, () -> {
+						RenderSystem.disableBlend();
+						RenderSystem.defaultBlendFunc();
+					});
+	private static final Function<ResourceLocation, RenderType> STAND_VIEW_VEIL = Util.memoize(texture -> {
+		RenderType.CompositeState state = RenderType.CompositeState.builder()
+				.setShaderState(RENDERTYPE_STAND_TRANSLUCENT_SHADER)
+				.setTextureState(new RenderStateShard.TextureStateShard(texture, false, false))
+				.setTransparencyState(STAND_VIEW_VEIL_TRANSPARENCY)
+				.setCullState(NO_CULL)
+				.setLightmapState(LIGHTMAP)
+				.setOverlayState(OVERLAY)
+				.setOutputState(MAIN_TARGET)
+				.setWriteMaskState(COLOR_WRITE)
+				.createCompositeState(false);
+		return create(JojoMod.MOD_ID + ":stand_view_veil", DefaultVertexFormat.NEW_ENTITY,
+				VertexFormat.Mode.QUADS, 1536, false, false, state);
+	});
+	private static final RenderStateShard.ShaderStateShard STAND_GLOW_SHADER =
+			new RenderStateShard.ShaderStateShard(() -> ModShaders.getInstance().coreStandGlow);
+	private static final RenderStateShard.TransparencyStateShard STAND_GLOW_TRANSPARENCY =
+			new RenderStateShard.TransparencyStateShard(JojoMod.MOD_ID + ":stand_glow",
+					() -> {
+						// The program has multiplied the source alpha in, as the queue's premultiplied targets need.
+						RenderSystem.enableBlend();
+						RenderSystem.blendFuncSeparate(
+								GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ONE,
+								GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ONE);
+					}, () -> {
+						RenderSystem.disableBlend();
+						RenderSystem.defaultBlendFunc();
+					});
 	private static final RenderTargetState STAND_OUTLINE_TARGET_STATE = new RenderTargetState();
 	private static boolean restoreIrisWorldTargetAfterOutline;
 	private static final RenderStateShard.OutputStateShard STAND_TRANSLUCENCY_TARGET =
@@ -73,10 +124,13 @@ public final class ModRenderTypes extends RenderType {
 					ModRenderTypes::bindStandOutlineTarget,
 					ModRenderTypes::restoreStandOutlineTarget);
 
+	/** The queue's materials drawn with the unlit program; the queue's draw picks its program by them. */
+	private static final Set<RenderType> UNLIT_MATERIALS = ConcurrentHashMap.newKeySet();
 	private static final BiFunction<ResourceLocation, StandTranslucentState, RenderType> STAND_TRANSLUCENT = Util.memoize(
 			(texture, renderState) -> {
 				RenderType.CompositeState state = RenderType.CompositeState.builder()
-						.setShaderState(RENDERTYPE_STAND_TRANSLUCENT_SHADER)
+						.setShaderState(renderState.unlit ? RENDERTYPE_STAND_TRANSLUCENT_UNLIT_SHADER
+								: RENDERTYPE_STAND_TRANSLUCENT_SHADER)
 						.setTextureState(new RenderStateShard.TextureStateShard(texture, false, false))
 						.setTransparencyState(renderState.coverageGlow ? STAND_SURFACE_GLOW_TRANSPARENCY
 								: renderState.nearestSurface ? STAND_SURFACE_DIAGNOSTIC_TRANSPARENCY : TRANSLUCENT_TRANSPARENCY)
@@ -85,14 +139,37 @@ public final class ModRenderTypes extends RenderType {
 						.setOverlayState(OVERLAY)
 						.setOutputState(renderState.isolatedOutput ? MAIN_TARGET : STAND_TRANSLUCENCY_TARGET)
 						.setWriteMaskState(renderState.depthWrite ? COLOR_DEPTH_WRITE : COLOR_WRITE)
+						.setLayeringState(renderState.skinOverlay ? CustomRenderType.SKIN_OVERLAY_DEPTH_BIAS : NO_LAYERING)
 						.createCompositeState(renderState.outline);
 				String suffix = (renderState.nearestSurface ? "_surface_diagnostic" : "")
 						+ (renderState.coverageGlow ? "_surface_glow" : "")
 						+ (renderState.cull ? "_cull" : "")
-						+ (renderState.depthWrite ? "" : "_no_depth_write");
-				return create(JojoMod.MOD_ID + ":stand_translucent" + suffix, DefaultVertexFormat.NEW_ENTITY,
+						+ (renderState.depthWrite ? "" : "_no_depth_write")
+						+ (renderState.unlit ? "_unlit" : "")
+						+ (renderState.skinOverlay ? "_skin_overlay" : "");
+				RenderType type = create(JojoMod.MOD_ID + ":stand_translucent" + suffix, DefaultVertexFormat.NEW_ENTITY,
 						VertexFormat.Mode.QUADS, 1536, true, true, state);
+				if (renderState.unlit) {
+					UNLIT_MATERIALS.add(type);
+				}
+				return type;
 			});
+	/** The queue's materials drawn with the glow program. */
+	private static final Set<RenderType> GLOW_MATERIALS = ConcurrentHashMap.newKeySet();
+	private static final Function<StandGlowState, RenderType> STAND_GLOW = Util.memoize(glow -> {
+		RenderType.CompositeState state = RenderType.CompositeState.builder()
+				.setShaderState(STAND_GLOW_SHADER)
+				.setTransparencyState(STAND_GLOW_TRANSPARENCY)
+				.setCullState(glow.cull ? CULL : NO_CULL)
+				.setOutputState(MAIN_TARGET)
+				.setWriteMaskState(glow.depthWrite ? COLOR_DEPTH_WRITE : COLOR_WRITE)
+				.createCompositeState(false);
+		RenderType type = create(JojoMod.MOD_ID + ":stand_glow" + (glow.cull ? "_cull" : "")
+				+ (glow.depthWrite ? "" : "_no_depth_write"), DefaultVertexFormat.POSITION_COLOR, glow.mode, glow.bufferSize,
+				false, glow.sorted, state);
+		GLOW_MATERIALS.add(type);
+		return type;
+	});
 	private static final Function<ResourceLocation, RenderType> STAND_OUTLINE = Util.memoize(texture -> {
 		RenderType.CompositeState state = RenderType.CompositeState.builder()
 				.setShaderState(RENDERTYPE_OUTLINE_SHADER)
@@ -118,6 +195,8 @@ public final class ModRenderTypes extends RenderType {
 		return create(JojoMod.MOD_ID + ":entity_translucent_no_depth_write", DefaultVertexFormat.NEW_ENTITY,
 				VertexFormat.Mode.QUADS, 1536, true, true, state);
 	});
+	private static final RenderStateShard.WriteMaskStateShard NO_WRITE = new RenderStateShard.WriteMaskStateShard(false, false);
+	private static final RenderType NO_SHADOW = new NoShadowRenderType();
 	// The pack-lit nearest-surface body (StandShaderLitSurface): vanilla's entityTranslucent[Cull] with the alpha factors
 	// (ONE_MINUS_DST_ALPHA, ONE). The stored alpha a + d - a*d is vanilla's (ONE, ONE_MINUS_SRC_ALPHA) rearranged, so any pack
 	// sees the same picture; the factors let a pack tell the Stand body apart through Iris's blendFunc uniform (ITRP t85).
@@ -146,10 +225,27 @@ public final class ModRenderTypes extends RenderType {
 						VertexFormat.Mode.QUADS, 1536, true, true, state);
 			});
 
+	private static final Function<ResourceLocation, RenderType> STAND_EMISSIVE_QUADS = Util.memoize(texture ->
+			new StandQuadsRenderType(
+					STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(true, true, false, true).withUnlit(true)),
+					STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(true, true).withUnlit(true)),
+					NO_SHADOW));
+
 	private static final FrameScopedPool<SurfaceShape, StandSurfaceRenderType> SURFACE_TYPES =
 			new FrameScopedPool<>(StandSurfaceRenderType::new);
 	/** False only while a measuring client compares the earlier drawing (StandSurfaceComparison); read once per frame. */
 	private static boolean surfaceFastPaths = true;
+	/** The materials of a queued layer, per ordinary type it asks for; those types are themselves kept for good. */
+	private static final Function<RenderType, SurfaceShape> QUEUED_LAYERS = Util.memoize(ModRenderTypes::queuedLayer);
+	private static final Supplier<SurfaceShape> QUEUED_GLINT = Suppliers.memoize(() ->
+			queuedLayer(RenderType.armorEntityGlint(), QueuedLayerMaterial.Blend.GLINT, NO_SHADOW));
+	private static final Function<RenderType, SurfaceShape> QUEUED_ITEM_GLINTS = Util.memoize(glint ->
+			queuedLayer(glint, QueuedLayerMaterial.Blend.ITEM_GLINT, NO_SHADOW));
+	/** A swirl moves by being a new type at every use: kept in QUEUED_LAYERS, each of them would stay for good. */
+	private static final FrameScopedPool<SwirlKind, SwirlSlot> QUEUED_SWIRLS = new FrameScopedPool<>(SwirlSlot::new);
+	/** What the layers being drawn lie on; null while a surface is a thing of its own. */
+	@Nullable private static StandSurfaceRenderType layeredPart;
+	private static int layeredPartOrder;
 
 	@Deprecated
 	private ModRenderTypes(String name, VertexFormat format, Mode mode, int bufferSize,
@@ -170,31 +266,129 @@ public final class ModRenderTypes extends RenderType {
 	}
 
 	/**
+	 * {@link #standTranslucent(ResourceLocation, boolean)} for an effect that gives off its own light, such as fire: drawn
+	 * unlit, in its vertex colours. Vanilla's entity lighting gives the same to a face whose normal is within 51.8 degrees
+	 * of up; a shader pack writes each quad's face normal over the one given, so through the lit program a flame facing the
+	 * camera darkened as the camera looked up. As light it casts no shadow: a pack's shadow pass draws nothing of it.
+	 */
+	public static RenderType standEmissive(ResourceLocation texture, boolean outline) {
+		return queuedStandTranslucent(texture, outline, false, true);
+	}
+
+	public static RenderType standEmissive(ResourceLocation texture) {
+		return standEmissive(texture, true);
+	}
+
+	public static RenderType standEmissiveCull(ResourceLocation texture) {
+		return queuedStandTranslucent(texture, true, true, true);
+	}
+
+	/**
+	 * {@link #standEmissiveCull(ResourceLocation)} for quads that are each a small thing of their own and come by the hundred,
+	 * such as particles or bullet trails. A texture has one type, so its quads share a mesh; the Stand queue sorts each of
+	 * them among the other surfaces by its own depth, as a type per quad would have it. Whoever writes a quad must not end
+	 * the batch: a particle writes into StandParticleBatch, which is ended once for all of them.
+	 */
+	public static RenderType standEmissiveQuads(ResourceLocation texture) {
+		return surfaceFastPaths ? STAND_EMISSIVE_QUADS.apply(texture) : standEmissiveCull(texture);
+	}
+
+	/** Whether this is a type of {@link #standEmissiveQuads}, the same one at every use. */
+	public static boolean isStandQuads(RenderType renderType) {
+		return renderType instanceof StandQuadsRenderType;
+	}
+
+	/**
 	 * {@link #standTranslucent(ResourceLocation)} for an effect that must not hide what lies behind it, such as a dome
 	 * around a Stand user (1.16 DomainRenderer drew its spheres with depthMask false): the same blending and queue, no
 	 * culling, no outline, and no depth write, so the far side of a sphere, another layer inside it and a Stand within it
 	 * blend through its near side. The world still hides it.
 	 */
 	public static RenderType standTranslucentNoDepthWrite(ResourceLocation texture) {
+		return queuedNoDepthWrite(texture, false);
+	}
+
+	/** {@link #standTranslucentNoDepthWrite(ResourceLocation)} for an effect that gives off its own light (see standEmissive). */
+	public static RenderType standEmissiveNoDepthWrite(ResourceLocation texture) {
+		return queuedNoDepthWrite(texture, true);
+	}
+
+	/** {@link #standTranslucent} or {@link #standTranslucentCull} with the depth bias of {@link CustomRenderType#skinOverlay}. */
+	public static RenderType standSkinOverlay(ResourceLocation texture, boolean outline, boolean cull) {
+		return queuedSkinOverlay(texture, new StandTranslucentState(outline, cull, false, true),
+				new StandTranslucentState(outline, cull), CustomRenderType.skinOverlay(texture));
+	}
+
+	/** {@link #standEmissiveNoDepthWrite} with the depth bias of {@link CustomRenderType#skinOverlay}. */
+	public static RenderType standSkinOverlayEmissiveNoDepthWrite(ResourceLocation texture) {
+		return queuedSkinOverlay(texture, new StandTranslucentState(false, false, false, true, false, false).withUnlit(true),
+				new StandTranslucentState(false, false, false, false, false, false).withUnlit(true),
+				ENTITY_TRANSLUCENT_NO_DEPTH_WRITE.apply(texture));
+	}
+
+	/**
+	 * {@link RenderType#lightning()} for a glow that is no bolt of lightning, such as an energy column or a light trail. A
+	 * shader pack draws that type with its own lightning program, which may darken the glow: under a pack it goes through
+	 * the Stand queue instead, additive and in its vertex colours, and casts no shadow. Without one this is vanilla's type
+	 * itself.
+	 */
+	public static RenderType standGlow() {
+		return standGlow(RenderType.lightning(), true, true);
+	}
+
+	/**
+	 * {@link #standGlow()} for a type of the caller's own: positions and colours, drawn with vanilla's lightning shader and
+	 * additive blending. Under a pack every call gives another type, so a caller that ends its batch keeps the one it drew in.
+	 *
+	 * @param cull whether {@code glow} culls back faces
+	 * @param depthWrite whether {@code glow} writes its depth
+	 */
+	public static RenderType standGlow(RenderType glow, boolean cull, boolean depthWrite) {
+		return ClientRenderCompatibility.snapshot().irisShaderPackInUse() && ModShaders.getInstance().coreStandGlow != null
+				? queuedGlow(glow, cull, depthWrite) : glow;
+	}
+
+	static RenderType queuedGlow(RenderType glow, boolean cull, boolean depthWrite) {
 		int ownerId = RenderStateCrutches.currentStandEntityRenderState instanceof StandEntityRenderState state
 				? state.entityId : 0;
-		return surfaceType(
-				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(false, false, false, true, false, false)),
-				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(false, false, false, true, false, false)),
-				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(false, false, false, false, false, false)),
-				ENTITY_TRANSLUCENT_NO_DEPTH_WRITE.apply(texture), 0.0, ownerId, true,
-				surfaceGroupKey(), nextSurfaceOrder(), false, false, false, null, false);
+		RenderType material = STAND_GLOW.apply(
+				new StandGlowState(glow.mode(), glow.bufferSize(), glow.sortOnUpload(), cull, depthWrite));
+		return surfaceType(material, material, glow, NO_SHADOW, 0.0, ownerId, true, surfaceGroupKey(), nextSurfaceOrder(),
+				false, false, false, null, false);
+	}
+
+	private static RenderType queuedSkinOverlay(ResourceLocation texture, StandTranslucentState queued,
+			StandTranslucentState fallback, RenderType shadowMaterial) {
+		int ownerId = RenderStateCrutches.currentStandEntityRenderState instanceof StandEntityRenderState state
+				? state.entityId : 0;
+		RenderType material = STAND_TRANSLUCENT.apply(texture, queued.withSkinOverlay());
+		return surfaceType(material, material, STAND_TRANSLUCENT.apply(texture, fallback.withSkinOverlay()), shadowMaterial,
+				0.0, ownerId, true, surfaceGroupKey(), nextSurfaceOrder(), false, false, false, null, false);
+	}
+
+	private static RenderType queuedNoDepthWrite(ResourceLocation texture, boolean unlit) {
+		int ownerId = RenderStateCrutches.currentStandEntityRenderState instanceof StandEntityRenderState state
+				? state.entityId : 0;
+		StandTranslucentState queued = new StandTranslucentState(false, false, false, true, false, false).withUnlit(unlit);
+		StandTranslucentState fallback = new StandTranslucentState(false, false, false, false, false, false).withUnlit(unlit);
+		return surfaceType(STAND_TRANSLUCENT.apply(texture, queued), STAND_TRANSLUCENT.apply(texture, queued),
+				STAND_TRANSLUCENT.apply(texture, fallback), unlit ? NO_SHADOW : ENTITY_TRANSLUCENT_NO_DEPTH_WRITE.apply(texture), 0.0,
+				ownerId, true, surfaceGroupKey(), nextSurfaceOrder(), false, false, false, null, false);
 	}
 
 	private static RenderType queuedStandTranslucent(ResourceLocation texture, boolean outline, boolean cull) {
+		return queuedStandTranslucent(texture, outline, cull, false);
+	}
+
+	private static RenderType queuedStandTranslucent(ResourceLocation texture, boolean outline, boolean cull, boolean unlit) {
 		int ownerId = RenderStateCrutches.currentStandEntityRenderState instanceof StandEntityRenderState state
 				? state.entityId : 0;
 		// Ordinary effects/trails keep their blending, but must share the body queue's depth ordering.
 		return surfaceType(
-				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(outline, cull, false, true)),
-				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(outline, cull, false, true)),
-				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(outline, cull)),
-				RenderType.entityTranslucent(texture), 0.0, ownerId, true,
+				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(outline, cull, false, true).withUnlit(unlit)),
+				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(outline, cull, false, true).withUnlit(unlit)),
+				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(outline, cull).withUnlit(unlit)),
+				unlit ? NO_SHADOW : RenderType.entityTranslucent(texture), 0.0, ownerId, true,
 				surfaceGroupKey(), nextSurfaceOrder(), false, false, false, null, false);
 	}
 
@@ -203,12 +397,101 @@ public final class ModRenderTypes extends RenderType {
 				&& state.surfaceDrawGroup != null) {
 			return state.surfaceDrawGroup;
 		}
-		return new Object();
+		return layeredPart != null ? layeredPart.groupKey : new Object();
 	}
 
 	private static int nextSurfaceOrder() {
-		return RenderStateCrutches.currentStandEntityRenderState instanceof StandEntityRenderState state
-				&& state.surfaceDrawGroup != null ? state.surfaceDrawSequence++ : 0;
+		if (RenderStateCrutches.currentStandEntityRenderState instanceof StandEntityRenderState state
+				&& state.surfaceDrawGroup != null) {
+			return state.surfaceDrawSequence++;
+		}
+		return layeredPart != null ? ++layeredPartOrder : 0;
+	}
+
+	/**
+	 * Draws layers that lie on something drawn just before them outside a Stand's render, such as the clothes on a limb that
+	 * is away from its body. Where that is in the Stand queue, all they queue joins its group, in the order they are drawn:
+	 * in groups of their own, whichever has the farther middle would be covered by the other. What they ask an
+	 * AlphaMultiBufferSource for by an ordinary type is queued too (overLayeredPart).
+	 *
+	 * @param part the type of what they lie on; null or a type outside the queue changes nothing
+	 */
+	public static void drawLayersOver(@Nullable RenderType part, Runnable layers) {
+		StandSurfaceRenderType outerPart = layeredPart;
+		int outerOrder = layeredPartOrder;
+		layeredPart = part instanceof StandSurfaceRenderType surface ? surface : null;
+		layeredPartOrder = layeredPart != null ? layeredPart.emissionOrder : 0;
+		try {
+			layers.run();
+		}
+		finally {
+			layeredPart = outerPart;
+			layeredPartOrder = outerOrder;
+		}
+	}
+
+	/**
+	 * What a layer that asks for {@code layer} is drawn in: on a part in the Stand queue, a type of that part's group. An
+	 * ordinary type is drawn before the queue, whose depth test then leaves out the part's own skin beneath it, and a
+	 * cut-out one stays opaque on a part that fades. A type the queue has or cannot take is left as it is.
+	 */
+	static RenderType overLayeredPart(RenderType layer) {
+		if (layeredPart == null || layer instanceof StandSurfaceRenderType || QueuedLayerMaterial.Blend.of(layer) == null) {
+			return layer;
+		}
+		return queuedOverPart(layer.name.equals("energy_swirl") ? queuedSwirl(layer) : QUEUED_LAYERS.apply(layer));
+	}
+
+	/**
+	 * The enchantment glint of a layer, for a pass of its own over the piece just drawn. On a part in the Stand queue, where
+	 * the piece is queued too (overLayeredPart), it follows the piece there; everywhere else it is vanilla's armour glint.
+	 * Never both through one VertexMultiConsumer: a queued glint shares its buffer with the piece.
+	 */
+	public static RenderType layerGlint() {
+		return layeredPart != null ? queuedOverPart(QUEUED_GLINT.get()) : RenderType.armorEntityGlint();
+	}
+
+	/**
+	 * The enchantment glint of an item in the Stand queue, to be asked for within {@link #drawLayersOver} that item and drawn
+	 * in {@link #layerGlintColor}.
+	 *
+	 * @param glint the ordinary type of it, one that draws into the bound target
+	 */
+	static RenderType itemGlint(RenderType glint) {
+		return queuedOverPart(QUEUED_ITEM_GLINTS.apply(glint));
+	}
+
+	/**
+	 * The colour to draw {@link #layerGlint} in: the strength the player has set for glints, faded with the part. A glint
+	 * outside the queue takes no colour.
+	 */
+	public static int layerGlintColor(MultiBufferSource buffers) {
+		// The glint's blending squares the colour.
+		int light = Math.round(255.0F * RenderSystem.getShaderGlintAlpha() * Mth.sqrt(AlphaMultiBufferSource.alphaOf(buffers)));
+		return FastColor.ARGB32.color(255, light, light, light);
+	}
+
+	private static RenderType queuedOverPart(SurfaceShape shape) {
+		return surfaceType(shape.surfaceMaterial(), shape.ordinaryMaterial(), shape.fallbackMaterial(), shape.shadowMaterial(),
+				0.0, layeredPart.ownerId, shape.consolidate(), surfaceGroupKey(), nextSurfaceOrder(), false, false, false, null,
+				false);
+	}
+
+	private static SurfaceShape queuedSwirl(RenderType swirl) {
+		SwirlKind kind = new SwirlKind(swirl.name, swirl.mode(), swirl.bufferSize(), swirl.affectsCrumbling());
+		SwirlSlot slot = surfaceFastPaths && RenderSystem.isOnRenderThread() ? QUEUED_SWIRLS.acquire(kind) : new SwirlSlot(kind);
+		slot.swirl = swirl;
+		return slot.queued;
+	}
+
+	private static SurfaceShape queuedLayer(RenderType layer) {
+		return queuedLayer(layer, QueuedLayerMaterial.Blend.of(layer), layer);
+	}
+
+	private static SurfaceShape queuedLayer(RenderType layer, QueuedLayerMaterial.Blend blend, RenderType shadowMaterial) {
+		RenderType material = new QueuedLayerMaterial(layer, blend, true);
+		return new SurfaceShape(material, material, new QueuedLayerMaterial(layer, blend, false), shadowMaterial, true, false,
+				false, false, null, false, false);
 	}
 
 	/**
@@ -245,6 +528,7 @@ public final class ModRenderTypes extends RenderType {
 	public static void beginSurfaceFrame() {
 		surfaceFastPaths = !StandSurfaceComparison.earlierDrawing();
 		SURFACE_TYPES.beginFrame();
+		QUEUED_SWIRLS.beginFrame();
 	}
 
 	public static RenderType asStandBody(RenderType renderType) {
@@ -258,6 +542,20 @@ public final class ModRenderTypes extends RenderType {
 					surface.emissionOrder, true, surface.nearestSurface, false, null, false);
 			body.shaderLitMaterial = surface.shaderLitMaterial;
 			return body;
+		}
+		return renderType;
+	}
+
+	/**
+	 * For one of many small things drawn at once, such as a string of a net or a toy soldier of a squad: its surface may
+	 * share a scratch pass of the Stand queue with its neighbours instead of having one of its own. Within the pass they hide
+	 * one another where they cross, while separate passes laid the one with the nearer centre over the other. A Stand's own
+	 * layer and a nearest-surface body keep their passes.
+	 */
+	public static RenderType asStandCrowd(RenderType renderType) {
+		if (surfaceFastPaths && renderType instanceof StandSurfaceRenderType surface && !surface.bodyPass
+				&& !surface.nearestSurface && surface.groupKey != surfaceGroupKey()) {
+			surface.groupKey = new SurfaceCrowd();
 		}
 		return renderType;
 	}
@@ -401,6 +699,18 @@ public final class ModRenderTypes extends RenderType {
 		return surface;
 	}
 
+	/**
+	 * Takes away from the first half of the Stand's group in the queue (StandSurfaceDraw.SECOND_HALF_ORDER) where it lies
+	 * behind this geometry, by the geometry's own alpha. Drawn after all of that half; outside the queue it draws nothing.
+	 */
+	public static RenderType standViewVeil(ResourceLocation texture) {
+		int ownerId = RenderStateCrutches.currentStandEntityRenderState instanceof StandEntityRenderState state
+				? state.entityId : 0;
+		RenderType material = STAND_VIEW_VEIL.apply(texture);
+		return surfaceType(material, material, NO_SHADOW, NO_SHADOW, 0.0, ownerId, true, surfaceGroupKey(),
+				StandSurfaceDraw.SECOND_HALF_ORDER - 1, false, false, false, null, false);
+	}
+
 	public static RenderType standTranslucentDirectCull(ResourceLocation texture) {
 		return RenderType.entityTranslucentCull(texture);
 	}
@@ -409,7 +719,24 @@ public final class ModRenderTypes extends RenderType {
 		return STAND_OUTLINE.apply(texture);
 	}
 
-	private static void bindStandTranslucencyTarget() {
+	/** The Stand queue's program: the unlit one for an unlit material, the lit one if the unlit one failed to load. */
+	private static ShaderInstance standProgram(boolean unlit) {
+		ModShaders shaders = ModShaders.getInstance();
+		ShaderInstance program = unlit ? shaders.coreStandTranslucentUnlit : null;
+		return program != null ? program : shaders.coreStandTranslucent;
+	}
+
+	static ShaderInstance queueProgram(RenderType material) {
+		ShaderInstance swirl = material instanceof QueuedLayerMaterial layer && layer.isLight()
+				? ModShaders.privateTargetSwirl() : null;
+		if (swirl != null) {
+			return swirl;
+		}
+		return GLOW_MATERIALS.contains(material) ? ModShaders.getInstance().coreStandGlow
+				: standProgram(UNLIT_MATERIALS.contains(material));
+	}
+
+	static void bindStandTranslucencyTarget() {
 		ModShaders shaders = ModShaders.getInstance();
 		StandTranslucencyFramebuffer framebuffer = shaders != null ? shaders.standTranslucencyFramebuffer : null;
 		if (framebuffer != null) {
@@ -417,7 +744,7 @@ public final class ModRenderTypes extends RenderType {
 		}
 	}
 
-	private static void restoreStandTranslucencyTarget() {
+	static void restoreStandTranslucencyTarget() {
 		ModShaders shaders = ModShaders.getInstance();
 		StandTranslucencyFramebuffer framebuffer = shaders != null ? shaders.standTranslucencyFramebuffer : null;
 		if (framebuffer != null) {
@@ -556,6 +883,10 @@ public final class ModRenderTypes extends RenderType {
 
 		@Override
 		public void draw(MeshData meshData) {
+			if (shadowMaterial == NO_SHADOW && ClientRenderCompatibility.isIrisShadowPass()) {
+				meshData.close();
+				return;
+			}
 			long profileStart = StandDrainProfile.ENABLED ? System.nanoTime() : 0L;
 			if (ranges != null) {
 				drawFistBatch(meshData, profileStart);
@@ -571,7 +902,8 @@ public final class ModRenderTypes extends RenderType {
 			if (!requiresQueuedBody && framebuffer != null && framebuffer.canResolveBodySurface()
 					&& !EntityMaskPostEffect.isCapturePass() && !ClientRenderCompatibility.isIrisShadowPass()) {
 				if (replayShader == null) {
-					framebuffer.drawBodySurface(meshData, requiresSurfaceBody ? ordinaryMaterial : surfaceMaterial,
+					RenderType queued = requiresSurfaceBody ? ordinaryMaterial : surfaceMaterial;
+					framebuffer.drawStandSurface(meshData, queued, queueProgram(queued),
 							viewDepth, ownerId, groupKey, emissionOrder, bodyPass);
 				}
 				else {
@@ -581,6 +913,9 @@ public final class ModRenderTypes extends RenderType {
 								viewDepth, ownerId, groupKey, emissionOrder, false);
 					}
 				}
+			}
+			else if (fallbackMaterial == NO_SHADOW) {
+				meshData.close();
 			}
 			else {
 				RenderType material = ClientRenderCompatibility.isIrisShadowPass() ? shadowMaterial : fallbackMaterial;
@@ -627,7 +962,8 @@ public final class ModRenderTypes extends RenderType {
 			StandTranslucencyFramebuffer framebuffer = shaders != null ? shaders.standTranslucencyFramebuffer : null;
 			if (framebuffer != null && framebuffer.canResolveBodySurface()
 					&& !EntityMaskPostEffect.isCapturePass() && !ClientRenderCompatibility.isIrisShadowPass()) {
-				framebuffer.drawBodySurfaceRanges(meshData, surfaceMaterial, viewDepth, ownerId, emissionOrder, bodyPass, fists);
+				ShaderInstance program = queueProgram(surfaceMaterial);
+				framebuffer.drawBodySurfaceRanges(meshData, surfaceMaterial, program, viewDepth, ownerId, emissionOrder, bodyPass, fists);
 			}
 			else {
 				RenderType material = ClientRenderCompatibility.isIrisShadowPass() ? shadowMaterial : fallbackMaterial;
@@ -644,10 +980,78 @@ public final class ModRenderTypes extends RenderType {
 		}
 	}
 
+	/** The type of {@link #standEmissiveQuads}. */
+	private static final class StandQuadsRenderType extends RenderType {
+		private final RenderType surfaceMaterial;
+		private final RenderType fallbackMaterial;
+		private final RenderType shadowMaterial;
+		private RenderType stateSetUp;
+
+		private StandQuadsRenderType(RenderType surfaceMaterial, RenderType fallbackMaterial, RenderType shadowMaterial) {
+			// Sorted when drawn: the queue orders surfaces by their depth, not by their distance.
+			super(surfaceMaterial.name + "_quads", surfaceMaterial.format(), surfaceMaterial.mode(),
+					surfaceMaterial.bufferSize(), surfaceMaterial.affectsCrumbling(), false, () -> {}, () -> {});
+			this.surfaceMaterial = surfaceMaterial;
+			this.fallbackMaterial = fallbackMaterial;
+			this.shadowMaterial = shadowMaterial;
+		}
+
+		@Override
+		public Optional<RenderType> outline() {
+			return fallbackMaterial.outline();
+		}
+
+		// As StandSurfaceRenderType's: for a renderer that draws this type without draw(MeshData).
+		@Override
+		public void setupRenderState() {
+			stateSetUp = unqueuedMaterial();
+			stateSetUp.setupRenderState();
+		}
+
+		@Override
+		public void clearRenderState() {
+			RenderType material = stateSetUp;
+			stateSetUp = null;
+			if (material != null) {
+				material.clearRenderState();
+			}
+		}
+
+		private RenderType unqueuedMaterial() {
+			return ClientRenderCompatibility.isIrisShadowPass() ? shadowMaterial : fallbackMaterial;
+		}
+
+		@Override
+		public void draw(MeshData meshData) {
+			if (shadowMaterial == NO_SHADOW && ClientRenderCompatibility.isIrisShadowPass()) {
+				meshData.close();
+				return;
+			}
+			ModShaders shaders = ModShaders.getInstance();
+			StandTranslucencyFramebuffer framebuffer = shaders != null ? shaders.standTranslucencyFramebuffer : null;
+			if (framebuffer != null && framebuffer.canResolveBodySurface()
+					&& !EntityMaskPostEffect.isCapturePass() && !ClientRenderCompatibility.isIrisShadowPass()) {
+				framebuffer.drawQuadSurfaces(meshData, surfaceMaterial, queueProgram(surfaceMaterial), fistIndexStorage());
+				return;
+			}
+			RenderType material = unqueuedMaterial();
+			try (meshData) {
+				meshData.sortQuads(fistIndexStorage(), RenderSystem.getVertexSorting());
+				try {
+					material.setupRenderState();
+					BufferUploader.drawWithShader(meshData);
+				}
+				finally {
+					material.clearRenderState();
+				}
+			}
+		}
+	}
+
 	private static boolean fistBatchMismatchReported;
 	private static ByteBufferBuilder fistIndices;
 
-	/** Where a fist batch's per-fist sorted indices go; they are freed with the mesh. */
+	/** Where the sorted indices of a fist batch or a quad mesh go; they are freed with the mesh. */
 	private static ByteBufferBuilder fistIndexStorage() {
 		RenderSystem.assertOnRenderThread();
 		if (fistIndices == null) {
@@ -656,14 +1060,72 @@ public final class ModRenderTypes extends RenderType {
 		return fistIndices;
 	}
 
+	/**
+	 * The shadow material of light, such as a glow or an effect that gives off its own light: a shader pack's shadow pass
+	 * draws nothing of it, so light casts no shadow on the ground. A renderer that sets the state up and draws without
+	 * draw(MeshData) has every write masked off.
+	 */
+	private static final class NoShadowRenderType extends RenderType {
+		private NoShadowRenderType() {
+			super(JojoMod.MOD_ID + ":no_shadow", DefaultVertexFormat.POSITION, VertexFormat.Mode.QUADS, 256, false, false,
+					NO_WRITE::setupRenderState, NO_WRITE::clearRenderState);
+		}
+
+		@Override
+		public void draw(MeshData meshData) {
+			meshData.close();
+		}
+	}
+
+	/** Stands in its materials for the swirl of this use, so that they and the surface type are the same ones in the next frame. */
+	private static final class SwirlSlot extends RenderType {
+		private final SurfaceShape queued;
+		/** The swirl drawn in this use (queuedSwirl). */
+		private RenderType swirl;
+
+		private SwirlSlot(SwirlKind kind) {
+			super(kind.name(), DefaultVertexFormat.NEW_ENTITY, kind.mode(), kind.bufferSize(), kind.affectsCrumbling(), true,
+					() -> {}, () -> {});
+			this.queued = queuedLayer(this);
+		}
+
+		@Override
+		public void setupRenderState() {
+			swirl.setupRenderState();
+		}
+
+		@Override
+		public void clearRenderState() {
+			swirl.clearRenderState();
+		}
+
+		@Override
+		public Optional<RenderType> outline() {
+			return swirl.outline();
+		}
+
+		@Override
+		public boolean isOutline() {
+			return swirl.isOutline();
+		}
+	}
+
+	private record SwirlKind(String name, Mode mode, int bufferSize, boolean affectsCrumbling) {}
+
 	/** What a surface type is drawn with and how it routes, as opposed to the per-use fields set by StandSurfaceRenderType.use. */
 	private record SurfaceShape(RenderType surfaceMaterial, RenderType ordinaryMaterial, RenderType fallbackMaterial,
 			RenderType shadowMaterial, boolean consolidate, boolean bodyPass, boolean nearestSurface,
 			boolean requiresSurfaceBody, Supplier<ShaderInstance> replayShader, boolean requiresQueuedBody,
 			boolean barrageBatch) {}
 
+	private record StandGlowState(Mode mode, int bufferSize, boolean sorted, boolean cull, boolean depthWrite) {}
+
 	private record StandTranslucentState(boolean outline, boolean cull, boolean nearestSurface, boolean isolatedOutput,
-			boolean coverageGlow, boolean depthWrite) {
+			boolean coverageGlow, boolean depthWrite, boolean unlit, boolean skinOverlay) {
+		private StandTranslucentState(boolean outline, boolean cull, boolean nearestSurface, boolean isolatedOutput,
+				boolean coverageGlow, boolean depthWrite) {
+			this(outline, cull, nearestSurface, isolatedOutput, coverageGlow, depthWrite, false, false);
+		}
 		private StandTranslucentState(boolean outline, boolean cull, boolean nearestSurface, boolean isolatedOutput,
 				boolean coverageGlow) {
 			this(outline, cull, nearestSurface, isolatedOutput, coverageGlow, true);
@@ -677,6 +1139,15 @@ public final class ModRenderTypes extends RenderType {
 
 		private StandTranslucentState(boolean outline, boolean cull, boolean nearestSurface) {
 			this(outline, cull, nearestSurface, nearestSurface);
+		}
+
+		private StandTranslucentState withUnlit(boolean unlit) {
+			return new StandTranslucentState(outline, cull, nearestSurface, isolatedOutput, coverageGlow, depthWrite, unlit,
+					skinOverlay);
+		}
+
+		private StandTranslucentState withSkinOverlay() {
+			return new StandTranslucentState(outline, cull, nearestSurface, isolatedOutput, coverageGlow, depthWrite, unlit, true);
 		}
 	}
 }

@@ -1,6 +1,8 @@
 package rotp.core.mechanics.standdisc;
 
 import java.util.List;
+import java.util.UUID;
+import java.util.function.Consumer;
 
 import javax.annotation.Nullable;
 
@@ -8,6 +10,7 @@ import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
+import rotp.core.core.JojoMod;
 import rotp.core.init.ModItemDataComponents;
 import rotp.core.init.ModItems;
 import rotp.core.powersystem.PowerClass;
@@ -18,6 +21,9 @@ import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.ServerDuplicateCounter;
 import rotp.core.subsystems.StoryPart;
+import rotp.core.subsystems.entity_playerwrapper.EntityAsPlayerWrapper;
+import rotp.core.subsystems.history.HistoryRuntime;
+import rotp.core.util.functions.ItemUtil;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
@@ -26,6 +32,8 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.dispenser.BlockSource;
 import net.minecraft.core.dispenser.DefaultDispenseItemBehavior;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -33,6 +41,8 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResultHolder;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySelector;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -40,11 +50,17 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.item.component.BundleContents;
 import net.minecraft.world.item.component.CustomData;
+import net.minecraft.world.item.component.ItemContainerContents;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.DispenserBlock;
 import net.minecraft.world.phys.AABB;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 
+@EventBusSubscriber(modid = JojoMod.MOD_ID)
 public class StandDiscItem extends Item {
 
 	public StandDiscItem(Properties properties) {
@@ -139,6 +155,10 @@ public class StandDiscItem extends Item {
 	public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
 		ItemStack discItem = player.getItemInHand(hand);
 		if (!level.isClientSide()) {
+			// hands that only pose as a player are gone after the click, and the Stand would be with them
+			if (player instanceof EntityAsPlayerWrapper) {
+				return refuse(player, discItem, Component.translatable("jojo.disc.cannot_use"));
+			}
 			StandWrittenOnDisc discStand = discItem.get(ModItemDataComponents.DISC_STAND.get());
 			if (discStand == null || !discStand.isValid()) {
 				return refuse(player, discItem, Component.translatable("jojo.disc.empty"));
@@ -184,17 +204,26 @@ public class StandDiscItem extends Item {
 					};
 					return refuse(player, discItem, Component.translatable(reason));
 				}
-				// Creative keeps the disc and makes none: the old Stand is uncounted, as 1.16 clear()
+				takePutOut(player, discItem);
+				// Creative keeps an unmarked copy and makes no replacement disc.
 				if (!player.getAbilities().instabuild) {
-					takePutOut(player, discItem);
 					discItem.shrink(1);
 					transition.previous().filter(StandInstance::standExists).ifPresent(prev -> {
-						ItemStack prevDisc = withStand(prev);
-						markPutOut(player, prevDisc);
-						ItemEntity discItemEntity = player.drop(prevDisc, false);
+						ItemStack previousDisc = withStand(prev);
+						markPutOut(player, previousDisc);
+						ItemEntity discItemEntity = toss(player, previousDisc);
 						if (discItemEntity != null) {
 							discItemEntity.setPickUpDelay(5);
 							discItemEntity.setTarget(player.getUUID());
+						}
+						else if (!previousDisc.isEmpty()) {
+							// A refused toss: the old Stand's disc takes the used disc's place.
+							if (discItem.isEmpty()) {
+								player.setItemInHand(hand, previousDisc);
+							}
+							else {
+								keep(player, previousDisc);
+							}
 						}
 					});
 				}
@@ -202,7 +231,8 @@ public class StandDiscItem extends Item {
 			else {
 				return refuse(player, discItem, Component.translatable("jojo.disc.cannot_use"));
 			}
-			return InteractionResultHolder.success(discItem);
+			// The hand's current stack: the caller empties the hand when the returned one is empty.
+			return InteractionResultHolder.success(player.getItemInHand(hand));
 		}
 		return InteractionResultHolder.consume(discItem);
 	}
@@ -226,37 +256,158 @@ public class StandDiscItem extends Item {
 		return disc;
 	}
 
-	// 1.16 WS_TAG: the disc holds a player's Stand that still counts as taken (standArrowMode)
+	// Only discs extracted from an existing holder get an identity.
 	public static final String PUT_OUT_TAG = "WSPutOut";
 
-	// 1.16 putOutStand = clear(false): a player's Stand moved onto this disc stays counted
+	/** Null when the disc could not be tossed and went into the dropper's inventory instead. */
+	@Nullable
+	public static ItemEntity dropPutOut(LivingEntity previousUser, Player dropper, StandInstance stand) {
+		ItemStack disc = withStand(stand);
+		markPutOut(previousUser, disc);
+		ItemEntity dropped = toss(dropper, disc);
+		if (dropped != null) {
+			// Left to the dropper: a dummy that takes the new disc stands where the old one lands.
+			dropped.setPickUpDelay(5);
+			dropped.setTarget(dropper.getUUID());
+		}
+		else if (!disc.isEmpty()) {
+			keep(dropper, disc);
+		}
+		return dropped;
+	}
+
+	// Null when a mod cancelled the toss or refused the item entity; the disc is then still to be placed.
+	@Nullable
+	private static ItemEntity toss(Player dropper, ItemStack disc) {
+		ItemEntity dropped = dropper.drop(disc, false);
+		return dropped != null && dropped.isAddedToLevel() ? dropped : null;
+	}
+
+	// The Stand on the disc must not be lost: the inventory if it has room, else the ground without the toss.
+	private static void keep(Player player, ItemStack disc) {
+		if (player.getInventory().getFreeSlot() >= 0 && player.getInventory().add(disc) && disc.isEmpty()) {
+			return;
+		}
+		if (!player.level().addFreshEntity(ItemUtil.dropAt(player, disc))) {
+			JojoMod.getLogger().error("Could not place the Stand disc {} of {}", disc, player.getScoreboardName());
+		}
+	}
+
 	public static void markPutOut(LivingEntity previousUser, ItemStack disc) {
 		MinecraftServer server = previousUser.getServer();
 		StandInstance stand = getStandInstance(disc);
-		if (server == null || !(previousUser instanceof ServerPlayer)
-				|| stand == null || stand.getStandId() == null || isPutOut(disc)) {
+		if (server == null || stand == null || stand.getStandId() == null || isPutOut(disc)) {
 			return;
 		}
-		CustomData.update(DataComponents.CUSTOM_DATA, disc, tag -> tag.putBoolean(PUT_OUT_TAG, true));
-		ServerDuplicateCounter.StandHolders.get(server).putOnDisc(stand.getStandId());
+		UUID discId = UUID.randomUUID();
+		CustomData.update(DataComponents.CUSTOM_DATA, disc, tag -> tag.putUUID(PUT_OUT_TAG, discId));
+		ServerDuplicateCounter.StandHolders.get(server).putOnDisc(discId, stand.getStandId());
+		HistoryRuntime history = HistoryRuntime.of(server);
+		if (history != null) {
+			history.items.putOnDisc(previousUser, disc);
+		}
 	}
 
 	public static boolean isPutOut(ItemStack disc) {
-		return disc.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag().getBoolean(PUT_OUT_TAG);
+		return isPutOut(disc.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag());
 	}
 
-	// 1.16 giveStandFromInstance(standExistedInWorld): call before the disc is used up;
-	// a disc without the tag (Creative tab, loot, /give) counts as a new Stand
+	/** @param customData what an item carries as {@link DataComponents#CUSTOM_DATA}, as saved */
+	public static boolean isPutOut(CompoundTag customData) {
+		return customData.hasUUID(PUT_OUT_TAG) || isLegacyPutOut(customData);
+	}
+
+	// r774 marked a disc with a boolean and counted its Stand without a record of the disc
+	private static boolean isLegacyPutOut(CompoundTag data) {
+		return data.getTagType(PUT_OUT_TAG) == Tag.TAG_BYTE && data.getBoolean(PUT_OUT_TAG);
+	}
+
 	public static void takePutOut(LivingEntity newUser, ItemStack disc) {
-		if (!isPutOut(disc)) {
+		retireDisc(newUser.getServer(), disc);
+	}
+
+	// Vanilla can move a remainder to another slot or empty it into an inventory before consuming its disc.
+	public static Consumer<ItemStack> craftingConsumption(@Nullable MinecraftServer server, List<ItemStack> remainders) {
+		if (server == null) return ignored -> {};
+		List<UUID> kept = null;
+		for (ItemStack stack : remainders) {
+			UUID id = discId(stack);
+			if (id != null) {
+				if (kept == null) kept = new java.util.ArrayList<>();
+				kept.add(id);
+			}
+		}
+		List<UUID> returned = kept == null ? List.of() : kept;
+		return removed -> {
+			UUID id = discId(removed);
+			if (id != null && !returned.contains(id)) retireDisc(server, removed);
+		};
+	}
+
+	/** {@link #discId(CompoundTag)} of a stack. */
+	@Nullable
+	public static UUID discId(ItemStack stack) {
+		if (!(stack.getItem() instanceof StandDiscItem)) return null;
+		return discId(stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag());
+	}
+
+	/**
+	 * The id under which {@link ServerDuplicateCounter.StandHolders} has a disc with the Stand of somebody it was taken
+	 * from; null for any other item, and for a disc from before they had ids.
+	 *
+	 * @param customData what an item carries as {@link DataComponents#CUSTOM_DATA}, as saved
+	 */
+	@Nullable
+	public static UUID discId(CompoundTag customData) {
+		return customData.hasUUID(PUT_OUT_TAG) ? customData.getUUID(PUT_OUT_TAG) : null;
+	}
+
+	private static void retireDisc(@Nullable MinecraftServer server, ItemStack disc) {
+		if (server == null) return;
+		CompoundTag data = disc.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
+		boolean legacy = isLegacyPutOut(data);
+		if (!data.hasUUID(PUT_OUT_TAG) && !legacy) return;
+		StandInstance stand = getStandInstance(disc);
+		if (stand == null) return;
+		ServerDuplicateCounter.StandHolders holders = ServerDuplicateCounter.StandHolders.get(server);
+		if (legacy) {
+			holders.takeUnidentifiedFromDisc(stand.getStandId());
+		}
+		else {
+			holders.takeFromDisc(data.getUUID(PUT_OUT_TAG), stand.getStandId());
+		}
+		CustomData.update(DataComponents.CUSTOM_DATA, disc, tag -> tag.remove(PUT_OUT_TAG));
+	}
+
+	@Override
+	public void onDestroyed(ItemEntity item, DamageSource damage) {
+		retireDisc(item.getServer(), item.getItem());
+	}
+
+	@SubscribeEvent
+	public static void onDiscLeftLevel(EntityLeaveLevelEvent event) {
+		if (!(event.getEntity() instanceof ItemEntity item) || item.level().isClientSide()) return;
+		// Pickup and container transfers also discard the entity. Check expiry after any lifespan extension.
+		Entity.RemovalReason reason = item.getRemovalReason();
+		if (reason == Entity.RemovalReason.KILLED || reason == Entity.RemovalReason.DISCARDED
+				&& (item.getAge() >= item.lifespan || item.getY() < item.level().getMinBuildHeight() - 64)) {
+			retireDiscsIn(item.getServer(), item.getItem());
+		}
+	}
+
+	// A shulker box or a bundle takes its discs with it; one destroyed by damage spills them first.
+	private static void retireDiscsIn(@Nullable MinecraftServer server, ItemStack stack) {
+		if (stack.getItem() instanceof StandDiscItem) {
+			retireDisc(server, stack);
 			return;
 		}
-		StandInstance stand = getStandInstance(disc);
-		CustomData.update(DataComponents.CUSTOM_DATA, disc, tag -> tag.remove(PUT_OUT_TAG));
-		MinecraftServer server = newUser.getServer();
-		// a mob holder keeps it taken, as 1.16 did
-		if (server != null && newUser instanceof ServerPlayer && stand != null && stand.getStandId() != null) {
-			ServerDuplicateCounter.StandHolders.get(server).takeFromDisc(stand.getStandId());
+		ItemContainerContents container = stack.get(DataComponents.CONTAINER);
+		if (container != null) {
+			for (ItemStack inner : container.nonEmptyItemsCopy()) retireDiscsIn(server, inner);
+		}
+		BundleContents bundle = stack.get(DataComponents.BUNDLE_CONTENTS);
+		if (bundle != null) {
+			for (ItemStack inner : bundle.itemsCopy()) retireDiscsIn(server, inner);
 		}
 	}
 

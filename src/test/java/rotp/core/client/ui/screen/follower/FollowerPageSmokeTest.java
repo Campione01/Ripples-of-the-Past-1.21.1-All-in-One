@@ -16,6 +16,7 @@ import rotp.core.api.creature.OrderParam;
 import rotp.core.api.creature.OrderResult;
 import rotp.core.api.creature.OrderView;
 import rotp.core.client.creature.ClientFollowerRoster;
+import rotp.core.client.ui.hamonkit.HamonWindow;
 import rotp.core.client.ui.utils.SearchQuery;
 import rotp.core.client.ui.utils.tooltip.TooltipParams;
 import rotp.core.config.client.screen.PaperKit;
@@ -33,6 +34,10 @@ public final class FollowerPageSmokeTest {
 	private static final Map<String, Runnable> CHECKS = new LinkedHashMap<>();
 	private static final ResourceLocation MR_PRESIDENT = ResourceLocation.fromNamespaceAndPath("jojo_ripples", "mr_president");
 	private static final ResourceLocation GOLD_EXPERIENCE = ResourceLocation.fromNamespaceAndPath("jojo_ripples", "gold_experience");
+	// a theme's colours as a row is given them: its text, its soft words, its heading for the counting time
+	private static final int STRONG = 0xE0E0E0;
+	private static final int SOFT = 0x909090;
+	private static final int ACCENT = 0xF0C040;
 
 	static {
 		CHECKS.put("verifyStandLine", FollowerPageSmokeTest::verifyStandLine);
@@ -50,7 +55,9 @@ public final class FollowerPageSmokeTest {
 		CHECKS.put("verifyRosterOrderStable", FollowerPageSmokeTest::verifyRosterOrderStable);
 		CHECKS.put("verifyVariantsAndStances", FollowerPageSmokeTest::verifyVariantsAndStances);
 		CHECKS.put("verifyShortLayouts", FollowerPageSmokeTest::verifyShortLayouts);
+		CHECKS.put("verifyWornSlots", FollowerPageSmokeTest::verifyWornSlots);
 		CHECKS.put("verifyServerChoices", FollowerPageSmokeTest::verifyServerChoices);
+		CHECKS.put("verifyHamonWindow", FollowerPageSmokeTest::verifyHamonWindow);
 	}
 
 	private FollowerPageSmokeTest() {}
@@ -107,8 +114,11 @@ public final class FollowerPageSmokeTest {
 		int[] presses = {0};
 		FollowerChoiceButton inForce = new FollowerChoiceButton(40, Component.literal("Fight"), true, () -> presses[0]++);
 		FollowerChoiceButton other = new FollowerChoiceButton(40, Component.literal("Idle"), false, () -> presses[0]++);
-		check(inForce.chosen() && !inForce.active, "the choice in force is pressed in and cannot be pressed again");
-		check(inForce.isPressed() && !other.isPressed(), "the choice in force is drawn as the paper's sunken button");
+		check(inForce.chosen() && !inForce.active, "the choice in force is greyed and cannot be pressed again");
+		check(!PaperKit.Action.class.isAssignableFrom(FollowerChoiceButton.class) && inForce.getHeight() == FollowerControls.HEIGHT,
+				"a choice is vanilla's button, as high as the others");
+		check(FollowerControls.HEIGHT == rotp.core.client.ui.hamonkit.HamonSearchField.HEIGHT,
+				"the buttons as high as vanilla's and the search box: " + FollowerControls.HEIGHT);
 		check(!other.chosen() && other.active, "another choice can be pressed");
 		inForce.mouseClicked(inForce.getX() + 2, inForce.getY() + 2, 0);
 		check(presses[0] == 0, "clicking the choice in force gives nothing");
@@ -119,8 +129,7 @@ public final class FollowerPageSmokeTest {
 		List<Component> texts = List.of(FollowerStandLine.of(standRow(MR_PRESIDENT, 840, 8, 0), 0).detail(),
 				FollowerStandLine.of(standRow(MR_PRESIDENT, -1, 0, 2), 0).detail(),
 				FollowerStandLine.of(standRow(MR_PRESIDENT, 840, 1, 0), 0).detail(),
-				Component.translatable("jojo_ripples.order.president_room"),
-				Component.translatable("jojo_ripples.order.president_room.desc"));
+				Component.translatable("jojo_ripples.order.president_room"));
 		for (String locale : List.of("en_us", "zh_tw", "zh_cn")) {
 			com.google.gson.JsonObject lang = langFile(locale);
 			for (Component text : texts) {
@@ -134,39 +143,39 @@ public final class FollowerPageSmokeTest {
 		}
 	}
 
-	// The overall panel's rows: a picked one gets its frame's white ring, one away from its owner sinks into its slot;
-	// under the name plain words in their colours (no flat tags), the time icon before the counting time; the line ends
-	// at the first part that does not fit; the page and remove buttons are the core's paper buttons.
+	// The overall panel's rows, as Choose Lifeform's: each in a Hamon slot, gold while picked, closed for one that takes
+	// no orders (away from its owner, or permanent); under the name plain words in the theme's colours (no flat tags),
+	// the time icon before the counting time; the line ends at the first part that does not fit; the page and remove
+	// buttons are vanilla's.
 	private static void verifyRosterLine() {
-		FollowerRosterLine.Look picked = FollowerRosterLine.look(true, true);
-		check(picked.chosenRing() && !picked.faded(), "a picked follower: white ring, not faded");
-		FollowerRosterLine.Look away = FollowerRosterLine.look(false, false);
-		check(!away.chosenRing() && away.faded(), "a follower away from its owner: faded, no ring");
-		check(FollowerRosterList.PORTRAIT == FollowerRosterList.FRAME - 6, "the portrait fills the frame's well");
+		check(FollowerRosterLine.slot(true, true) == HamonWindow.Slot.CHOSEN, "a picked follower: its slot in gold");
+		check(FollowerRosterLine.slot(false, true) == HamonWindow.Slot.OPEN, "one that may be picked: an open slot");
+		check(FollowerRosterLine.slot(false, false) == HamonWindow.Slot.CLOSED, "one away or permanent: a closed slot");
+		check(FollowerRosterLine.slot(true, false) == HamonWindow.Slot.CLOSED, "one picked that went away: closed, not gold");
+		check(FollowerRosterList.ROW_HEIGHT == rotp.core.client.ui.hamonkit.HamonLayout.SLOT_PITCH,
+				"the rows a slot's pitch apart, as Choose Lifeform's");
 
-		int strong = PaperKit.INK;
-		int soft = PaperKit.INK_SOFT;
 		FollowerRow counting = new FollowerRow(new UUID(3, 3), 42, ResourceLocation.withDefaultNamespace("cat"), null,
 				GOLD_EXPERIENCE, 10F, 10F, ResourceLocation.withDefaultNamespace("overworld"), Vec3.ZERO, true, true,
 				FollowerMode.FIGHT, null, List.of(), List.of(), 0, false, 1200L, 6000L, false);
-		List<FollowerRosterLine.Segment> line = FollowerRosterLine.segments(counting, 200L, strong, soft);
+		List<FollowerRosterLine.Segment> line = FollowerRosterLine.segments(counting, 200L, STRONG, SOFT, ACCENT);
 		check(line.size() == 4, "age, counting, following, mode: " + line.size());
-		check(key(line.get(0).text()).equals("jojo_ripples.followers.age") && line.get(0).color() == soft, "age first, soft");
+		check(key(line.get(0).text()).equals("jojo_ripples.followers.age") && line.get(0).color() == SOFT, "age first, soft");
 		Component counts = line.get(1).text();
 		check(literal(counts).startsWith(String.valueOf(rotp.core.client.textsymbols.IconSymbols.TIME))
-				&& line.get(1).color() == PaperKit.ACCENT, "the counting time: the time icon, purple words");
+				&& line.get(1).color() == ACCENT, "the counting time: the time icon, in the accent");
 		TranslatableContents countsWords = translatable(counts);
 		check(countsWords != null && countsWords.getKey().equals("jojo_ripples.followers.counts")
 				&& "4:50".equals(countsWords.getArgs()[0]), "it counts on from the row: 6000 - 200 ticks = 4:50");
-		check(key(line.get(2).text()).equals("jojo_ripples.followers.following") && line.get(2).color() == soft, "following");
-		check(key(line.get(3).text()).equals(FollowerMode.FIGHT.translationKey()) && line.get(3).color() == soft, "its mode");
+		check(key(line.get(2).text()).equals("jojo_ripples.followers.following") && line.get(2).color() == SOFT, "following");
+		check(key(line.get(3).text()).equals(FollowerMode.FIGHT.translationKey()) && line.get(3).color() == SOFT, "its mode");
 
 		FollowerRow permanent = new FollowerRow(new UUID(4, 4), -1, ResourceLocation.withDefaultNamespace("cow"), null,
 				GOLD_EXPERIENCE, 10F, 10F, ResourceLocation.withDefaultNamespace("overworld"), Vec3.ZERO, false, false,
 				FollowerMode.IDLE, null, List.of(), List.of(), 0, false, 9000L, -1L, true);
-		List<FollowerRosterLine.Segment> still = FollowerRosterLine.segments(permanent, 0L, strong, soft);
+		List<FollowerRosterLine.Segment> still = FollowerRosterLine.segments(permanent, 0L, STRONG, SOFT, ACCENT);
 		check(still.size() == 2 && key(still.get(1).text()).equals("jojo_ripples.followers.permanent")
-				&& still.get(1).color() == PaperKit.INK_FAINT, "a permanent lifeform: its age and a faint \"permanent\"");
+				&& still.get(1).color() == SOFT, "a permanent lifeform: its age and a soft \"permanent\"");
 
 		check(FollowerRosterLine.fitting(new int[] {30, 40, 20}, 0, 80, 6) == 2, "30, then 6 + 40 end at 76; 20 more does not fit");
 		check(FollowerRosterLine.fitting(new int[] {30, 60, 5}, 0, 80, 6) == 1,
@@ -178,15 +187,16 @@ public final class FollowerPageSmokeTest {
 		for (java.lang.reflect.Method method : FollowerRosterList.Entry.class.getDeclaredMethods()) {
 			check(!method.getName().equals("pill"), "the rows draw no flat tags any more");
 		}
-		int paperButtons = 0;
+		int sideButtons = 0;
 		for (Class<?> inner : FollowerRosterList.Entry.class.getDeclaredClasses()) {
 			if (inner.getSimpleName().equals("PageButton") || inner.getSimpleName().equals("ForgetButton")) {
-				check(rotp.core.client.ui.screen_jojomenu.PaperButton.class.isAssignableFrom(inner),
-						inner.getSimpleName() + " must be the core's paper button");
-				paperButtons++;
+				check(net.minecraft.client.gui.components.Button.class.isAssignableFrom(inner)
+						&& !rotp.core.client.ui.screen_jojomenu.PaperButton.class.isAssignableFrom(inner),
+						inner.getSimpleName() + " must be vanilla's button");
+				sideButtons++;
 			}
 		}
-		check(paperButtons == 2, "the page and remove buttons: " + paperButtons);
+		check(sideButtons == 2, "the page and remove buttons: " + sideButtons);
 	}
 
 	// An order given in a named mode shows the mode after its name, with or without its countdown; a mode an add-on wrote
@@ -230,9 +240,9 @@ public final class FollowerPageSmokeTest {
 		UUID creature = new UUID(5, 6);
 		FollowerControls controls = new FollowerControls(() -> {}, () -> {});
 		try {
-			ClientFollowerRoster.receive(false, List.of(poseRow(creature, "on_approach")), null, false);
+			ClientFollowerRoster.receive(false, List.of(poseRow(creature, "on_approach")), null);
 			String displayedKey = controls.key(List.of(ClientFollowerRoster.row(creature)));
-			ClientFollowerRoster.receive(false, List.of(poseRow(creature, "on_order")), OrderResult.ordered(1).message(), false);
+			ClientFollowerRoster.receive(false, List.of(poseRow(creature, "on_order")), OrderResult.ordered(1).message());
 			String acknowledgedKey = controls.key(List.of(ClientFollowerRoster.row(creature)));
 			check(!displayedKey.equals(acknowledgedKey),
 					"the acknowledged on_order mode must invalidate the open follower page's on_approach chip");
@@ -254,28 +264,28 @@ public final class FollowerPageSmokeTest {
 	// The overall panel's rows show a follower's Stand: the gene copy's time and points as the lifeform menu says them, a
 	// Stand-bearer's Resolve, and a counting lifeform's points; the Stand's head and name share line one with the title.
 	private static void verifyRosterStand() {
-		int strong = PaperKit.INK;
-		int soft = PaperKit.INK_SOFT;
+		int strong = STRONG;
+		int soft = SOFT;
 		FollowerRow copy = standRow(MR_PRESIDENT, 840, 8, 1);
-		List<FollowerRosterLine.Segment> copyLine = FollowerRosterLine.segments(copy, 40L, strong, soft);
+		List<FollowerRosterLine.Segment> copyLine = FollowerRosterLine.segments(copy, 40L, strong, soft, ACCENT);
 		Component copyTime = copyLine.get(1).text();
 		TranslatableContents copyWords = translatable(copyTime);
 		check(copyWords != null && copyWords.getKey().equals("jojo_ripples.lifeform_points.menu.copy")
-				&& "0:40".equals(copyWords.getArgs()[0]) && copyLine.get(1).color() == PaperKit.ACCENT,
-				"a gene copy: the lifeform menu's \"gene · 0:40 left\", 840 - 40 ticks, purple: " + copyWords);
+				&& "0:40".equals(copyWords.getArgs()[0]) && copyLine.get(1).color() == ACCENT,
+				"a gene copy: the lifeform menu's \"gene · 0:40 left\", 840 - 40 ticks, in the accent: " + copyWords);
 		check(all(copyTime).stream().anyMatch(words -> words.getKey().equals("jojo_ripples.lifeform_points.points")
 				&& Integer.valueOf(8).equals(words.getArgs()[0])), "a gene copy's line holds its 8 points");
 		check(copyLine.stream().noneMatch(segment -> key(segment.text()).equals("jojo_ripples.followers.stand.resolve")),
 				"a gene copy's line has no Resolve (its tooltip has it)");
 
 		FollowerRow bearer = standRow(MR_PRESIDENT, -1, 0, 2);
-		List<FollowerRosterLine.Segment> bearerLine = FollowerRosterLine.segments(bearer, 0L, strong, soft);
+		List<FollowerRosterLine.Segment> bearerLine = FollowerRosterLine.segments(bearer, 0L, strong, soft, ACCENT);
 		check(bearerLine.size() == 3, "age, Resolve, following: " + bearerLine.size());
 		TranslatableContents resolve = translatable(bearerLine.get(1).text());
 		check(resolve != null && resolve.getKey().equals("jojo_ripples.followers.stand.resolve")
 				&& Integer.valueOf(2).equals(resolve.getArgs()[0]) && bearerLine.get(1).color() == soft,
 				"a Stand-bearer that is no copy: its Stand's Resolve 2, soft: " + resolve);
-		check(FollowerRosterLine.segments(row(new UUID(9, 9), FollowerMode.IDLE), 0L, strong, soft).stream()
+		check(FollowerRosterLine.segments(row(new UUID(9, 9), FollowerMode.IDLE), 0L, strong, soft, ACCENT).stream()
 				.noneMatch(segment -> key(segment.text()).equals("jojo_ripples.followers.stand.resolve")),
 				"no Stand, no Resolve");
 
@@ -345,12 +355,12 @@ public final class FollowerPageSmokeTest {
 	}
 
 	// A row's tooltip says what the line cannot fit: its Stand and Resolve, the points it holds, its health, where it is,
-	// its settings, and last what a click does.
+	// its settings, and last what limits it; it no longer tells what a click does.
 	private static void verifyRowTooltip() {
 		Component title = Component.literal("Coco Jumbo");
 		Component place = Component.literal("Overworld, at 1 2 3");
 		java.util.function.Function<ResourceLocation, Component> standName = id -> Component.literal("Mr. President");
-		List<Component> copy = FollowerTooltips.row(standRow(MR_PRESIDENT, 840, 8, 1), 40L, title, standName, place, false);
+		List<Component> copy = FollowerTooltips.row(standRow(MR_PRESIDENT, 840, 8, 1), 40L, title, standName, place);
 		check(copy.get(0) == title, "the title first");
 		TranslatableContents stand = translatable(copy.get(1));
 		check(stand != null && stand.getKey().equals("jojo_ripples.followers.tooltip.stand")
@@ -361,38 +371,35 @@ public final class FollowerPageSmokeTest {
 				&& "0:40".equals(holds.getArgs()[1]), "a gene copy holds its points until it turns back, 0:40: " + holds);
 		check(key(copy.get(3)).equals("jojo_ripples.followers.tooltip.health"), "its health");
 		check(copy.contains(place), "where it is");
-		check(key(copy.get(copy.size() - 2)).equals("jojo_ripples.followers.following"), "that it follows");
-		check(key(copy.get(copy.size() - 1)).equals("jojo_ripples.followers.tooltip.pick"), "last: a click picks it");
-		check(key(FollowerTooltips.hint(standRow(MR_PRESIDENT, -1, 0, 0), true)).equals("jojo_ripples.followers.tooltip.unpick"),
-				"a picked one: a click drops it");
+		check(copy.get(copy.size() - 2) == place, "its settings right after where it is");
+		check(key(copy.get(copy.size() - 1)).equals("jojo_ripples.followers.following"), "last: that it follows, no click hint");
+		check(FollowerTooltips.limit(standRow(MR_PRESIDENT, -1, 0, 0)) == null, "one near and not permanent: no limit line");
 
 		FollowerRow dinosaur = new FollowerRow(new UUID(14, 14), 42, ResourceLocation.fromNamespaceAndPath("scary_monsters", "raptor"),
 				null, null, 0F, 0F, ResourceLocation.withDefaultNamespace("overworld"), Vec3.ZERO, true, false, FollowerMode.IDLE,
 				null, List.of(), List.of(), 0);
-		List<Component> plain = FollowerTooltips.row(dinosaur, 0L, title, standName, place, false);
-		check(plain.size() == 3 && plain.get(1) == place, "no Stand, no points, no health known: title, place, hint: " + plain.size());
+		List<Component> plain = FollowerTooltips.row(dinosaur, 0L, title, standName, place);
+		check(plain.size() == 2 && plain.get(1) == place, "no Stand, no points, no health known: title, place: " + plain.size());
 
 		FollowerRow permanent = new FollowerRow(new UUID(4, 4), -1, ResourceLocation.withDefaultNamespace("cow"), null,
 				GOLD_EXPERIENCE, 10F, 10F, ResourceLocation.withDefaultNamespace("overworld"), Vec3.ZERO, true, false,
 				FollowerMode.IDLE, null, List.of(), List.of(), 0, false, 9000L, -1L, true);
-		List<Component> still = FollowerTooltips.row(permanent, 0L, title, standName, place, false);
-		check(still.stream().anyMatch(line -> key(line).equals("jojo_ripples.lifeforms.tooltip.holds_none")),
-				"a permanent lifeform holds no points any more");
-		check(key(still.get(still.size() - 1)).equals("jojo_ripples.followers.forget.tooltip"),
-				"a permanent lifeform: view only, it may only be taken off");
+		List<Component> still = FollowerTooltips.row(permanent, 0L, title, standName, place);
+		check(still.size() == 3 && key(still.get(1)).equals("jojo_ripples.followers.tooltip.health") && still.get(2) == place,
+				"a permanent lifeform holds no points and has no limit to tell: title, health, place: " + still);
 		FollowerRow away = new FollowerRow(new UUID(13, 13), -1, ResourceLocation.withDefaultNamespace("cat"), null, null, 10F,
 				10F, ResourceLocation.withDefaultNamespace("overworld"), Vec3.ZERO, false, false, FollowerMode.IDLE, null,
 				List.of(), List.of(), 0);
-		check(key(FollowerTooltips.hint(away, false)).equals("jojo_ripples.followers.tooltip.away"),
+		check(key(FollowerTooltips.limit(away)).equals("jojo_ripples.followers.tooltip.away"),
 				"one away: it takes no orders until loaded");
 
 		List<Component> colored = FollowerTooltips.colored(copy);
-		check(colored.get(0).getStyle().getColor().getValue() == (PaperKit.INK & 0xFFFFFF)
-				&& colored.get(1).getStyle().getColor().getValue() == (PaperKit.INK_SOFT & 0xFFFFFF)
-				&& colored.get(colored.size() - 1).getStyle().getColor().getValue() == (PaperKit.INK_FAINT & 0xFFFFFF),
-				"on paper: the title in ink, the rest softer, the hint faint");
-		check(FollowerTooltips.ink(Component.literal("x")).getStyle().getColor().getValue() == (PaperKit.INK & 0xFFFFFF),
-				"a button's tooltip in ink, for the paper");
+		int white = net.minecraft.ChatFormatting.WHITE.getColor();
+		int gray = net.minecraft.ChatFormatting.GRAY.getColor();
+		check(colored.get(0).getStyle().getColor().getValue() == white
+				&& colored.get(1).getStyle().getColor().getValue() == gray
+				&& colored.get(colored.size() - 1).getStyle().getColor().getValue() == gray,
+				"vanilla's tooltip, as the lifeform menu's: the title white, the rest grey");
 	}
 
 	// R773 G5-D10: a gene copy carries its kind's name as its own name, and its row read "狼  狼". A row shows its own
@@ -412,7 +419,7 @@ public final class FollowerPageSmokeTest {
 		FollowerRosterList.Title named = FollowerRosterList.title(Component.literal("Rex"), () -> wolf);
 		check(named.name().getString().equals("Rex") && named.kind() != null && named.kind().getString().equals("狼"),
 				"a name that differs from the kind's shows both: \"" + named.line(0).getString() + "\"");
-		check(named.line(PaperKit.INK_SOFT).getString().equals("Rex  狼"), "the tooltip reads both on one line");
+		check(named.line(FollowerTooltips.KIND).getString().equals("Rex  狼"), "the tooltip reads both on one line");
 		FollowerRosterList.Title unnamed = FollowerRosterList.title(null, () -> wolf);
 		check(unnamed.kind() == null && unnamed.name().getString().equals("狼"), "a follower without a name shows its kind");
 		FollowerRosterList.Title blank = FollowerRosterList.title(Component.literal(" "), () -> wolf);
@@ -439,8 +446,8 @@ public final class FollowerPageSmokeTest {
 	// The panel's new words and the Arrow's in English and both Chinese, with as many values as they are given; zh_tw has
 	// every Arrow line zh_cn has.
 	private static void verifyPanelWords() {
-		List<String> keys = List.of("search", "no_match", "order_mode", "mode_default", "tooltip.stand", "tooltip.health",
-				"tooltip.place", "tooltip.pick", "tooltip.unpick", "tooltip.away");
+		List<String> keys = List.of("search", "order_mode", "mode_default", "tooltip.stand", "tooltip.health",
+				"tooltip.place", "tooltip.away");
 		com.google.gson.JsonObject en = langFile("en_us");
 		for (String locale : List.of("en_us", "zh_tw", "zh_cn")) {
 			com.google.gson.JsonObject lang = langFile(locale);
@@ -488,15 +495,37 @@ public final class FollowerPageSmokeTest {
 			check(lang.has("jojo_ripples.followers.variants.parent_at_birth")
 					&& placeholders(lang.get("jojo_ripples.followers.variants.parent_at_birth").getAsString()) == 1,
 					locale + " misses the before-birth line");
-			check(lang.get("jojo_ripples.order.ordered").getAsString().matches(".*%s\\s*(followers|個隨從|个随从).*"),
-					locale + " says what the order went to: " + lang.get("jojo_ripples.order.ordered"));
 		}
 	}
 
 	// P-FOL-04: a short roster keeps rows for its list and scrolls the orders; a narrow page drops the preview and narrows,
 	// a tall one stops at the screen's foot and scrolls; a timed order's cancel counts down in place
+	// what the creature wears is in its own window's inside (9 in from its sides, 18 from its top, 9 from its foot), clear of
+	// the container, for every number of slots a panel may show
+	private static void verifyWornSlots() {
+		int slot = 20;
+		for (boolean preview : new boolean[] {true, false}) {
+			int window = preview ? 56 : 38;
+			for (int rows : new int[] {0, 2}) {
+				int height = 18 + rows * 18 + 14 + 76 + 6;
+				for (int count = 1; count <= rotp.core.api.creature.CreatureWornSlots.MAX_SHOWN; count++) {
+					java.util.Set<List<Integer>> places = new java.util.HashSet<>();
+					for (int i = 0; i < count; i++) {
+						int[] box = FollowerPanelScreen.wornBox(i, count, preview, height);
+						places.add(List.of(box[0], box[1]));
+						check(box[0] >= -4 - window + 9 && box[0] + slot <= -4 - 9 && box[1] >= 18 && box[1] + slot <= height - 9,
+								"worn slot " + i + " of " + count + (preview ? "" : " in the strip") + " leaves its window: " + java.util.Arrays.toString(box));
+					}
+					check(places.size() == count, count + " worn slots lie on each other: " + places);
+				}
+			}
+		}
+		int[] one = FollowerPanelScreen.wornBox(0, 1, true, 114);
+		check(one[0] - (-60 + 9) == -13 - (one[0] + slot), "a single worn slot is not in the middle under the creature: " + one[0]);
+	}
+
 	private static void verifyShortLayouts() {
-		int control = rotp.core.config.client.screen.PaperKit.CONTROL_HEIGHT;
+		int control = FollowerControls.HEIGHT;
 		int keep = FollowerRosterScreen.MIN_LIST_ROWS * FollowerRosterList.ROW_HEIGHT;
 		check(FollowerRosterScreen.ordersRoom(50, 300, 40) == 40, "orders that fit get all they need");
 		check(FollowerRosterScreen.ordersRoom(50, 300, 0) == 0, "no orders, no room");
@@ -507,12 +536,15 @@ public final class FollowerPageSmokeTest {
 				"the orders scroll by what does not fit");
 		check(FollowerScrollArea.inside(10, control, 10, 10 + control) && !FollowerScrollArea.inside(9, control, 10, 40)
 				&& !FollowerScrollArea.inside(30, control, 10, 40), "a button half out of the window is shown");
-		int[] wide = FollowerPanelScreen.across(500, 176);
+		int[] wide = FollowerPanelScreen.across(500, 176, false);
 		check(wide[0] == 1 && wide[1] == 156, "a wide screen shows the whole page");
-		int[] mid = FollowerPanelScreen.across(320, 176);
+		int[] mid = FollowerPanelScreen.across(320, 176, false);
 		check(mid[0] == 0 && 176 + 4 + mid[1] <= 312, "a narrow screen drops the preview and fits the right page: " + mid[1]);
-		int[] tight = FollowerPanelScreen.across(200, 176);
+		int[] tight = FollowerPanelScreen.across(200, 176, false);
 		check(tight[0] == 0 && tight[1] >= 100, "the right page narrows past its least");
+		int[] worn = FollowerPanelScreen.across(320, 176, true);
+		check(worn[0] == 0 && 38 + 4 + 176 + 4 + worn[1] <= 312, "the worn slots' strip does not fit a narrow screen: " + worn[1]);
+		check(FollowerPanelScreen.across(480, 176, true)[0] == 1, "at 480 the creature is hidden");
 		check(FollowerPanelScreen.sideRoom(240, 20, 150) == 216 && FollowerPanelScreen.sideRoom(100, 20, 150) == 150,
 				"the right page grows past the screen's foot");
 		String panel = followerSource("src/main/java/rotp/core/client/ui/screen/follower/FollowerPanelScreen.java").replaceAll("\\s+", "");
@@ -562,7 +594,7 @@ public final class FollowerPageSmokeTest {
 		check(roster.contains("controls.open(minecraft.player);") && panel.contains("controls.open(minecraft.player);")
 				&& roster.contains("controls.close();") && panel.contains("controls.close();"),
 				"a panel does not keep its own aim, or keeps another panel's choices");
-		check(roster.contains("PacketDistributor.sendToServer(ClFollowerPanelPacket.clearSquad())")
+		check(roster.contains("FollowerControls.send(ClFollowerPanelPacket.clearSquad())")
 				&& roster.contains("squadShown=!ClientCreatureSquad.isEmpty();"), "the roster cannot empty the squad");
 		for (String locale : List.of("en_us", "zh_tw", "zh_cn")) {
 			com.google.gson.JsonObject lang = langFile(locale);
@@ -572,8 +604,52 @@ public final class FollowerPageSmokeTest {
 			}
 			check(placeholders(lang.get("jojo_ripples.followers.aimed_destination").getAsString()) == 3,
 					locale + " aimed_destination");
-			check(lang.get("jojo_ripples.skill.command_lifeform.desc").getAsString().split("\n").length == 2,
-					locale + " Order does not say Sneak + Order opens the panel");
+		}
+	}
+
+	// R775 B2/B3: both panels in the Hamon window as Choose Lifeform's: its inside, frame, tabs and title, its search box,
+	// slots for the rows, its scroll bar, vanilla's buttons, slider and tooltips; the follower page keeps vanilla's chest
+	// panel under its item slots, the inventory part where the menu puts the inventory
+	private static void verifyHamonWindow() {
+		String root = "src/main/java/rotp/core/client/ui/screen/follower/";
+		String roster = followerSource(root + "FollowerRosterScreen.java").replaceAll("\\s+", "");
+		check(roster.contains("HamonWindow.inside(graphics,theme,window.inside());")
+				&& roster.contains("HamonWindow.frame(graphics,theme,window);") && roster.contains("renderTabs(graphics,this,theme);")
+				&& roster.contains("HamonWindow.title(graphics,font,title,window);")
+				&& roster.contains("renderTabTooltip(graphics,this,mouseX,mouseY,false);"),
+				"the roster is not drawn in the Hamon window with its tabs and vanilla's tab tooltips");
+		check(roster.contains("newHamonSearchField(font,Component.translatable(TEXT+\"search\"))")
+				&& roster.contains("HoverTip.vanilla()"), "the roster's search or hover box is not the Hamon window's");
+		String list = followerSource(root + "FollowerRosterList.java").replaceAll("\\s+", "");
+		check(list.contains("extendsHamonList<FollowerRosterList.Entry>")
+				&& list.contains("HamonWindow.slot(graphics,theme,left,slotY,FollowerRosterLine.slot(screen.isPicked(row),row.orderable()));")
+				&& list.contains("LifeformSlotIcon.render(graphics,subtype(row),screen.liveEntity(row),left,slotY);"),
+				"the roster's rows are not creatures in Hamon slots");
+		String panel = followerSource(root + "FollowerPanelScreen.java").replaceAll("\\s+", "");
+		check(panel.contains("HamonWindow.frame(graphics,theme,page);") && panel.contains("HamonWindow.frame(graphics,theme,preview);")
+				&& panel.contains("HoverTip.vanilla()"), "the follower page and its creature are not in Hamon windows");
+		String area = followerSource(root + "FollowerScrollArea.java").replaceAll("\\s+", "");
+		check(area.contains("grip.renderHamon(graphics,theme);"), "the orders do not scroll by the Hamon window's bar");
+		String controls = followerSource(root + "FollowerControls.java").replaceAll("\\s+", "");
+		check(controls.contains("returnButton.builder(label,pressed->press.run()).bounds(0,0,font.width(label)+12,HEIGHT).build();"),
+				"the panels' buttons are not vanilla's");
+		check(!followerSource(root + "FollowerTimeSlider.java").contains("renderWidget("), "the time slider is not vanilla's");
+		for (String file : List.of("FollowerRosterScreen.java", "FollowerRosterList.java", "FollowerPanelScreen.java",
+				"FollowerScrollArea.java", "FollowerControls.java", "FollowerChoiceButton.java", "FollowerTimeSlider.java",
+				"FollowerTooltips.java", "FollowerRosterLine.java")) {
+			String source = followerSource(root + file);
+			for (String paper : List.of("PaperKit.WINDOW", "PaperKit.INK", "PaperKit.ACCENT", "PaperKit.Action", "PaperKit.Field",
+					"PaperKit.CONTROL_HEIGHT", "PaperKit.scroll", "TooltipParams", "LifeformClearButton", "LifeformFrame",
+					"HoverTip.onPaper")) {
+				check(!source.contains(paper), file + " still draws on paper: " + paper);
+			}
+		}
+		for (int rows = 0; rows <= 3; rows++) {
+			int firstSlot = 18 + rows * 18 + 14;
+			check(FollowerPanelScreen.inventoryPanelY(rows) + 13 == firstSlot - 1,
+					rows + " rows: the chest panel's inventory holes are not under the menu's inventory slots");
+			check(FollowerPanelScreen.inventoryPanelY(rows) + FollowerPanelScreen.CHEST_INVENTORY == firstSlot + 76 + 6,
+					rows + " rows: the chest panel does not end at the page's foot");
 		}
 	}
 

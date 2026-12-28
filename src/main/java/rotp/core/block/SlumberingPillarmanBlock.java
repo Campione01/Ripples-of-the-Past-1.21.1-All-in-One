@@ -144,7 +144,9 @@ public class SlumberingPillarmanBlock extends HorizontalDirectionalBlock impleme
 		}
 		if (PillarmanAbsorptionAbility.dealAbsorptionDamage(livingEntity, DAMAGE_AMOUNT, damageSource)) {
 			livingEntity.addEffect(new MobEffectInstance(ModStatusEffects.STUN, 10));
-			BlockEntity blockEntity = level.getBlockEntity(posByPart(state, pos, PART_WITH_BLOCK_ENTITY));
+			BlockPos source = posByPart(state, pos, PART_WITH_BLOCK_ENTITY);
+			if (level.getChunkSource().getChunkNow(source.getX() >> 4, source.getZ() >> 4) == null) return;
+			BlockEntity blockEntity = level.getBlockEntity(source);
 			if (blockEntity instanceof SlumberingPillarmanBlockEntity slumberingPillarman) {
 				slumberingPillarman.incAbsorbed();
 			}

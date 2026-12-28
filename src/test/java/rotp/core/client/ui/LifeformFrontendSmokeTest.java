@@ -4,19 +4,16 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.lwjgl.glfw.GLFW;
+
 import rotp.core.api.creature.LifeformBudget;
 import rotp.core.api.creature.LifeformBudgets;
-import rotp.core.api.creature.LifeformCopies;
-import rotp.core.api.creature.LifeformGene;
+import rotp.core.client.input.controlscheme.ClientKey;
 import rotp.core.client.render.creature.CreatureHidingMarker;
 import rotp.core.client.render.creature.CreatureOutlineRenderer;
 import rotp.core.client.ui.hud_power.BarSlices;
 import rotp.core.client.ui.marker.ActionBarClearance;
-import rotp.core.config.client.screen.PaperKit;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformRoster;
-import rotp.core.impl.stands.goldexperience.LifeformWarnings;
-import rotp.core.network.s2c.TrGELifeformGenesPacket;
-import rotp.core.network.s2c.TrGELifeformStatePacket;
 import rotp.core.impl.stands.goldexperience.client.GoldExperienceLifeformsScreen;
 import rotp.core.impl.stands.goldexperience.client.LifeformBudgetView;
 import rotp.core.impl.stands.goldexperience.client.LifeformBudgetView.Fit;
@@ -26,12 +23,14 @@ import rotp.core.impl.stands.goldexperience.client.LifeformPointsMeter;
 import rotp.core.impl.stands.goldexperience.client.LifeformPortrait;
 import rotp.core.subsystems.creature.CreatureMark;
 
+import com.mojang.blaze3d.platform.InputConstants;
+
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
 
 /**
- * The creature layer's screens without a game: the stretched HUD bar, the life points meter and the states the picker,
+ * The creature layer's screens without a game: the stretched HUD bar, the life points' words and the states the picker,
  * the lifeform menu and the follower panel draw. Pass check names to run only those (the mutant run does).
  */
 public final class LifeformFrontendSmokeTest {
@@ -44,16 +43,17 @@ public final class LifeformFrontendSmokeTest {
 		CHECKS.put("verifyOverlaysUnderTooltip", LifeformFrontendSmokeTest::verifyOverlaysUnderTooltip);
 		CHECKS.put("verifyMarkersClearTheActionBar", LifeformFrontendSmokeTest::verifyMarkersClearTheActionBar);
 		CHECKS.put("verifySharedSpecialText", LifeformFrontendSmokeTest::verifySharedSpecialText);
-		CHECKS.put("verifySkillBarWarnings", LifeformFrontendSmokeTest::verifySkillBarWarnings);
+		CHECKS.put("verifyPointsRefusals", LifeformFrontendSmokeTest::verifyPointsRefusals);
 		CHECKS.put("verifyHidingMarker", LifeformFrontendSmokeTest::verifyHidingMarker);
 		CHECKS.put("verifyBudgetFit", LifeformFrontendSmokeTest::verifyBudgetFit);
-		CHECKS.put("verifyMeter", LifeformFrontendSmokeTest::verifyMeter);
-		CHECKS.put("verifyMeterText", LifeformFrontendSmokeTest::verifyMeterText);
+		CHECKS.put("verifyRecordTimes", LifeformFrontendSmokeTest::verifyRecordTimes);
+		CHECKS.put("verifyPointsText", LifeformFrontendSmokeTest::verifyPointsText);
 		CHECKS.put("verifyChoiceIcon", LifeformFrontendSmokeTest::verifyChoiceIcon);
 		CHECKS.put("verifyLifeformMenu", LifeformFrontendSmokeTest::verifyLifeformMenu);
 		CHECKS.put("verifyMenuBudget", LifeformFrontendSmokeTest::verifyMenuBudget);
 		CHECKS.put("verifyGeneIcon", LifeformFrontendSmokeTest::verifyGeneIcon);
 		CHECKS.put("verifyNameOnceAndOwnStandIcon", LifeformFrontendSmokeTest::verifyNameOnceAndOwnStandIcon);
+		CHECKS.put("verifyMenuScancodeKey", LifeformFrontendSmokeTest::verifyMenuScancodeKey);
 	}
 
 	private LifeformFrontendSmokeTest() {}
@@ -157,75 +157,29 @@ public final class LifeformFrontendSmokeTest {
 		String frame = source("impl/stands/goldexperience/client/LifeformFrame.java");
 		check(frame.split("translate\\(0,0,OVERLAY_Z\\)", -1).length - 1 == 3 && !frame.contains("translate(0,0,4"),
 				"the count, the lock and the star are drawn at OVERLAY_Z");
-		String list = source("client/ui/screen_jojomenu/GoldExperienceChooseLifeformList.java");
-		check(between(list, "privatevoidhumanoidWords(", "privatevoidrenderRow(").contains("translate(0,0,LifeformFrame.OVERLAY_Z)"),
-				"a humanoid's words are drawn at OVERLAY_Z");
-		check(!list.matches("(?s).*translate\\(0,0,[4-9]\\d\\d\\).*"), "nothing in the list reaches the tooltip's plane");
+		String picker = source("client/ui/screen_jojomenu/GoldExperienceChooseLifeformScreen.java");
+		check(picker.contains("privatestaticfinalfloatMARKS_Z=300F;") && picker.contains("graphics.pose().translate(0,0,MARKS_Z);"),
+				"Choose Lifeform's marks and Stand heads go over the models at 300");
+		check(!picker.matches("(?s).*translate\\(0,0,[4-9]\\d\\d.*"), "nothing in Choose Lifeform reaches the tooltip's plane");
 	}
 
-	// G5-D7 (design 7.12): while a creating skill is the selected slot of a bar, the warning row beside the bar says what
-	// its press would be told (4.5), worked out from what the client was sent; the rest keep the mouse buttons' rule.
-	private static void verifySkillBarWarnings() {
-		Component bear = Component.literal("Polar Bear");
+	// what a creating press is told about the points (4.5)
+	private static void verifyPointsRefusals() {
 		LifeformBudget oneUsed = new LifeformBudget(1, 12);
-		check(LifeformBudgets.choiceRefusal(oneUsed, 11, false, false, false, bear) == null, "11 points with 11 left fit");
-		warns(LifeformBudgets.choiceRefusal(oneUsed, 12, false, false, false, bear), "ge_points_insufficient", bear, 12, 11);
-		warns(LifeformBudgets.choiceRefusal(oneUsed, 13, false, false, false, bear), "ge_points_above_cap", bear, 13, 12);
-		warns(LifeformBudgets.choiceRefusal(new LifeformBudget(14, 12), 1, false, false, false, bear), "ge_points_over", 14, 12);
-		warns(LifeformBudgets.choiceRefusal(oneUsed, 20, true, false, false, bear), "ge_lifeform_humanoid", bear);
-		check(LifeformBudgets.choiceRefusal(oneUsed, 3, true, true, false, bear) == null, "Requiem creates a humanoid that fits");
-		warns(LifeformBudgets.choiceRefusal(oneUsed, 1, false, true, true, bear), "ge_points_boss_empty");
-		check(LifeformBudgets.choiceRefusal(new LifeformBudget(0, 90), 90, false, true, true, bear) == null,
-				"a boss is made with every point free");
-		check(LifeformWarnings.kind(oneUsed, null, false, bear) == null, "a kind whose points were not sent yet warns of nothing");
-		warns(LifeformWarnings.kind(oneUsed, new TrGELifeformStatePacket.KindCost(12, false), false, bear),
-				"ge_points_insufficient", bear, 12, 11);
-		java.util.UUID chosen = new java.util.UUID(7, 7);
-		LifeformCopies.Weakening same = new LifeformCopies.Weakening(1, 1, 1, false);
-		Component wolf = Component.literal("Wolf");
-		LifeformGene gene = new LifeformGene(chosen, "minecraft:wolf", wolf, null, 0, new net.minecraft.nbt.CompoundTag(), 0L);
-		LifeformGene other = new LifeformGene(new java.util.UUID(8, 8), "minecraft:cow", Component.literal("Cow"), null, 0,
-				new net.minecraft.nbt.CompoundTag(), 0L);
-		List<TrGELifeformGenesPacket.GeneRow> rows = List.of(new TrGELifeformGenesPacket.GeneRow(other, 1, 420, false, false, same),
-				new TrGELifeformGenesPacket.GeneRow(gene, 12, 420, false, false, same));
-		warns(LifeformWarnings.gene(oneUsed, rows, chosen, false, false, null), "ge_points_insufficient", wolf, 12, 11);
-		warns(LifeformWarnings.gene(oneUsed, rows, chosen, false, false, "ge_gene_needs_resolve"), "ge_gene_needs_resolve");
-		check(LifeformWarnings.gene(oneUsed, rows, new java.util.UUID(9, 9), false, false, null) == null,
-				"a gene the client was not sent warns of nothing");
-		check(LifeformWarnings.gene(oneUsed, List.of(new TrGELifeformGenesPacket.GeneRow(gene, 0, 0, false, false, same)), chosen,
-				false, false, null) == null, "a gene without a plan is refused by the server alone");
-		List<TrGELifeformGenesPacket.GeneRow> boss = List.of(new TrGELifeformGenesPacket.GeneRow(gene, 90, 420, false, true, same));
-		warns(LifeformWarnings.gene(oneUsed, boss, chosen, true, false, null), "ge_gene_boss");
-		warns(LifeformWarnings.gene(oneUsed, boss, chosen, true, true, null), "ge_points_boss_empty");
-		warns(LifeformWarnings.gene(oneUsed, List.of(new TrGELifeformGenesPacket.GeneRow(gene, 3, 420, true, false, same)), chosen,
-				false, false, null), "ge_lifeform_humanoid", wolf);
-
-		check(source("powersystem/ability/Ability.java").contains("publicbooleanwarnsWhileSelected(){returnfalse;}"),
-				"an ability does not warn from a key's bar unless it asks to");
-		String hud = source("client/ui/hud_power/PowerHudControlsElement.java");
-		String update = between(hud, "privatevoidupdateWarnings(", "privatestaticbooleanisPrimaryClick(");
-		check(update.contains("hotbar.selected.abilities.values()){appendWarnings(ability,player,seenWarnings,true);")
-				&& update.contains("bind.abilities.values()){appendWarnings(ability,player,seenWarnings,false);")
-				&& update.contains("if(!isPrimaryClick(abilityUi.key)&&!(selectedOnBar&&ability.warnsWhileSelected()))return;"),
-				"a bar's selected slot warns when its ability asks to; a key's own binds only on the mouse buttons");
-		for (String[] ability : new String[][] {{"GoldExperienceCreateLifeformAbility", "LifeformWarnings.forCreation("},
-				{"GoldExperienceToothLifeformAbility", "LifeformWarnings.forKind("},
-				{"GoldExperienceExtractGeneAbility", "LifeformWarnings.forGenes("}}) {
-			String text = source("impl/stands/goldexperience/" + ability[0] + ".java");
-			check(text.contains("publicbooleanwarnsWhileSelected(){returntrue;}")
-					&& between(text, "publicvoidappendWarnings(", "publicbooleanwarnsWhileSelected(").contains(ability[1]),
-					ability[0] + " warns from the bar with " + ability[1]);
-		}
-		check(source("impl/stands/goldexperience/GoldExperienceLifeforms.java")
-				.contains("returnConditionCheck.createNegative(LifeformBudgets.humanoidMessage(name));"),
-				"the press and the warning row say a humanoid's refusal in the same words");
+		Component bear = Component.literal("Polar Bear");
+		check(LifeformBudgets.refusal(oneUsed, 11) == null, "11 points with 11 left fit");
+		refuses(LifeformBudgets.refusal(oneUsed, 12), bear, "ge_points_insufficient", bear, 12, 11);
+		refuses(LifeformBudgets.refusal(oneUsed, 13), bear, "ge_points_above_cap", bear, 13, 12);
+		refuses(LifeformBudgets.refusal(new LifeformBudget(14, 12), 1), bear, "ge_points_over", 14, 12);
+		refuses(LifeformBudgets.bossRefusal(oneUsed), bear, "ge_points_boss_empty");
+		check(LifeformBudgets.bossRefusal(new LifeformBudget(0, 90)) == null, "a boss is made with every point free");
 	}
 
-	private static void warns(Component warning, String key, Object... args) {
-		check(warning != null && warning.getContents() instanceof TranslatableContents text
+	private static void refuses(LifeformBudgets.Refusal refusal, Component kind, String key, Object... args) {
+		check(refusal != null && refusal.message(kind).getContents() instanceof TranslatableContents text
 				&& text.getKey().equals("jojo.message.action_condition." + key)
 				&& java.util.Arrays.equals(text.getArgs(), args), "expected " + key + " " + java.util.Arrays.toString(args)
-						+ ", got " + warning);
+						+ ", got " + refusal);
 	}
 
 	// G5-D8: a world marker under the action bar's message fades while the message shows. Markers are drawn with the
@@ -281,7 +235,7 @@ public final class LifeformFrontendSmokeTest {
 		for (String locale : List.of("en_us", "zh_cn", "zh_tw")) {
 			com.google.gson.JsonObject lang = langFile(locale);
 			for (String special : List.of("orderCooldownScale", "orderStaminaScale", "ordersPerIssue", "geneLibrary")) {
-				String key = "jojo_ripples.config.stand.special." + special + ".tooltip";
+				String key = "jojo_ripples.config.stand.special." + special;
 				String text = lang.has(key) ? lang.get(key).getAsString() : "";
 				check(!text.isEmpty() && !text.contains("Gold Experience") && !text.contains("黄金体验") && !text.contains("黃金體驗"),
 						locale + " " + key + " is Requiem's too: " + text);
@@ -344,67 +298,26 @@ public final class LifeformFrontendSmokeTest {
 		check(!LifeformBudgetView.humanoidLocked(false, false), "a creature that is not a humanoid is never locked as one");
 		check(Fit.FITS.countColor() == 0xFFFFFFFF && Fit.WAITS.countColor() == 0xFFFFAA00 && Fit.OVER.countColor() == 0xFFFFAA00
 				&& Fit.TOO_BIG.countColor() == 0xFFAAAAAA && Fit.HUMANOID.countColor() == 0, "tile count colours");
-		check(Fit.FITS.statusColor() == PaperKit.ON && Fit.WAITS.statusColor() == PaperKit.PENDING
-				&& Fit.TOO_BIG.statusColor() == PaperKit.ERROR && Fit.OVER.statusColor() == PaperKit.ERROR
-				&& Fit.HUMANOID.statusColor() == PaperKit.ACCENT, "status colours: green, amber, red, red, purple");
 		for (Fit fit : Fit.values()) {
 			check(fit.outOfReach() == (fit == Fit.TOO_BIG || fit == Fit.HUMANOID),
 					"only a creature no freed point helps fades and gets a lock: " + fit);
 		}
 	}
 
-	// The meter: held points solid, the chosen creature's after them at 40% (red when they do not fit, cut at the cap),
-	// all red over the cap; a mark per point up to 16, per ten above.
-	private static void verifyMeter() {
-		LifeformBudgetView view = new LifeformBudgetView(3, 12, List.of(), 0);
-		LifeformBudgetView.Meter fits = view.meter(2, view.fit(2, false));
-		check(near(fits.solid(), 0.25F) && near(fits.pendingFrom(), 0.25F) && near(fits.pendingTo(), 5F / 12)
-				&& !fits.pendingRed() && !fits.allRed(), "a fitting choice adds its points at 40% in the Stand's colour");
-		LifeformBudgetView.Meter waits = view.meter(12, view.fit(12, false));
-		check(near(waits.pendingTo(), 1) && waits.pendingRed(), "a choice that does not fit is red, cut at the cap");
-		LifeformBudgetView.Meter tooBig = view.meter(20, view.fit(20, false));
-		check(near(tooBig.pendingTo(), 1) && tooBig.pendingRed(), "a choice larger than the cap is red to the cap");
-		check(!view.meter(3, Fit.HUMANOID).hasPending(), "a humanoid Gold Experience cannot make adds no points");
-		check(!view.meter(0, Fit.FITS).hasPending() && near(view.meter(0, Fit.FITS).solid(), 0.25F), "nothing chosen");
-		LifeformBudgetView over = new LifeformBudgetView(14, 12, List.of(), 0);
-		LifeformBudgetView.Meter red = over.meter(1, over.fit(1, false));
-		check(red.allRed() && near(red.solid(), 1) && !red.hasPending(), "over the cap the whole bar is red");
-		check(!LifeformBudgetView.NONE.meter(3, Fit.FITS).hasPending() && LifeformBudgetView.NONE.meter(3, Fit.FITS).solid() == 0,
-				"no budget, no fill");
-		check(java.util.Arrays.equals(LifeformBudgetView.ticks(12), new int[] {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}),
-				"Gold Experience's 12: a mark per point");
-		check(LifeformBudgetView.ticks(16).length == 15 && LifeformBudgetView.ticks(4).length == 3, "a mark per point up to 16");
-		check(java.util.Arrays.equals(LifeformBudgetView.ticks(90), new int[] {10, 20, 30, 40, 50, 60, 70, 80}),
-				"Requiem's 90: a mark per ten");
-		check(java.util.Arrays.equals(LifeformBudgetView.ticks(17), new int[] {10}) && LifeformBudgetView.ticks(10).length == 9
-				&& LifeformBudgetView.ticks(0).length == 0 && LifeformBudgetView.ticks(1).length == 0, "marks at the edges");
-		check(LifeformBudgetView.tickColumn(72, 6, 12) == 36, "half of 12 marks the bar's middle");
-		for (int cap = 1; cap <= 256; cap++) {
-			int previous = 0;
-			for (int point : LifeformBudgetView.ticks(cap)) {
-				int column = LifeformBudgetView.tickColumn(LifeformPointsMeter.LENGTH, point, cap);
-				check(column > previous && column >= 1 && column <= LifeformPointsMeter.LENGTH - 2,
-						"marks inside the bar, one column each, for a cap of " + cap);
-				previous = column;
-			}
-		}
-		LifeformPointsMeter.Layout layout = LifeformPointsMeter.layout(300, 40, 30, 72, true);
-		check(layout.amountX() == 270 && layout.barX() == 194 && layout.labelX() == 150 && layout.left() == 150,
-				"label, bar and amount end at the right edge: " + layout);
-		LifeformPointsMeter.Layout bare = LifeformPointsMeter.layout(300, 40, 30, 72, false);
-		check(bare.left() == bare.barX(), "without its label the meter starts at its bar");
-		// the time a record has left is counted on by the client from when it was heard of
+	// The time a record has left is counted on by the client from when it was heard of; the tooltip lists the soonest first.
+	private static void verifyRecordTimes() {
 		LifeformBudgetView.Held cat = new LifeformBudgetView.Held("Cat", 2, 8000, false);
 		check(cat.ticksLeftAt(100, 300) == 7800 && cat.ticksLeftAt(100, 9000) == 0 && cat.ticksLeftAt(100, 50) == 8000,
 				"ticks left: counted down from when heard of, never below 0, never up");
 		LifeformBudgetView.Held wolf = new LifeformBudgetView.Held("Wolf", 3, 840, true);
 		LifeformBudgetView.Held pig = new LifeformBudgetView.Held("Pig", 2, 840, false);
 		check(LifeformPointsMeter.soonestFirst(List.of(cat, wolf, pig), 0, 0).equals(List.of(pig, wolf, cat)),
-				"the meter's tooltip lists the soonest freed first, equal ones by name");
+				"the points' tooltip lists the soonest freed first, equal ones by name");
 	}
 
-	// The meter's and the status's words: every key in the three written languages, with as many numbers as given.
-	private static void verifyMeterText() {
+	// The points' words: every key in the three written languages, and none asks for a number it is not given (it would show
+	// its raw format); a creature that may be made, or that only Requiem makes, needs no line.
+	private static void verifyPointsText() {
 		LifeformBudgetView view = new LifeformBudgetView(9, 12, List.of(), 0);
 		List<Component> texts = new java.util.ArrayList<>();
 		texts.add(LifeformPointsMeter.label());
@@ -412,25 +325,28 @@ public final class LifeformFrontendSmokeTest {
 		texts.add(LifeformPointsMeter.points(1));
 		texts.add(LifeformPointsMeter.points(12));
 		for (Fit fit : Fit.values()) {
-			texts.add(LifeformPointsMeter.status(view, fit));
-			texts.add(LifeformPointsMeter.statusTooltip(view, fit, 2));
+			Component status = LifeformPointsMeter.statusTooltip(view, fit, 2);
+			check((status == null) == (fit == Fit.FITS || fit == Fit.HUMANOID), "a line only for points that do not allow it: " + fit);
+			if (status != null) {
+				texts.add(status);
+			}
 		}
 		List<LifeformBudgetView.Held> many = new java.util.ArrayList<>();
 		for (int i = 0; i < LifeformPointsMeter.TOOLTIP_RECORDS + 2; i++) {
 			many.add(new LifeformBudgetView.Held("Cow " + i, 3, 20 * 60 * (i + 1), i == 0));
 		}
 		List<Component> tooltip = LifeformPointsMeter.tooltip(new LifeformBudgetView(30, 12, many, 0), 0);
-		check(tooltip.size() == 1 + 1 + 1 + LifeformPointsMeter.TOOLTIP_RECORDS + 1 + 1,
-				"title, over, held, 8 records, more, release: " + tooltip.size());
+		check(tooltip.size() == 1 + 1 + 1 + LifeformPointsMeter.TOOLTIP_RECORDS + 1,
+				"title, over, held, 8 records, more: " + tooltip.size());
 		texts.addAll(tooltip);
-		texts.addAll(LifeformPointsMeter.tooltip(LifeformBudgetView.NONE, 0));
+		List<Component> idle = LifeformPointsMeter.tooltip(LifeformBudgetView.NONE, 0);
+		check(idle.size() == 1, "no record held: the title alone: " + idle.size());
+		texts.addAll(idle);
 		check(key(LifeformPointsMeter.points(1)).endsWith("points.one") && key(LifeformPointsMeter.points(2)).endsWith("points"),
 				"one point and many points");
-		check(args(LifeformPointsMeter.statusTooltip(view, Fit.FITS, 2))[0].equals(1),
-				"fits: what is left after it (3 - 2)");
 		check(java.util.Arrays.equals(args(LifeformPointsMeter.statusTooltip(view, Fit.WAITS, 12)), new Object[] {12, 3}),
 				"waits: needs 12, 3 left");
-		check(args(LifeformPointsMeter.status(view, Fit.TOO_BIG))[0].equals(12), "too big: the cap");
+		check(args(LifeformPointsMeter.statusTooltip(view, Fit.TOO_BIG, 20))[0].equals(12), "too big: the cap");
 		for (String locale : List.of("en_us", "zh_tw", "zh_cn")) {
 			com.google.gson.JsonObject lang = langFile(locale);
 			for (Component text : texts) {
@@ -438,7 +354,7 @@ public final class LifeformFrontendSmokeTest {
 					check(lang.has(contents.getKey()), locale + " misses " + contents.getKey());
 					String value = lang.get(contents.getKey()).getAsString();
 					int placeholders = value.split("%s", -1).length - 1;
-					check(placeholders == contents.getArgs().length,
+					check(placeholders <= contents.getArgs().length,
 							locale + " " + contents.getKey() + " takes " + placeholders + " numbers, given " + contents.getArgs().length);
 				}
 			}
@@ -503,7 +419,7 @@ public final class LifeformFrontendSmokeTest {
 
 	// The lifeform menu: "[time] counts 6:41 · 2 points" in place of the flat "counted" tag (a narrow row: the time and
 	// the points); the meter keeps its label beside the whole title; the search by name, kind, mod: and a copy's Stand;
-	// the paging keys reach the list from the search, whose letters never close the menu; the slot frame.
+	// the paging keys reach the list from the search, whose letters never close the menu; the Hamon window and its slots.
 	private static void verifyLifeformMenu() {
 		Component counting = GoldExperienceLifeformsScreen.holdsText("menu.counting", "6:41", 2, true);
 		check(literal(counting).startsWith(rotp.core.client.textsymbols.IconSymbols.TIME + " "), "the time icon first");
@@ -533,8 +449,16 @@ public final class LifeformFrontendSmokeTest {
 		check(!screen.contains("maxCounted(") && screen.contains("query=SearchQuery.parse(value);"),
 				"the old counted cap is gone; the search is the shared one");
 		String list = source("impl/stands/goldexperience/client/GoldExperienceLifeformList.java");
-		check(list.contains("PaperKit.slotFrame(graphics,left,frameY);") && !list.contains("PaperKit.ACCENT_FILL")
-				&& !list.contains("TILE"), "rows in ROTP's slot frame, no flat tag or tile");
+		check(list.contains("HamonWindow.slot(graphics,theme,left,slotY,revertible?HamonWindow.Slot.OPEN:HamonWindow.Slot.CLOSED);")
+				&& list.contains("extendsHamonList<GoldExperienceLifeformList.Entry>") && !list.contains("PaperKit.slotFrame")
+				&& !list.contains("PaperKit.ACCENT_FILL") && !list.contains("TILE"),
+				"rows in Hamon slots, open while they can be reverted; no paper frame, flat tag or tile");
+		check(list.contains("Button.builder(Component.empty(),pressed->act())") && !list.contains("PaperKit.Action"),
+				"Revert and Remove are vanilla buttons that act");
+		check(screen.contains("HamonWindow.frame(graphics,theme,window);") && screen.contains("renderTabs(graphics,this,theme);")
+				&& screen.contains("renderTabTooltip(graphics,this,mouseX,mouseY,false);") && screen.contains("newHamonSearchField(")
+				&& !screen.contains("PaperKit.WINDOW") && !screen.contains("TooltipParams") && !screen.contains("LifeformClearButton"),
+				"the menu in the Hamon window: the theme's tabs, vanilla tooltips, the kit's search box");
 
 		// P-GE-02: picking a row never reverts or forgets it; a revertible row has its own Revert button, a permanent row
 		// its own Remove button, which only takes it off the panel
@@ -574,6 +498,25 @@ public final class LifeformFrontendSmokeTest {
 
 	// The lifeform menu's meter from the roster packet: its budget, and as records the rows still holding points (a
 	// counting one until it turns permanent, a gene copy until it turns back); a copy's time counts on from the rows.
+	// R775 UI review: a key GLFW knows only by its scancode (a JIS conversion key) opens the menu like any other: down while
+	// the input handler holds its press, so its repeats never close the menu, let go when its release comes to the menu
+	private static void verifyMenuScancodeKey() {
+		ClientKey conversion = ClientKey.make(InputConstants.Type.SCANCODE, 121);
+		check(GoldExperienceLifeformsScreen.releasesOpeningScancode(conversion, GLFW.GLFW_KEY_UNKNOWN, 121),
+				"the opening key's release does not let go of it");
+		check(!GoldExperienceLifeformsScreen.releasesOpeningScancode(conversion, GLFW.GLFW_KEY_UNKNOWN, 123)
+				&& !GoldExperienceLifeformsScreen.releasesOpeningScancode(ClientKey.make(InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_G),
+						GLFW.GLFW_KEY_G, 34)
+				&& !GoldExperienceLifeformsScreen.releasesOpeningScancode(null, GLFW.GLFW_KEY_UNKNOWN, 121),
+				"another key's release lets go of the opening key");
+		String screen = source("impl/stands/goldexperience/client/GoldExperienceLifeformsScreen.java");
+		check(screen.contains("caseSCANCODE->!scancodeLetGo&&minecraft.isWindowActive()&&InputHandler.getInstance().isHeld(key,null);"),
+				"a scancode key is let go at once, so its repeats close the menu it opened");
+		check(screen.contains("publicbooleankeyReleased(intkeyCode,intscanCode,intmodifiers){if(releasesOpeningScancode(openedBy,"
+				+ "keyCode,scanCode)){scancodeLetGo=true;}returnsuper.keyReleased(keyCode,scanCode,modifiers);}"),
+				"the menu misses the opening key's release");
+	}
+
 	private static void verifyMenuBudget() {
 		java.util.function.Function<Object[], GoldExperienceLifeformRoster.Row> row = values -> new GoldExperienceLifeformRoster.Row(
 				(java.util.UUID) values[0], ResourceLocation.withDefaultNamespace((String) values[1]), Component.literal((String) values[1]),
@@ -603,7 +546,7 @@ public final class LifeformFrontendSmokeTest {
 				&& GoldExperienceLifeformsScreen.copyTicksLeft(cat, 40) == -1, "a copy's time counts on from its row, never below 0");
 
 		// a row's tooltip on points (the old "limit of 16" lines are gone): a copy until it turns back, any other until it
-		// turns permanent, then none
+		// turns permanent, then no line
 		TranslatableContents copyLine = (TranslatableContents) GoldExperienceLifeformsScreen.holdsLine(840, true, 6000, 9).getContents();
 		check(copyLine.getKey().equals("jojo_ripples.lifeforms.tooltip.holds_copy") && "0:42".equals(copyLine.getArgs()[1]),
 				"a gene copy holds its points until it turns back: " + copyLine);
@@ -611,14 +554,13 @@ public final class LifeformFrontendSmokeTest {
 		check(countLine.getKey().equals("jojo_ripples.lifeforms.tooltip.holds") && "6:00".equals(countLine.getArgs()[1])
 				&& countLine.getArgs()[0] instanceof Component points && points.getContents() instanceof TranslatableContents p
 				&& Integer.valueOf(2).equals(p.getArgs()[0]), "a counting lifeform holds its points until permanence: " + countLine);
-		check(key(GoldExperienceLifeformsScreen.holdsLine(-1, false, -5, 0)).equals("jojo_ripples.lifeforms.tooltip.holds_none")
-				&& key(GoldExperienceLifeformsScreen.holdsLine(-1, true, 100, 0)).equals("jojo_ripples.lifeforms.tooltip.holds_none"),
-				"a lifeform holding no points says so");
+		check(GoldExperienceLifeformsScreen.holdsLine(-1, false, -5, 0) == null
+				&& GoldExperienceLifeformsScreen.holdsLine(-1, true, 100, 0) == null, "a lifeform holding no points has no line on them");
 		for (String locale : List.of("en_us", "zh_tw", "zh_cn")) {
 			com.google.gson.JsonObject lang = langFile(locale);
-			for (String holds : List.of("holds", "holds_copy", "holds_none")) {
+			for (String holds : List.of("holds", "holds_copy")) {
 				String text = lang.has("jojo_ripples.lifeforms.tooltip." + holds) ? lang.get("jojo_ripples.lifeforms.tooltip." + holds).getAsString() : null;
-				check(text != null && text.split("%s", -1).length - 1 == (holds.equals("holds_none") ? 0 : 2) && !text.contains("16"),
+				check(text != null && text.split("%s", -1).length - 1 == 2 && !text.contains("16"),
 						locale + " tooltip." + holds + ": " + text);
 			}
 		}

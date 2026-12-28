@@ -1,7 +1,9 @@
 package rotp.core.impl.powers.hamon.abilities;
 
+import rotp.core.api.hamon.HamonBlockContactEvent;
 import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.sound.ClientVoiceLineManager;
 import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.client.sound.HamonSparksLoopSound;
@@ -318,6 +320,12 @@ public class HamonRebuffOverdriveAbility extends HamonActionRuntimeAbility {
 			else {
 				captureActionTargetFromAim(user);
 				target = getActionTargetSnapshot(level);
+				if (target.getType() == TargetType.BLOCK && hasFreeHands(user)) {
+					HamonData hamon = getHamonData(user);
+					if (hamon != null && hamon.hasEnergy(ENERGY_COST, user)) {
+						HamonBlockContactEvent.post(level, target.getBlockPos(), user, HamonBlockContactEvent.Kind.PUNCH);
+					}
+				}
 				if (target.getType() != TargetType.ENTITY || !(target.getMainEntity() instanceof LivingEntity)) {
 					return;
 				}
@@ -405,7 +413,7 @@ public class HamonRebuffOverdriveAbility extends HamonActionRuntimeAbility {
 								() -> target.addEffect(new MobEffectInstance(ModStatusEffects.HAMON_SHOCK, 50, 0, false, false, true)));
 					}
 				}
-				target.knockback(properCounter ? COUNTER_KNOCKBACK : NORMAL_KNOCKBACK,
+				target.knockback((properCounter ? COUNTER_KNOCKBACK : NORMAL_KNOCKBACK) * StandUserSize.power(user).statScale(),
 						user.getX() - target.getX(), user.getZ() - target.getZ());
 			}
 			// 1.16 doMeleeAttack: a player's own fist/weapon hit lands too, Hamon or not

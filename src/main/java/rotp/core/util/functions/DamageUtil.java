@@ -7,18 +7,21 @@ import java.util.function.Predicate;
 import javax.annotation.Nullable;
 
 import rotp.core.api.creature.CreatureBonds;
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.power.PowerAbilityScope;
 import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
 import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.subsystems.powerimmunity.PowerAbilityGuards;
 import rotp.core.api.stand.StandDamageAuthorizers;
+import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.mechanics.JojoDefinitions;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.scale.EntityBodyScaleApplier;
 import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.vampirism.abilities.VampFreezeAbility;
@@ -29,6 +32,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.tags.EntityTypeTags;
+import net.minecraft.tags.TagKey;
 import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.CombatRules;
 import net.minecraft.world.damagesource.DamageSource;
@@ -84,8 +88,20 @@ public class DamageUtil {
 	 * the cooldown is not restarted. The same rule as OwnerBoundProjectileEntity.hurtTarget.
 	 */
 	public static boolean hurtRespectingCooldown(Entity target, DamageSource source, float amount) {
-		if (!source.is(DamageTypeTags.BYPASSES_COOLDOWN) || !(target instanceof LivingEntity living)) {
+		if (!source.is(DamageTypeTags.BYPASSES_COOLDOWN) || !(TargetContacts.owner(target) instanceof LivingEntity living)) {
 			return target.hurt(source, amount);
+		}
+		if (target != living) {
+			// A part can scale this hit before its parent checks the cooldown. Let the parent's native
+			// hurt compare those scaled amounts, leaving the shared projectile source untouched.
+			DamageSource partSource = new DamageSource(source.typeHolder(), source.getDirectEntity(),
+					source.getEntity(), source.sourcePositionRaw()) {
+				@Override
+				public boolean is(TagKey<DamageType> tag) {
+					return !DamageTypeTags.BYPASSES_COOLDOWN.equals(tag) && source.is(tag);
+				}
+			};
+			return target.hurt(DamageSourceModified.copyModifications(source, partSource), amount);
 		}
 		float lastHurt = living.lastHurt;
 		if (living.invulnerableTime > 10) {
@@ -176,21 +192,34 @@ public class DamageUtil {
 	 * replacement: a plain hurt with that tag also gets through the cooldown, but starts a new 20-tick cooldown and
 	 * stores its amount as the last hit, which cuts or refuses the next ordinary hit.
 	 */
-	public static boolean hurtThroughInvulTicks(Entity target, DamageSource dmgSource, float dmgAmount) {
-		if (target.level().isClientSide()) return false;
-		
-		int invulTime = target.invulnerableTime;
-		target.invulnerableTime = 0;
-		LivingEntity targetLiving = target instanceof LivingEntity ? (LivingEntity) target : null;
-		float lastHurt = targetLiving != null ? targetLiving.lastHurt : 0;
-		
-		boolean dealtDamage = target.hurt(dmgSource, dmgAmount);
+	public static boolean hurtThroughInvulTicks(Entity contact, DamageSource dmgSource, float dmgAmount) {
+		if (contact.level().isClientSide()) return false;
 
-		target.invulnerableTime = invulTime;
-		if (targetLiving != null) {
-			targetLiving.lastHurt = lastHurt;
+		// A part handles its own damage rules, but its parent owns the hurt cooldown.
+		Entity target = TargetContacts.owner(contact);
+		int invulTime = target.invulnerableTime;
+		LivingEntity targetLiving = target instanceof LivingEntity living ? living : null;
+		float lastHurt = targetLiving != null ? targetLiving.lastHurt : 0;
+		target.invulnerableTime = 0;
+		try {
+			return rotp.core.api.damage.LimitBreakingHits.throughCooldown(contact, dmgSource, dmgAmount);
 		}
-		return dealtDamage;
+		finally {
+			target.invulnerableTime = invulTime;
+			if (targetLiving != null) {
+				targetLiving.lastHurt = lastHurt;
+			}
+		}
+	}
+
+	/**
+	 * The amount to hurt the target with so that it keeps at least healthLeft of its health, however hard its body size
+	 * makes it take the hit: the given amount if that leaves enough, 0 if the target has no more than healthLeft. Server
+	 * side.
+	 */
+	public static float amountLeavingHealth(LivingEntity target, DamageSource source, float amount, float healthLeft) {
+		return Math.min(amount, Math.max(target.getHealth() - healthLeft, 0.0F)
+				/ EntityBodyScaleApplier.bodyDamageTaken(target, source));
 	}
 
 	public static void applyKnockbackStack(LivingEntity target, float strength, double ratioX, double ratioZ) {

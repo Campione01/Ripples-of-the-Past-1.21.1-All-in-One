@@ -41,14 +41,14 @@ final class ConfigListEditScreen extends PaperDialog {
 	private @Nullable EditList list;
 	private @Nullable JsonArray sent;
 
-	ConfigListEditScreen(ModConfigScreen parent, ConfigStore store, ConfigEntry entry) {
+	ConfigListEditScreen(ConfigDialogParent parent, ConfigStore store, ConfigEntry entry) {
 		super(parent, PaperUi.label(entry));
 		this.store = store;
 		this.key = entry.key();
 		this.entry = entry;
 		if (entry.value().isJsonArray()) {
 			for (JsonElement item : entry.value().getAsJsonArray()) {
-				draft.add(isNumeric() ? ConfigWidgetRules.formatNumber(entry.elementKind(), item) : item.getAsString());
+				draft.add(isNumeric() ? ConfigWidgetRules.fieldNumber(entry, entry.elementKind(), item) : item.getAsString());
 			}
 		}
 	}
@@ -75,7 +75,8 @@ final class ConfigListEditScreen extends PaperDialog {
 	}
 
 	private @Nullable JsonElement parse(String text) {
-		JsonElement parsed = ConfigWidgetRules.parseScalar(itemKind(), entry.bounds(), text);
+		JsonElement parsed = isNumeric() ? ConfigWidgetRules.parseNumber(entry, itemKind(), text)
+				: ConfigWidgetRules.parseScalar(itemKind(), entry.bounds(), text);
 		if (parsed != null && ConfigWidgetRules.listItemsAreIds(entry) && ResourceLocation.tryParse(text.trim()) == null) {
 			return null;
 		}
@@ -152,7 +153,7 @@ final class ConfigListEditScreen extends PaperDialog {
 	}
 
 	private void addRow() {
-		draft.add(isNumeric() ? ConfigWidgetRules.formatNumber(entry.elementKind(), lastOrZero()) : "");
+		draft.add(isNumeric() ? ConfigWidgetRules.fieldNumber(entry, entry.elementKind(), lastOrZero()) : "");
 		rebuildWidgets();
 		if (list != null) {
 			list.setScrollAmount(list.getMaxScroll());
@@ -251,8 +252,8 @@ final class ConfigListEditScreen extends PaperDialog {
 		else if (waitingForReply) {
 			centered(graphics, Component.translatable(TEXT + "status.waiting").getString(), messageY, PaperUi.PENDING);
 		}
-		else if (entry.bounds() != null && isNumeric()) {
-			centered(graphics, ConfigTooltips.rangeOf(entry.elementKind(), entry.bounds()).getString(), messageY, PaperUi.INK_SOFT);
+		else if (ConfigTooltips.rangeOf(entry) != null) {
+			centered(graphics, ConfigTooltips.rangeOf(entry).getString(), messageY, PaperUi.INK_SOFT);
 		}
 	}
 

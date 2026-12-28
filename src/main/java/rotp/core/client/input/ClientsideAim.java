@@ -1,10 +1,13 @@
 package rotp.core.client.input;
 
+import rotp.core.api.hamon.HamonTargetRedirects;
 import rotp.core.api.perception.PerceptionBlockers;
 import rotp.core.client.ClientGlobals;
 import rotp.core.core.JojoMod;
+import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.network.c2s.ClAimTargetPacket;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
+import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.ActionTargetAim;
@@ -28,13 +31,16 @@ public class ClientsideAim {
 		cameraEntityAimTarget = mc.level != null && mc.hitResult != null ? ActionTarget.fromVanilla(mc.hitResult) : ActionTarget.EMPTY;
 
 		if (mc.level != null && mc.player != null) {
-			// 1.16 had one mouse target, the camera entity's pick (InputHandler.pickMouseTarget), whatever the camera was,
-			// and a power other than a Stand took it unchanged (IPowerType.clientHitResult)
+			// The player power and Stand start from the same camera pick, but only Hamon can use a conductor.
 			playerAim.setTarget(cameraEntityAimTarget);
 			// but Action.checkTarget emptied it when it was the user
 			if (cameraEntityAimTarget.getType() == ActionTarget.TargetType.ENTITY && (cameraEntityAimTarget.getEntity() == mc.player
 					|| PerceptionBlockers.isBlocked(mc.player, cameraEntityAimTarget.getEntity()))) {
 				playerAim.setTarget(ActionTarget.EMPTY);
+			}
+			else if (cameraEntityAimTarget.getType() != ActionTarget.TargetType.ENTITY
+					&& PlayerPower.getPowerData(mc.player, ModPlayerPowers.HAMON).isPresent()) {
+				playerAim.setTarget(HamonTargetRedirects.aim(mc.player, cameraEntityAimTarget));
 			}
 			
 			StandEntity stand = ClientGlobals.playerStandEntity;

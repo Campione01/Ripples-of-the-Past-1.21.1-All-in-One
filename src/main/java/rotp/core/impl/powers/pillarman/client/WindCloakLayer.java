@@ -1,6 +1,8 @@
 package rotp.core.impl.powers.pillarman.client;
 
+import rotp.core.api.client.render.WornPose;
 import rotp.core.client.firstperson.FirstPersonModelLayer;
+import rotp.core.client.rendertype.CustomRenderType;
 import rotp.core.core.JojoMod;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
@@ -40,9 +42,7 @@ public class WindCloakLayer<T extends LivingEntity, M extends HumanoidModel<T>>
 		}
 
 		float tick = livingEntity.tickCount + partialTick;
-		layerModel.prepareMobModel(livingEntity, limbSwing, limbSwingAmount, partialTick);
-		getParentModel().copyPropertiesTo(layerModel);
-		layerModel.setupAnim(livingEntity, limbSwing, limbSwingAmount, ageInTicks, netHeadYaw, headPitch);
+		WornPose.copy(getParentModel(), layerModel);
 		VertexConsumer vertexBuilder = bufferSource.getBuffer(RenderType.energySwirl(TEXTURE, xOffset(tick), tick * 0.01F));
 		layerModel.renderToBuffer(poseStack, vertexBuilder, packedLight, OverlayTexture.NO_OVERLAY, COLOR);
 	}
@@ -53,7 +53,7 @@ public class WindCloakLayer<T extends LivingEntity, M extends HumanoidModel<T>>
 		if (entityRenderer.getModel() instanceof HumanoidModel<?> model && isWindCloakActive(entity)) {
 			float tick = entity.tickCount + partialTick;
 			FirstPersonModelLayer.setupForFirstPersonRender(model, entity, partialTick);
-			VertexConsumer vertexBuilder = buffer.getBuffer(RenderType.energySwirl(TEXTURE, xOffset(tick), tick * 0.01F));
+			VertexConsumer vertexBuilder = buffer.getBuffer(CustomRenderType.skinOverlaySwirl(TEXTURE, xOffset(tick), tick * 0.01F));
 			FirstPersonModelLayer.renderArmAndOuter(model, side, poseStack, vertexBuilder, light,
 					OverlayTexture.NO_OVERLAY, COLOR, FirstPersonModelLayer.isRipplesAnimPlaying(model));
 		}

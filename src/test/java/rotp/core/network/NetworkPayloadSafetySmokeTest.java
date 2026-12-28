@@ -34,6 +34,7 @@ public final class NetworkPayloadSafetySmokeTest {
 
 	public static void main(String[] args) {
 		NetworkProtocolNegotiationSmokeTest.run();
+		NetworkProtocolFingerprintSmokeTest.run();
 		testSharedDecodeBounds();
 		testBoundedCollectionCodec();
 		testBatchTransport();
@@ -55,6 +56,7 @@ public final class NetworkPayloadSafetySmokeTest {
 		ActionGenerationSequenceSmokeTest.run();
 		ClientEntityActionSyncQueueSmokeTest.run();
 		StandItemUseProtocolSmokeTest.run();
+		ClientTypesInCommonSignaturesSmokeTest.run();
 	}
 
 	private static void testBoundedCollectionCodec() {

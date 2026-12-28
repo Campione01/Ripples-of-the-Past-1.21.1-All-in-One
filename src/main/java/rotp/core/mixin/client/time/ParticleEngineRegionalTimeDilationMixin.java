@@ -1,8 +1,5 @@
 package rotp.core.mixin.client.time;
 
-import java.util.Map;
-import java.util.WeakHashMap;
-
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -12,45 +9,36 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import rotp.core.api.client.time.ClientRegionalTimeDilationPolicies;
 import rotp.core.api.client.time.ClientRegionalTimeDilationQuery;
 import rotp.core.api.client.time.ClientRegionalTimeDilationSurface;
-import rotp.core.api.client.time.ClientRegionalTimeDilationTickAccumulator;
+import rotp.core.client.particle.RegionalParticleTicks;
+import rotp.core.client.timeflow.ClientTimerRegionalFactor;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.particle.Particle;
 import net.minecraft.client.particle.ParticleEngine;
 import net.minecraft.world.phys.Vec3;
 
+// No engine state: AsyncParticles calls tickParticle for many particles of this engine on worker threads at once.
 @Mixin(ParticleEngine.class)
 public abstract class ParticleEngineRegionalTimeDilationMixin {
-	@Unique
-	private final Map<Particle, ClientRegionalTimeDilationTickAccumulator>
-			jojo_ripples$regionalTickAccumulators = new WeakHashMap<>();
-
 	@Inject(method = "tickParticle", at = @At("HEAD"), cancellable = true)
 	private void jojo_ripples$scheduleRegionalTick(
 			Particle particle,
 			CallbackInfo ci) {
 		if (!particle.isAlive()) {
-			jojo_ripples$regionalTickAccumulators.remove(particle);
 			return;
 		}
 
 		Vec3 position = particle.getPos();
-		float factor = ClientRegionalTimeDilationPolicies.resolve(
-				new ClientRegionalTimeDilationQuery(
-						ClientRegionalTimeDilationSurface.PARTICLE,
-						position,
-						Minecraft.getInstance().player));
-		if (factor >= 1.0F) {
-			jojo_ripples$regionalTickAccumulators.remove(particle);
-			return;
-		}
-
-		ClientRegionalTimeDilationTickAccumulator accumulator =
-				jojo_ripples$regionalTickAccumulators.computeIfAbsent(
-						particle,
-						ignored ->
-								new ClientRegionalTimeDilationTickAccumulator());
-		if (!accumulator.advance(factor)) {
+		float factor = RegionalParticleTicks.tickFactor(
+				ClientRegionalTimeDilationPolicies.resolve(
+						new ClientRegionalTimeDilationQuery(
+								ClientRegionalTimeDilationSurface.PARTICLE,
+								position,
+								Minecraft.getInstance().player)),
+				ClientTimerRegionalFactor.current());
+		if (RegionalParticleTicks.skipsTick(
+				(RegionalParticleTicks.Holder) particle,
+				factor)) {
 			jojo_ripples$stabilizeSkippedTick(
 					(ParticleRegionalTimeDilationInterpolationAccessor)
 							(Object) particle);
@@ -69,20 +57,5 @@ public abstract class ParticleEngineRegionalTimeDilationMixin {
 				particle.jojo_ripples$getCurrentZ());
 		particle.jojo_ripples$setPreviousRoll(
 				particle.jojo_ripples$getCurrentRoll());
-	}
-
-	@Inject(method = "tickParticle", at = @At("TAIL"))
-	private void jojo_ripples$discardRemovedParticle(
-			Particle particle,
-			CallbackInfo ci) {
-		if (!particle.isAlive()) {
-			jojo_ripples$regionalTickAccumulators.remove(particle);
-		}
-	}
-
-	@Inject(method = "clearParticles", at = @At("HEAD"))
-	private void jojo_ripples$clearRegionalTickAccumulators(
-			CallbackInfo ci) {
-		jojo_ripples$regionalTickAccumulators.clear();
 	}
 }

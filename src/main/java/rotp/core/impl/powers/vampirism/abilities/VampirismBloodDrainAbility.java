@@ -4,6 +4,7 @@ import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.JojoModConfig;
 import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.init.ModCriteriaTriggers;
 import rotp.core.init.ModCustomStats;
@@ -22,12 +23,12 @@ import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.HeldInput;
-import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
 import rotp.core.subsystems.target.ActionTargetRange;
+import rotp.core.subsystems.target.StandPrecisionRay;
 import rotp.core.util.functions.DamageUtil;
 import rotp.core.impl.powers.vampirism.VampirismData;
 import rotp.core.impl.powers.vampirism.VampirismPowerType;
@@ -38,6 +39,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.stats.Stats;
 import net.minecraft.world.Difficulty;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
@@ -73,7 +75,7 @@ public class VampirismBloodDrainAbility extends VampirismActionAbility {
 		LivingEntity target = getDrainTarget(user);
 		if (target == null) {
 			// 1.16 Action.checkRangeAndTarget; a running hold only pauses (actionTick)
-			return ActionTargetRange.isEntityTargetOutOfRange(user, getAimTarget(user.level(), user), MAX_RANGE_SQ_ENTITY_TARGET)
+			return ActionTargetRange.isEntityTargetOutOfRange(user, getAimTarget(user.level(), user), drainRangeSq(user))
 					? ConditionCheck.createNegative("target_too_far") : ConditionCheck.NEGATIVE;
 		}
 		if (!canDrainBloodFrom(target)) {
@@ -194,11 +196,15 @@ public class VampirismBloodDrainAbility extends VampirismActionAbility {
 		return getDrainTarget(user, getAimTarget(user.level(), user));
 	}
 
+	private static double drainRangeSq(LivingEntity user) {
+		return ActionTargetRange.scaledRangeSq(user, MAX_RANGE_SQ_ENTITY_TARGET);
+	}
+
 	private static LivingEntity getDrainTarget(LivingEntity user, ActionTarget target) {
 		if (target.getType() == TargetType.ENTITY) {
 			Entity entity = target.getMainEntity();
 			if (entity instanceof LivingEntity livingTarget && livingTarget.isAlive()
-					&& ActionTargetRange.isEntityWithinRange(user, livingTarget, MAX_RANGE_SQ_ENTITY_TARGET)) {
+					&& ActionTargetRange.isEntityWithinRange(user, livingTarget, drainRangeSq(user))) {
 				return livingTarget;
 			}
 		}
@@ -206,7 +212,7 @@ public class VampirismBloodDrainAbility extends VampirismActionAbility {
 	}
 
 	private static ActionTarget getAimTarget(Level level, LivingEntity user) {
-		return LivingComponentAction.getAimTarget(user);
+		return StandPrecisionRay.powerPickBySize(user);
 	}
 
 	private static boolean canDrainBloodFrom(LivingEntity target) {
@@ -223,14 +229,14 @@ public class VampirismBloodDrainAbility extends VampirismActionAbility {
 		if (target.isDeadOrDying() || refusesDrain(user, target)) {
 			return;
 		}
-		if (drainBlood(user, target, 2.0F)) {
+		if (drainBlood(user, target, 2.0F, StandUserSize.power(user).statScale())) {
 			float modifier = getBloodAndHealModifier(user, target);
 			VampirismData data = PlayerPower.getPowerData(user, ModPlayerPowers.VAMPIRISM).orElse(null);
 			if (data != null) {
 				data.addBlood(user, modifier);
 			}
 			if (data != null && data.isBeingCured() && data.getCuringStage(user) >= 3) {
-				float selfDamage = Math.min(modifier * 0.5F, Math.max(user.getHealth() - 1.0F, 0.0F));
+				float selfDamage = DamageUtil.amountLeavingHealth(user, curedVampireBlood(user), modifier * 0.5F, 1.0F);
 				if (selfDamage > 0.0F) {
 					hurtWithCuredVampireBlood(user, selfDamage);
 				}
@@ -254,7 +260,11 @@ public class VampirismBloodDrainAbility extends VampirismActionAbility {
 
 	// 1.16 new DamageSource("curedVampireBlood"): with the user as its entity the hit would stop the held drain
 	public static boolean hurtWithCuredVampireBlood(LivingEntity user, float amount) {
-		return user.hurt(DamageUtil.make(user.level(), ModDamageTypes.CURED_VAMPIRE_BLOOD), amount);
+		return user.hurt(curedVampireBlood(user), amount);
+	}
+
+	private static DamageSource curedVampireBlood(LivingEntity user) {
+		return DamageUtil.make(user.level(), ModDamageTypes.CURED_VAMPIRE_BLOOD);
 	}
 
 	private static boolean isHuman(LivingEntity target) {
@@ -289,7 +299,13 @@ public class VampirismBloodDrainAbility extends VampirismActionAbility {
 	}
 
 	public static boolean drainBlood(LivingEntity attacker, LivingEntity target, float bloodDrainDamage) {
-		boolean hurt = target.hurt(DamageUtil.make(attacker.level(), ModDamageTypes.BLOOD_DRAIN, attacker), bloodDrainDamage);
+		return drainBlood(attacker, target, bloodDrainDamage, 1.0F);
+	}
+
+	// Zombie attacks supply their own damage. Only the vampire skill scales the hit, keeping the base effect durations.
+	private static boolean drainBlood(LivingEntity attacker, LivingEntity target, float bloodDrainDamage, float damageScale) {
+		boolean hurt = target.hurt(DamageUtil.make(attacker.level(), ModDamageTypes.BLOOD_DRAIN, attacker),
+				bloodDrainDamage * damageScale);
 		if (hurt) {
 			int effectsLvl = attacker.level().getDifficulty().getId() - 1;
 			if (effectsLvl >= 0) {

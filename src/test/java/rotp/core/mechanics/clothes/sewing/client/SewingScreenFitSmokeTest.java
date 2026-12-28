@@ -20,7 +20,25 @@ public final class SewingScreenFitSmokeTest {
         verifyLargeViewportParity();
         verifyTooltipBounds();
         verifyLongNameScissor();
-        System.out.println("Sewing screen fit smoke test passed (" + cases + " viewports, inverse input, previews, tooltips, long-name scissor, identity).");
+        verifyRosterIcons();
+        System.out.println("Sewing screen fit smoke test passed (" + cases + " viewports, inverse input, previews, tooltips, long-name scissor, identity, roster icons).");
+    }
+
+    // L1: the character roster's cells were blank grey squares, the name only in the hover box
+    private static void verifyRosterIcons() {
+        String button;
+        try {
+            button = java.nio.file.Files.readString(java.nio.file.Path.of(
+                    "src/main/java/rotp/core/mechanics/clothes/sewing/client/SelectCharacterButton.java")).replaceAll("\\s+", "");
+        } catch (java.io.IOException e) {
+            throw new AssertionError("SelectCharacterButton.java", e);
+        }
+        int cell = button.indexOf("texX,276,18,18,512,512,BlitFloat.NO_TINT);");
+        int item = button.indexOf("guiGraphics.renderItem(icon(),x+1,y+1);");
+        check(cell >= 0 && item > cell, "a roster cell draws its character's outfit piece inside the cell");
+        check(button.contains("ModItems.CLOTHES_BASE_ITEM.get().showcasePiece(set)")
+                && button.contains("character.getSelectedSet()!=null?character.getSelectedSet()"),
+                "the piece is of the set chosen for the character");
     }
 
     private static SewingScreenFit fit(int width, int height) {

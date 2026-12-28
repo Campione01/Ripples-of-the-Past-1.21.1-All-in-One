@@ -1,6 +1,7 @@
 package rotp.core.network.c2s;
 
 import rotp.core.PacketsRegister;
+import rotp.core.api.timestop.TimeStopRestrictions;
 import rotp.core.network.s2c.TrAimTargetPacket;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.standpower.StandUtil;
@@ -60,10 +61,12 @@ public class ClAimTargetPacket implements CustomPacketPayload {
 			LivingComponentAction entityActionComponent;
 			switch (payload.entityType) {
 				case PLAYER -> {
+					if (TimeStopRestrictions.isHeldByAbsoluteStop(player)) return;
 					entityActionComponent = LivingComponentAction.getComponent(player);
 					entityActionComponent.setUserAimFromClient(payload.target);
 				}
 				case STAND -> {
+					if (TimeStopRestrictions.blocksStandInput(player)) return;
 					StandEntity stand = StandUtil.getSummonedStand(player);
 					entityActionComponent = stand != null ? LivingComponentAction.getComponent(stand) : null;
 					if (entityActionComponent != null) {

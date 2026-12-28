@@ -3,6 +3,7 @@ package rotp.core.subsystems.entity_useitem;
 import org.jetbrains.annotations.ApiStatus;
 
 import rotp.core.PacketsRegister;
+import rotp.core.api.timestop.TimeStopRestrictions;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModSpecialActions;
 import rotp.core.network.NetworkPayloadValidation;
@@ -82,13 +83,14 @@ public record ClStandClickPacket(
 			if (!(context.player() instanceof ServerPlayer player)) {
 				return;
 			}
+			if (TimeStopRestrictions.blocksStandInput(player)) return;
 			StandEntity standEntity = StandUtil.getSummonedStand(player);
 			if (!isEligible(
 					player.isAlive(),
 					player.isSpectator(),
 					standEntity != null && standEntity.isAlive(),
 					standEntity != null && standEntity.isManuallyControlled(),
-					ServerSideLivingClick.isEntityHoldingAnItem(standEntity),
+					!StandItemUse.itemForRightClick(standEntity).isEmpty(),
 					isUnsummoning(standEntity))) {
 				return;
 			}
@@ -114,7 +116,7 @@ public record ClStandClickPacket(
 
 			if (!wasUsingItem && standEntity.isUsingItem()) {
 				HeldInput action = LivingComponentAction.getComponent(standEntity).setAction(
-						new VanillaItemUseAsAction.ItemUsingInstance(), SyncType.TRACKING_AND_SELF);
+						new VanillaItemUseAsAction.ItemUsingInstance(standEntity), SyncType.TRACKING_AND_SELF);
 				if (action != null) {
 					HeldInputEntry heldInput = new HeldInputEntry(
 							internalKeyId,

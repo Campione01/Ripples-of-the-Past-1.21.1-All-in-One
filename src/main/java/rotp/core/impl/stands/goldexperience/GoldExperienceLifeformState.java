@@ -24,6 +24,8 @@ import rotp.core.api.entity.Humanoids;
 import rotp.core.entityattachment.SynchronizablePlayerData;
 import rotp.core.entityattachment.TickingEntityData;
 import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformVariants.Selection;
+import rotp.core.network.c2s.ClGELifeformButtonPacket;
 import rotp.core.network.s2c.TrGELifeformStatePacket;
 import rotp.core.network.s2c.TrGELifeformGenesPacket;
 import rotp.core.network.s2c.TrGELifeformPointDetailPacket;
@@ -91,6 +93,8 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
     private int lastPointQuery = -1;
     @Nullable private String selectedLifeformId;
     @Nullable private String creativeSelectedLifeformId;
+    private Selection selectedVariant = Selection.DEFAULT;
+    private Selection creativeSelectedVariant = Selection.DEFAULT;
     private int animalAgeCooldown;
     private int rosterRevision;
 
@@ -130,24 +134,53 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
     }
 
     public void setSelected(String lifeformId) {
+        setSelected(lifeformId, Selection.DEFAULT);
+    }
+
+    public void setSelected(String lifeformId, Selection variant) {
         String normalized = normalizeLifeformId(lifeformId);
         if (eligibleMetSubtype(normalized, entity.level()).isEmpty()) {
             return;
         }
-        if (!normalized.equals(selectedLifeformId()) || selectedGeneId != null) {
+        if (!normalized.equals(selectedLifeformId()) || !variant.equals(selectedVariant(normalized)) || selectedGeneId != null) {
             selectedGeneId = null;
-            setSelection(normalized, creative());
+            setSelection(normalized, variant, creative());
             syncStateToOwner();
         }
     }
 
-    public void setSelectedFromSync(@Nullable String lifeformId) {
-        setSelection(normalizeLifeformId(lifeformId), creative());
+    /** Ask when a creature is expanded. No additional discovery is needed. */
+    public GoldExperienceLifeformVariants variants(String kindId) {
+        return GoldExperienceLifeforms.subtypeFromId(kindId)
+                .map(kind -> GoldExperienceLifeformVariants.of(kind, entity.level()))
+                .orElseGet(() -> new GoldExperienceLifeformVariants(false, List.of()));
     }
 
-    private void setSelection(@Nullable String kind, boolean creative) {
-        if (creative) creativeSelectedLifeformId = kind;
-        else selectedLifeformId = kind;
+    public Selection selectedVariant(@Nullable String kindId) {
+        if (kindId == null || !kindId.equals(selectedLifeformId())) return Selection.DEFAULT;
+        return creative() ? creativeSelectedVariant : selectedVariant;
+    }
+
+    /** Keep the picker responsive until the server confirms the choice. */
+    public ClGELifeformButtonPacket selectionRequest(String kindId, @Nullable String appearanceId, boolean baby) {
+        Selection variant = new Selection(appearanceId, baby);
+        setSelection(normalizeLifeformId(kindId), variant, creative());
+        return new ClGELifeformButtonPacket(kindId, variant);
+    }
+
+    public void setSelectedFromSync(@Nullable String lifeformId) {
+        setSelection(normalizeLifeformId(lifeformId), Selection.DEFAULT, creative());
+    }
+
+    private void setSelection(@Nullable String kind, Selection variant, boolean creative) {
+        if (creative) {
+            creativeSelectedLifeformId = kind;
+            creativeSelectedVariant = variant;
+        }
+        else {
+            selectedLifeformId = kind;
+            selectedVariant = variant;
+        }
     }
 
     private boolean creative() {
@@ -412,7 +445,7 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
         metLifeformIds.clear();
         lifeformIds.forEach(this::learnLifeformIdFromSync);
         if (selectedLifeformId != null && !hasMetLifeform(selectedLifeformId)) {
-            selectedLifeformId = null;
+            setSelection(null, Selection.DEFAULT, false);
         }
     }
 
@@ -437,15 +470,29 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
         }
     }
 
+    private static void saveVariant(CompoundTag tag, String key, Selection variant) {
+        if (variant.appearanceId() != null) tag.putString(key + "Appearance", variant.appearanceId());
+        if (variant.baby()) tag.putBoolean(key + "Baby", true);
+    }
+
+    private static Selection loadVariant(CompoundTag tag, String key) {
+        String appearance = tag.getString(key + "Appearance");
+        return new Selection(appearance.isEmpty() ? null : appearance, tag.getBoolean(key + "Baby"));
+    }
+
     @Override
     public CompoundTag serializeNBT(HolderLookup.Provider provider) {
         CompoundTag tag = new CompoundTag();
         if (selectedLifeformId != null) {
             tag.putString("ChosenType", selectedLifeformId);
+            saveVariant(tag, "Chosen", selectedVariant);
         }
         tag.put("MetLifeforms", stringList(metLifeformIds));
         tag.put("FavoritesMobs", stringList(favoriteLifeformIds));
-        if (creativeSelectedLifeformId != null) tag.putString("CreativeChosenType", creativeSelectedLifeformId);
+        if (creativeSelectedLifeformId != null) {
+            tag.putString("CreativeChosenType", creativeSelectedLifeformId);
+            saveVariant(tag, "CreativeChosen", creativeSelectedVariant);
+        }
         tag.put("CreativeFavorites", stringList(creativeFavorites));
         tag.put("NewMobs", stringList(newUnseenLifeformIds));
         ListTag library = new ListTag();
@@ -465,6 +512,8 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
         newUnseenLifeformIds.clear();
         selectedLifeformId = null;
         creativeSelectedLifeformId = normalizeLifeformId(tag.getString("CreativeChosenType"));
+        selectedVariant = loadVariant(tag, "Chosen");
+        creativeSelectedVariant = loadVariant(tag, "CreativeChosen");
         animalAgeCooldown = tag.getInt("AnimalAgeCd");
 
         if (tag.contains("MetLifeforms", Tag.TAG_LIST)) {
@@ -532,7 +581,7 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
                         creative() ? RosterKind.CREATIVE : RosterKind.SURVIVAL,
                         kinds.stream().map(kind -> costOf(kind, level)).toList(), LifeformBudgets.of(power),
                         rosterOpen && power != null ? LifeformBudgets.held(power) : List.of(),
-                        LifeformTier.of(power).createsHumanoids(), rosterOpen, selectedGeneId, allowUndead));
+                        LifeformTier.of(power).createsHumanoids(), rosterOpen, selectedGeneId, allowUndead, selectedVariant(selected)));
         if (rosterOpen) syncGenes(entityAsPlayer, power);
     }
 
@@ -551,7 +600,7 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
 
     public void applySync(TrGELifeformStatePacket payload) {
         boolean creative = payload.rosterKind() == RosterKind.CREATIVE;
-        setSelection(normalizeLifeformId(payload.selectedLifeformId()), creative);
+        setSelection(normalizeLifeformId(payload.selectedLifeformId()), payload.variant(), creative);
         selectedGeneId = payload.selectedGeneId();
         budgetFromSync = payload.budget();
         humanoidsFromSync = payload.createsHumanoids();
@@ -648,6 +697,8 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
     public void onPlayerClone(Player newPlayer, boolean wasDeath) {
         GoldExperienceLifeformState newState = GoldExperienceLifeformState.get(newPlayer);
         newState.selectedLifeformId = selectedLifeformId;
+        newState.selectedVariant = selectedVariant;
+        newState.creativeSelectedVariant = creativeSelectedVariant;
         newState.metLifeformIds.clear();
         newState.metLifeformIds.addAll(metLifeformIds);
         newState.favoriteLifeformIds.clear();

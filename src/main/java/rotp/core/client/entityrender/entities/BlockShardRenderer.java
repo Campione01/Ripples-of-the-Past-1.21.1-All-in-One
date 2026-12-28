@@ -52,7 +52,8 @@ public class BlockShardRenderer extends EntityRenderer<BlockShardEntity> {
 			BlockState blockState = entity.getBlock();
 			if (blockState != null) {
 				poseStack.pushPose();
-				poseStack.scale(-1, -1, 1);
+				float size = entity.getSizeScale();
+				poseStack.scale(-size, -size, size);
 				ModelPart model = getModelPart(entity);
 				rotate(entity, model, partialTick);
 

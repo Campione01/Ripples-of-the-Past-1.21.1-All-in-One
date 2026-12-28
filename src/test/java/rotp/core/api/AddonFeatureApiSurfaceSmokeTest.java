@@ -27,6 +27,12 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 		requireOverridable("rotp.core.api.client.render.ClientSkyMotion", "starTrailDegrees", float.class);
 		requirePublic(provider, "motion", "rotp.core.api.client.render.ClientSkyMotionQuery");
 
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_CLIENT_SKY_BODIES_V1),
+				"the painters of the sun and the moon are not advertised");
+		requirePublic("rotp.core.api.client.render.ClientSkyBodies", "register", motionOwner,
+				"rotp.core.api.client.render.ClientSkyBodies$Painter");
+		requirePublic("rotp.core.api.client.render.ClientRenderCompatibility", "shaderKeepsSun");
+
 		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_TIME_STOP_ABILITY_TUNING_V1),
 				"time-stop ability tuning is not advertised");
 		requirePublic("rotp.core.impl.stands.theworld.TimeStopBlinkAbility", "setBaseTimeStopStaminaCosts",
@@ -242,6 +248,23 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 		requireOverridable("rotp.core.powersystem.standpower.effect.StandEffectInstance", "endsOnNullification");
 		requirePublicStaticField("rotp.core.init.ModEntityTypeTags", "NULLIFICATION_EXEMPT");
 
+		String zeroingStart = "rotp.core.api.stand.ZeroingStartEvent";
+		requirePublicStatic(zeroingStart, "post", living, "net.minecraft.server.level.ServerLevel",
+				"net.minecraft.world.phys.AABB", long.class);
+		for (String getter : new String[] { "getUser", "getLevel", "getRegion", "getRewindPoint" }) {
+			requirePublic(zeroingStart, getter);
+		}
+
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_SAINT_CORPSE_HOLDERS_V1),
+				"the holders of the Saint's Corpse are not advertised");
+		String corpseHolders = "rotp.core.api.stand.SaintCorpseHolders";
+		requirePublicStatic(corpseHolders, "register", resourceLocation, corpseHolders + "$Corpse");
+		requirePublicStatic(corpseHolders, "isStandUserWithAll", anyEntity);
+		requirePublicStatic(corpseHolders, "isStandUserWithAll", "net.minecraft.server.MinecraftServer",
+				java.util.UUID.class);
+		requirePublic(corpseHolders + "$Corpse", "isWholeWith", living);
+		requirePublic(corpseHolders + "$Corpse", "dropOnePart", living);
+
 		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_PHANTOM_MOMENTS_V1),
 				"the phantom moments are not advertised");
 		String moments = "rotp.core.api.phantom.PhantomMoments";
@@ -269,10 +292,112 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 		Method openChain = find("rotp.core.api.history.WorldHistory", "openChain", server, "rotp.core.api.history.ChainRequest");
 		check(Modifier.isPublic(openChain.getModifiers()) && Modifier.isStatic(openChain.getModifiers()),
 				"WorldHistory#openChain must stay public static");
-		for (String method : new String[] { "running", "checkpoints", "canRewind", "landingAge", "takeLanding" }) {
+		for (String method : new String[] { "running", "checkpoints", "canRewind", "landingAge", "landingGameTime",
+				"takeLanding" }) {
 			requirePublic(chain, method);
 		}
 		requirePublic(chain, "prepareRewind", "rotp.core.api.history.RewindRequest");
+
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_WORLD_COPIES_V1), "the world copies are not advertised");
+		String copies = "rotp.core.api.history.WorldCopies";
+		String level = "net.minecraft.server.level.ServerLevel";
+		String proofItems = "rotp.core.api.history.ProofItems";
+		String being = "net.minecraft.world.entity.Entity";
+		String copyOfBeing = "rotp.core.api.history.EntityCopy";
+		for (Method method : new Method[] {
+				find(copies, "takeBlock", level, "net.minecraft.core.BlockPos"),
+				find(copies, "takeBlock", level, "net.minecraft.core.BlockPos", "rotp.core.api.history.BlockCopy"),
+				find(copies, "returnable", level, java.util.Collection.class, proofItems),
+				find(copies, "prepareBlocks", level, java.util.Collection.class, proofItems),
+				find(copies, "isRecorded", being),
+				find(copies, "isExempt", being),
+				find(copies, "takeEntity", being),
+				find(copies, "load", being, copyOfBeing, proofItems),
+				find(copies, "putBack", being, copyOfBeing, proofItems),
+				find(copies, "findEntity", server, copyOfBeing),
+				find(copies, "makeEntity", level, copyOfBeing, proofItems),
+				find(copies, "canMake", level, copyOfBeing),
+				find(copies, "addEntity", being),
+				find(copies, "closeMenuOfAnotherMod", "net.minecraft.server.level.ServerPlayer"),
+				find(copies, "takeOut", being),
+				find(copies, "nameShownItems", String[].class),
+				find(copies, "nameShownItem", String.class, java.util.function.Predicate.class),
+				find(copies, "lay", level, "net.minecraft.world.phys.Vec3", java.util.List.class) }) {
+			check(Modifier.isPublic(method.getModifiers()) && Modifier.isStatic(method.getModifiers()),
+					copies + "#" + method.getName() + " must stay public static");
+		}
+		requirePublic("rotp.core.api.history.RangedMarkSession", "changedCopies", level);
+		requirePublic("rotp.core.api.history.RangedMarkSession", "leftWithOtherContents",
+				"net.minecraft.core.BlockPos");
+		requirePublic("rotp.core.api.history.BlockCopy", "knowsContents");
+		String registries = "net.minecraft.core.HolderLookup$Provider";
+		requirePublic("rotp.core.api.history.BlockCopy", "itemsBeyond", "rotp.core.api.history.BlockCopy", registries, proofItems);
+		requirePublic(copyOfBeing, "dimension");
+		String itemForm = "rotp.core.api.history.ItemForm";
+		requirePublicStatic(itemForm, "forEach", "net.minecraft.world.item.ItemStack", registries,
+				java.util.function.ObjLongConsumer.class);
+		requirePublic(itemForm, "stack", int.class);
+		requirePublic(itemForm, "standsFor", itemForm);
+		requirePublic("rotp.core.api.history.RewindTransaction", "request");
+		String itemWatch = "rotp.core.api.history.ItemWatch";
+		String itemHolder = itemWatch + "$Holder";
+		requirePublicStatic("rotp.core.api.history.WorldHistory", "watchItems", server, itemWatch + "$Account");
+		requirePublicStatic("rotp.core.api.history.WorldHistory", "tellWritten", level, java.util.Collection.class,
+				long.class);
+		requirePublic(itemWatch, "follow", being);
+		requirePublic(itemWatch, "look");
+		requirePublic(itemWatch, "close");
+		requirePublic(itemWatch + "$Account", "moved", itemHolder, itemHolder, itemForm, long.class);
+		requirePublic(itemWatch + "$Account", "made", java.util.UUID.class, java.util.Map.class, java.util.Map.class);
+		requirePublic(itemWatch + "$Account", "takenBack", itemHolder, itemHolder, itemForm, long.class);
+		requirePublic(itemWatch + "$Account", "unmade", java.util.UUID.class, java.util.Map.class, java.util.Map.class);
+		requirePublic(itemWatch + "$Account", "written", itemHolder, long.class);
+		requirePublic(itemWatch + "$Account", "ended", java.util.UUID.class);
+		for (String copy : new String[] { "rotp.core.api.history.BlockCopy", copyOfBeing }) {
+			requirePublic(copy, "forEachForm", registries, java.util.function.ObjLongConsumer.class);
+			requirePublic(copy, "without", java.util.Map.class, registries, java.util.List.class);
+		}
+		requirePublicStatic(copyOfBeing, "of", "net.minecraft.nbt.CompoundTag", "net.minecraft.resources.ResourceKey", being);
+		String standHands = "rotp.core.api.history.StandHands";
+		String stand = "rotp.core.powersystem.standpower.entity.StandEntity";
+		requirePublicStatic(standHands, "of", stand);
+		requirePublic(standHands, "giveTo", stand, registries, proofItems);
+		requirePublicStatic("rotp.core.api.entity.EntityStateRestore", "restore", being,
+				"rotp.core.api.entity.EntityStateRestore$Snapshot", proofItems);
+		requirePublicStatic("rotp.core.api.history.HistoryPreservation", "isWorldDataKept", server,
+				"net.minecraft.world.level.saveddata.SavedData");
+
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_AREA_HISTORY_V1), "noted places are not advertised");
+		String area = "rotp.core.api.history.AreaHistory";
+		String areaRules = "rotp.core.api.history.AreaRules";
+		for (Method method : new Method[] {
+				find(area, "note", "net.minecraft.server.level.ServerLevel", "rotp.core.api.history.AreaShape",
+						"rotp.core.api.history.AreaLabel"),
+				find(area, "notes", server),
+				find(area, "forgetNote", server, java.util.UUID.class),
+				find(area, "planNote", server, java.util.UUID.class, areaRules),
+				find(area, "writes", server),
+				find(area, "forgetWrite", server, java.util.UUID.class),
+				find(area, "planUndo", server, java.util.UUID.class, areaRules),
+				find(area, "takeBack", server, java.util.UUID.class),
+				find(area, "fetch", server, java.util.UUID.class),
+				find(area, "remember", resourceLocation, "rotp.core.api.history.AreaMemory$Need"),
+				find(area, "hold", resourceLocation, "rotp.core.api.history.AreaHold"),
+				find(area, "rememberedTicks", "net.minecraft.server.level.ServerLevel", "rotp.core.api.history.AreaShape"),
+				find(area, "planMoment", "net.minecraft.server.level.ServerLevel", "rotp.core.api.history.AreaShape",
+						int.class, areaRules),
+				find("rotp.core.api.history.SilentBlocks", "listen", resourceLocation,
+						"rotp.core.api.history.SilentBlocks$WriteListener") }) {
+			check(Modifier.isPublic(method.getModifiers()) && Modifier.isStatic(method.getModifiers()),
+					method.getDeclaringClass().getName() + "#" + method.getName() + " must stay public static");
+		}
+		requirePublic(areaRules, "rewinder");
+		requirePublic(areaRules, "leavesOwnersBag");
+		requirePublic(area, "turnedInto", "net.minecraft.world.entity.Entity", "net.minecraft.world.entity.Entity");
+		requireOverridable("rotp.core.powersystem.standpower.effect.StandEffectInstance", "targetMadeOf");
+		find("rotp.core.api.history.MadeOf", "contents");
+		requirePublic("rotp.core.api.history.AreaPlan", "write", "rotp.core.api.history.AreaLabel");
+		requirePublic("rotp.core.api.history.AreaPlan", "visitBlocks", "rotp.core.api.history.AreaPlan$BlockVisitor");
 
 		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_FATE_LEDGER_V1), "the fate ledger is not advertised");
 		String ledger = "rotp.core.api.fate.FateLedger";
@@ -299,6 +424,70 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 		}
 		requirePublic("rotp.core.api.fate.LedgerSession", "end", resourceLocation);
 		requirePublic("rotp.core.api.fate.LedgerSession", "exempt", java.util.UUID.class, resourceLocation);
+		verifyPanelsPagesIconsAndNames();
+	}
+
+	private static void verifyPanelsPagesIconsAndNames() {
+		String id = "net.minecraft.resources.ResourceLocation";
+		String component = "net.minecraft.network.chat.Component";
+		String itemStack = "net.minecraft.world.item.ItemStack";
+		String mob = "net.minecraft.world.entity.Mob";
+		String player = "net.minecraft.server.level.ServerPlayer";
+		String side = "rotp.core.config.editor.ConfigEntry$Side";
+
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_ABILITY_ICON_CANVAS_V1), "the ability icon canvas is not advertised");
+		String ability = "rotp.core.powersystem.ability.Ability";
+		String power = "rotp.core.powersystem.Power";
+		String canvas = "rotp.core.api.power.AbilityIconCanvas";
+		requireOverridable(ability, "drawAbilityIcon", power, canvas);
+		// add-ons built before it override and call these two
+		requireOverridable(ability, "renderAbilityIcon", power, "net.minecraft.client.gui.GuiGraphics",
+				"net.minecraft.client.renderer.texture.TextureAtlasSprite", float.class, float.class, int.class);
+		requireOverridable("rotp.core.powersystem.standpower.type.StandType", "makeSkinUIElement", "rotp.core.client.standskin.StandSkin",
+				"rotp.core.client.standskin.StandSkinsScreen", int.class, int.class, int.class, int.class, int.class, boolean.class);
+		requirePublic(canvas, "color");
+		requirePublic(canvas, "icon");
+		requirePublic(canvas, "icon", int.class);
+		requirePublic(canvas, "item", itemStack, "net.minecraft.world.entity.LivingEntity");
+		requirePublic(canvas, "stand", "rotp.core.powersystem.standpower.StandInstance");
+		requirePublic(canvas, "cooldown", float.class);
+		requirePublic(canvas, "cooling", float.class, Runnable.class);
+		for (String method : new String[] { "graphics", "sprite", "x", "y", "color" }) {
+			requirePublic("rotp.core.api.client.ClientAbilityIconCanvas", method);
+		}
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_SKIN_VIEWS_V1), "a Stand's own skin card is not advertised");
+		requirePublicStatic("rotp.core.api.client.StandSkinViews", "register", id, "rotp.core.api.client.StandSkinViews$Factory");
+
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_DIMENSION_NAMES_V1), "the dimensions' names are not advertised");
+		String dimensions = "rotp.core.api.world.DimensionNames";
+		for (String method : new String[] { "of", "withMod", "key" }) {
+			requirePublicStatic(dimensions, method, id);
+		}
+		requirePublicStatic(dimensions, "words", String.class);
+
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_CREATURE_WORN_SLOTS_V1), "a creature's worn slots are not advertised");
+		String wornSlots = "rotp.core.api.creature.CreatureWornSlots";
+		String wornSlot = wornSlots + "$WornSlot";
+		requirePublicStatic(wornSlots, "register", id, wornSlot);
+		requirePublic(wornSlot, "has", mob);
+		requirePublic(wornSlot, "fits", itemStack);
+		requirePublic(wornSlot, "icon");
+		requirePublic(wornSlot, "name");
+		requirePublic(wornSlot, "get", mob);
+		requirePublic(wornSlot, "mayPut", player, mob);
+		requirePublic(wornSlot, "mayTake", player, mob);
+		requirePublic(wornSlot, "set", player, mob, itemStack);
+
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_ADDON_SETTINGS_PAGES_V1), "an add-on's own settings page is not advertised");
+		requirePublicStatic("rotp.core.api.client.AddonSettingsPages", "register", id, side, component, component,
+				java.util.function.Function.class);
+
+		requirePublicStatic("rotp.core.api.skillbar.SelectionWheelRings", "pointedAt");
+	}
+
+	private static void requirePublicStatic(String owner, String name, Object... parameters) {
+		requirePublic(owner, name, parameters);
+		check(Modifier.isStatic(find(owner, name, parameters).getModifiers()), owner + "#" + name + " must stay static");
 	}
 
 	// a public subclass an add-on subscribes to, with the public constructor its own tests post one phase by

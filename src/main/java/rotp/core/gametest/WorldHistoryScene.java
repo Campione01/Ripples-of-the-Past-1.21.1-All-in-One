@@ -25,6 +25,9 @@ import rotp.core.api.history.WholeWorldSession;
 import rotp.core.api.history.WorldHistory;
 import rotp.core.api.time.TimeImmunities;
 import rotp.core.core.JojoMod;
+import rotp.core.subsystems.ServerDuplicateCounter.StandHolders;
+import rotp.core.subsystems.history.HistoryRuntime;
+import rotp.core.subsystems.uniqueness.StandUniqueness;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -53,8 +56,8 @@ import net.neoforged.neoforge.event.EventHooks;
 
 /**
  * What the world-history game tests share. A whole-world rewind acts on every level, so each of those tests runs in a
- * batch of its own; the scene closes its sessions and takes its players out however the test ends, because an open
- * session or a player left behind would change every later test.
+ * batch of its own; the scene closes its sessions and takes its players out however the test ends, with the records of
+ * their Stands, because an open session or a player left behind would change every later test.
  */
 final class WorldHistoryScene implements GameTestListener {
 	private record BlockExemption(ServerLevel level, WholeWorldSession session, Set<BlockPos> positions) {}
@@ -103,10 +106,12 @@ final class WorldHistoryScene implements GameTestListener {
 
 	void exemptBlocksAtMark(WholeWorldSession session, BlockPos... positions) {
 		if (!blockRuleRegistered) {
-			TimeImmunities.registerRewindBlocks(JojoMod.resLoc("gametest_world_history"), (level, pos, point) -> {
+			TimeImmunities.registerRewindBlocks(JojoMod.resLoc("gametest_world_history"), (level, pos, point, rewinder) -> {
 				BlockExemption active = blockExemption;
 				return active != null && active.level() == level && active.positions().contains(pos)
-						&& point == active.session().markGameTime();
+						&& point == active.session().markGameTime()
+						&& rewinder.source().equals(active.session().source())
+						&& HistoryRuntime.of(level.getServer()).rewindingWorld();
 			});
 			blockRuleRegistered = true;
 		}
@@ -262,10 +267,18 @@ final class WorldHistoryScene implements GameTestListener {
 			}
 			forgetFiles(uuid);
 		}
-		players.clear();
 		afterTest.forEach(Runnable::run);
 		afterTest.clear();
+		// after the test's own steps, which may put back records saved while the players were online
+		players.forEach(this::forgetStandRecords);
+		players.clear();
 		wipe();
+	}
+
+	// the world keeps an offline player's Stand: one left here would keep it from the mobs of every later test and run
+	private void forgetStandRecords(UUID uuid) {
+		StandUniqueness.releaseAll(server, uuid);
+		StandHolders.get(server).setHeld(uuid, null);
 	}
 
 	// the game test world is kept between runs: a player who left wrote his files into it

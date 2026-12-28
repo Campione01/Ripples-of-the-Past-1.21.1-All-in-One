@@ -15,6 +15,7 @@ import rotp.core.config.client.screen.ConfigControls.PaperAction;
 import rotp.core.config.client.screen.ConfigControls.PaperField;
 import rotp.core.config.client.screen.PaperUi.Glyph;
 import rotp.core.config.editor.ConfigChoices.Mark;
+import rotp.core.api.stand.StandWorldRecords;
 import rotp.core.config.editor.ConfigEntry;
 import rotp.core.config.editor.client.ConfigChecklist;
 import rotp.core.config.editor.client.ConfigChecklist.Item;
@@ -46,7 +47,7 @@ final class ConfigChecklistScreen extends PaperDialog {
 	private int listY;
 	private int listBottom;
 
-	ConfigChecklistScreen(ModConfigScreen parent, ConfigStore store, ConfigEntry entry) {
+	ConfigChecklistScreen(ConfigDialogParent parent, ConfigStore store, ConfigEntry entry) {
 		super(parent, PaperUi.label(entry));
 		this.store = store;
 		this.key = entry.key();
@@ -234,12 +235,13 @@ final class ConfigChecklistScreen extends PaperDialog {
 	public void tick() {
 		super.tick();
 		ConfigEntry fresh = store.entry(key);
+		boolean recordsSaved = fresh != null && fresh != entry && StandWorldRecords.isRecordList(key);
 		if (fresh != null) {
 			entry = fresh;
 		}
 		if (waitingForReply && store.pending(key) == null && !store.busy()) {
 			waitingForReply = false;
-			if (sent != null && checklist.sameAs(entry.value())) {
+			if (sent != null && (recordsSaved || checklist.sameAs(entry.value()))) {
 				super.onClose();
 			}
 			else {

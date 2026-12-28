@@ -1,5 +1,7 @@
 package rotp.core.impl.powers.hamon.abilities;
 
+import rotp.core.api.hamon.HamonBlockContactEvent;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -102,7 +104,7 @@ public class HamonOrganismInfusionAbility extends HamonActionRuntimeAbility {
 		if (block instanceof TurtleEggBlock) {
 			return ConditionCheck.createNegative("living_plant");
 		}
-		boolean livingBlock = HamonUtil.isBlockLiving(blockState);
+		boolean livingBlock = HamonUtil.isBlockLiving(blockState) || HamonBlockContactEvent.isLivingPlant(block);
 		if (!livingBlock && block instanceof FlowerPotBlock && !blockState.is(Blocks.FLOWER_POT)) {
 			livingBlock = true;
 		}
@@ -131,8 +133,13 @@ public class HamonOrganismInfusionAbility extends HamonActionRuntimeAbility {
 		if (state.hasHamonCharge()) {
 			return false;
 		}
-		state.setHamonCharge(hamon.getHamonDamageMultiplier() * efficiency, chargeTicks(hamon, efficiency), user, energySpent);
+		state.setHamonCharge(chargeDamage(user, hamon, efficiency), chargeTicks(hamon, efficiency), user, energySpent);
 		return true;
+	}
+
+	// Stored charges can outlast the user and skip the source multiplier when they discharge.
+	static float chargeDamage(LivingEntity user, HamonData hamon, float efficiency) {
+		return hamon.getHamonDamageMultiplier() * efficiency * StandUserSize.power(user).statScale();
 	}
 
 	public static void chargeBlock(Level level, BlockPos blockPos, LivingEntity user, HamonData hamon, float efficiency, float energySpent) {
@@ -142,8 +149,10 @@ public class HamonOrganismInfusionAbility extends HamonActionRuntimeAbility {
 		level.getEntitiesOfClass(HamonBlockChargeEntity.class, new AABB(blockPos), Entity::isAlive)
 				.forEach(Entity::discard);
 		HamonBlockChargeEntity charge = new HamonBlockChargeEntity(level, blockPos);
-		charge.setCharge(hamon.getHamonDamageMultiplier() * efficiency, chargeTicks(hamon, efficiency), user, energySpent);
-		level.addFreshEntity(charge);
+		charge.setCharge(chargeDamage(user, hamon, efficiency), chargeTicks(hamon, efficiency), user, energySpent);
+		if (level.addFreshEntity(charge)) {
+			HamonBlockContactEvent.post(level, blockPos, user, HamonBlockContactEvent.Kind.INFUSION);
+		}
 	}
 
 	public static class OrganismInfusionInstance extends EntityActionInstance {
@@ -155,7 +164,8 @@ public class HamonOrganismInfusionAbility extends HamonActionRuntimeAbility {
 		public void onActionSet(EntityActionInstance prevAction) {
 			LivingEntity user = getPowerUser();
 			if (user != null) {
-				setActionTargetSnapshot(organismInfusionTarget(user, user.level(), captureActionTargetFromAim(user)));
+				ActionTarget aim = HamonAbilityHelpers.getAimTarget(user, user.level());
+				setActionTargetSnapshot(organismInfusionTarget(user, user.level(), aim));
 				HamonData.setLastAuraAbility(user, this);
 			}
 		}

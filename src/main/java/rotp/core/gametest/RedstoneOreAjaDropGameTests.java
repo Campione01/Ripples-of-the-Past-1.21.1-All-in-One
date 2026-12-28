@@ -103,7 +103,7 @@ public final class RedstoneOreAjaDropGameTests {
 	}
 
 	// full block loot path, so the global loot modifiers run
-	private static List<ItemStack> roll(GameTestHelper helper, Block ore, ItemStack tool, float chanceRoll) {
+	static List<ItemStack> roll(GameTestHelper helper, Block ore, ItemStack tool, float chanceRoll) {
 		ServerLevel level = helper.getLevel();
 		LootTable table = level.getServer().reloadableRegistries().getLootTable(ore.getLootTable());
 		LootParams params = new LootParams.Builder(level)
@@ -114,7 +114,7 @@ public final class RedstoneOreAjaDropGameTests {
 		return table.getRandomItems(params, new FixedFloatRandom(chanceRoll));
 	}
 
-	private static ItemStack enchantedPick(ServerLevel level, ResourceKey<Enchantment> key, int lvl) {
+	static ItemStack enchantedPick(ServerLevel level, ResourceKey<Enchantment> key, int lvl) {
 		ItemStack stack = new ItemStack(Items.IRON_PICKAXE);
 		stack.enchant(level.registryAccess().registryOrThrow(Registries.ENCHANTMENT).getHolderOrThrow(key), lvl);
 		return stack;
@@ -125,7 +125,7 @@ public final class RedstoneOreAjaDropGameTests {
 	}
 
 	// fixed nextFloat makes chance conditions deterministic; int rolls stay seeded
-	private static final class FixedFloatRandom extends LegacyRandomSource {
+	static final class FixedFloatRandom extends LegacyRandomSource {
 		private final float value;
 
 		FixedFloatRandom(float value) {

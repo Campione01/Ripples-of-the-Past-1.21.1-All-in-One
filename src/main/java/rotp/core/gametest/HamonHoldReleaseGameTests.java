@@ -2,7 +2,10 @@ package rotp.core.gametest;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
+import rotp.core.api.hamon.HamonBlockContactEvent;
+import rotp.core.api.hamon.HamonBlockContactEvent.Kind;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.power.ModPlayerPowers;
@@ -24,13 +27,17 @@ import rotp.core.impl.powers.hamon.entity.HamonSendoOverdriveEntity;
 import rotp.core.subsystems.target.ActionTarget;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -46,6 +53,94 @@ public final class HamonHoldReleaseGameTests {
 	private static final short KEY = 9;
 
 	private HamonHoldReleaseGameTests() {}
+
+	@GameTest(template = "empty", timeoutTicks = 80)
+	public static void chargedSunlightYellowPunchContactsBlockOnce(GameTestHelper helper) {
+		try (Fixture f = new Fixture(helper, ModHamonSkills.SUNLIGHT_YELLOW_OVERDRIVE.get());
+				BlockContacts contacts = new BlockContacts(f, new BlockPos(2, 4, 4))) {
+			f.sendCrosshairAim();
+			EntityActionInstance action = f.start("sunlight_yellow_overdrive", true);
+			f.tick(12);
+			helper.assertTrue(action.getPhase() == ActionPhase.WINDUP && f.hamon.getEnergy() < f.hamon.getMaxEnergy(),
+					"The single S.Y.O. punch did not charge");
+			AbilityInput.keyRelease(KEY, f.user);
+			helper.assertTrue(action.getPhase() == ActionPhase.PERFORM, "The charged punch did not fire");
+			f.tick(3);
+			helper.assertTrue(contacts.events.isEmpty(), "S.Y.O. contacted the block before the punch landed");
+			f.tick(10);
+			contacts.assertReceived(Kind.PUNCH, 1);
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 80)
+	public static void sendoContactsRegisteredNeighbourOncePerWave(GameTestHelper helper) {
+		BlockPos wall = new BlockPos(2, 4, 4);
+		BlockState previous = helper.getBlockState(wall);
+		try (Fixture f = new Fixture(helper, ModHamonSkills.SENDO_OVERDRIVE.get());
+				BlockContacts contacts = new BlockContacts(f, wall.east())) {
+			helper.setBlock(wall, Blocks.STONE.defaultBlockState());
+			f.sendCrosshairAim();
+			f.start("sendo_overdrive", true);
+			f.tick(31);
+			AbilityInput.keyRelease(KEY, f.user);
+			f.tick(1);
+			HamonSendoOverdriveEntity wave = newestWave(helper, f.area);
+			helper.assertTrue(wave != null && !f.wavesBefore.contains(wave)
+					&& helper.absolutePos(wall).equals(wave.getTargetedBlockPos()), "Sendo did not start on the stone");
+			helper.assertTrue(contacts.events.isEmpty(), "Sendo contacted a block before any wave expanded");
+			// The four radius-two waves start four ticks apart. Each crosses the half-block gap on its fourth tick.
+			for (int tick = 0; tick < 40 && !wave.isRemoved(); tick++) {
+				helper.getLevel().tickNonPassenger(wave);
+				if (wave.tickCount >= 7 && wave.tickCount <= 19 && (wave.tickCount - 7) % 4 == 0) {
+					contacts.assertReceived(Kind.WAVE, 1 + (wave.tickCount - 7) / 4);
+				}
+			}
+			helper.assertTrue(wave.isRemoved(), "Sendo did not expire after the last wave");
+			contacts.assertReceived(Kind.WAVE, 4);
+		}
+		finally {
+			helper.setBlock(wall, previous);
+		}
+		helper.succeed();
+	}
+
+	private static final class BlockContacts implements AutoCloseable {
+		final Fixture fixture;
+		final BlockPos pos;
+		final BlockState previous;
+		final BlockState state = Blocks.CYAN_GLAZED_TERRACOTTA.defaultBlockState()
+				.setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.WEST);
+		final List<HamonBlockContactEvent> events = new ArrayList<>();
+		final Consumer<HamonBlockContactEvent> listener = events::add;
+
+		BlockContacts(Fixture fixture, BlockPos cell) {
+			this.fixture = fixture;
+			pos = fixture.helper.absolutePos(cell);
+			previous = fixture.helper.getBlockState(cell);
+			HamonBlockContactEvent.register(state.getBlock());
+			fixture.helper.setBlock(cell, state);
+			NeoForge.EVENT_BUS.addListener(HamonBlockContactEvent.class, listener);
+		}
+
+		void assertReceived(Kind kind, int count) {
+			GameTestHelper helper = fixture.helper;
+			helper.assertTrue(events.size() == count, "Expected " + count + " " + kind + " contacts, got " + events.size());
+			for (HamonBlockContactEvent event : events) {
+				helper.assertTrue(event.getLevel() == helper.getLevel() && event.getUser() == fixture.user,
+						kind + " contact had the wrong level or Hamon user");
+				helper.assertTrue(event.getKind() == kind && event.getProjectile() == null
+						&& pos.equals(event.getPos()) && state.equals(event.getState()),
+						"Unexpected " + event.getKind() + " contact at " + event.getPos() + " with " + event.getState());
+			}
+		}
+
+		@Override
+		public void close() {
+			NeoForge.EVENT_BUS.unregister(listener);
+			fixture.helper.getLevel().setBlockAndUpdate(pos, previous);
+		}
+	}
 
 	@GameTest(template = "empty", timeoutTicks = 80)
 	public static void sendoHoldsFullChargeUntilRelease(GameTestHelper helper) {

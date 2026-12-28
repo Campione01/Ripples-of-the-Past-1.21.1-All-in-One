@@ -1,5 +1,6 @@
 package rotp.core.impl.powers.hamon.abilities;
 
+import rotp.core.api.hamon.HamonBlockContactEvent;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
@@ -68,9 +69,11 @@ public class HamonOverdriveBarrageAbility extends HamonActionRuntimeAbility {
 		if (!JojoModUtil.canHarm(user, target)) {
 			return;
 		}
-		int invulTicks = target.invulnerableTime;
-		HamonAbilityHelpers.doMeleeAttack(user, target);
-		target.invulnerableTime = invulTicks;
+		if (HamonAbilityHelpers.reachesWithOwnBlow(user, target)) {
+			int invulTicks = target.invulnerableTime;
+			HamonAbilityHelpers.doMeleeAttack(user, target);
+			target.invulnerableTime = invulTicks;
+		}
 		if (HamonAbilityHelpers.hamonHurtThroughInvul(target, user, 0.1F)) {
 			level.playSound(null, user, ModSoundEvents.HAMON_SYO_SWING.get(),
 					user.getSoundSource(), 0.35F, 1.0F);
@@ -82,6 +85,7 @@ public class HamonOverdriveBarrageAbility extends HamonActionRuntimeAbility {
 			return;
 		}
 		BlockState blockState = level.getBlockState(blockPos);
+		HamonBlockContactEvent.post(serverLevel, blockPos, blockState, user, HamonBlockContactEvent.Kind.PUNCH);
 		if (blockState.isAir() || !JojoModUtil.canEntityDestroy(serverLevel, blockPos, blockState, user)) {
 			return;
 		}

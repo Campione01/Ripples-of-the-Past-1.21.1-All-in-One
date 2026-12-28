@@ -13,6 +13,7 @@ import rotp.core.core.JojoMod;
 import rotp.core.customobjects.entity_projectile.DamagingEntity;
 import rotp.core.customobjects.entity_projectile.OwnerBoundProjectileEntity;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.time.LevelTickRateState;
 import rotp.core.subsystems.time.MotionFilmStep;
 import rotp.core.subsystems.time.PersonalTime;
 import rotp.core.subsystems.time.StandProjectileClock;
@@ -96,6 +97,7 @@ public final class EntityTimeRates {
 	private static final Map<ResourceLocation, PersonalClockProvider> PERSONAL_PROVIDERS = new LinkedHashMap<>();
 	private static volatile ResourceLocation[] owners = new ResourceLocation[0];
 	private static volatile Provider[] providers = new Provider[0];
+	private static volatile ResourceLocation[] personalOwners = new ResourceLocation[0];
 	private static volatile PersonalClockProvider[] personalProviders = new PersonalClockProvider[0];
 
 	private EntityTimeRates() {}
@@ -117,22 +119,31 @@ public final class EntityTimeRates {
 		if (PERSONAL_PROVIDERS.putIfAbsent(owner, provider) != null) {
 			throw new IllegalStateException("Duplicate personal clock provider: " + owner);
 		}
+		personalOwners = PERSONAL_PROVIDERS.keySet().toArray(new ResourceLocation[0]);
 		personalProviders = PERSONAL_PROVIDERS.values().toArray(new PersonalClockProvider[0]);
 	}
 
 	/** This entity's nominal multiplier on the server, or the personal state the client has received. */
 	public static float personalRate(Entity entity) {
+		return personalRate(entity, null);
+	}
+
+	private static float personalRate(Entity entity, @Nullable TimeFields.Selection selected) {
 		if (entity.level().isClientSide() || TimeFlowPlayerActions.usesSyncedRates(entity)) {
 			float synced = PersonalTime.syncedClientRate(entity);
 			return synced != 1.0F ? synced : TimeFlowPlayerActions.syncedPersonalRate(entity);
 		}
 		PersonalClockProvider[] all = personalProviders;
 		float slowest = Float.POSITIVE_INFINITY;
-		for (PersonalClockProvider provider : all) {
+		for (int i = 0; i < all.length; i++) {
+			PersonalClockProvider provider = all[i];
 			try {
 				float rate = provider.rate(entity);
-				if (rate == 0.0F) return 0.0F;
-				if (Float.isFinite(rate) && rate > 0.0F) slowest = Math.min(slowest, rate);
+				if (rate >= 0.0F && rate < slowest) {
+					if (selected != null) selected.personalSource = personalOwners[i];
+					if (rate == 0.0F) return 0.0F;
+					slowest = rate;
+				}
 			}
 			catch (RuntimeException error) {
 				JojoMod.getLogger().error("Personal clock provider {} failed.", provider, error);
@@ -141,9 +152,10 @@ public final class EntityTimeRates {
 		return orNormal(slowest);
 	}
 
-	/** Whether the entity's own clock currently stops its gameplay, independently of stopped time. */
+	/** A zero personal multiplier or selected still field holds the body, independently of combat stops.
+	 * The nominal personal multiplier remains available separately via personalRate. */
 	public static boolean isPersonallyFrozen(Entity entity) {
-		return entity != null && !entity.isRemoved() && personalRate(entity) == 0.0F;
+		return entity != null && !entity.isRemoved() && (personalRate(entity) == 0.0F || TimeFlowFields.isStill(entity));
 	}
 
 	/** Whether any provider is registered; every rate is 1 while none is. */
@@ -172,6 +184,8 @@ public final class EntityTimeRates {
 			return step;
 		}
 		float base = baseRateExcluding(Channel.MOTION, entity, null);
+		// Frozen bodies take no travel step. Motion conversion uses a positive divisor even at rest.
+		if (base == 0) return 1.0F;
 		float personal = personalRate(entity);
 		return entity instanceof Player && personal != 0.0F ? PersonalTime.combine(base, personal) : base;
 	}
@@ -188,6 +202,7 @@ public final class EntityTimeRates {
 		if (!hasProviders()) {
 			return 1.0F;
 		}
+		if (!TimeFlowFields.OWNER.equals(owner) && TimeFlowFields.isStill(entity)) return TimeFlowFields.STILL_RATE;
 		Entity subject = timeSubject(entity);
 		if (inheritsProjectileTicks(channel, entity, subject)) {
 			if (entity instanceof OwnerBoundProjectileEntity part && part.usesOwnerTimeSteps()) {
@@ -285,6 +300,7 @@ public final class EntityTimeRates {
 		if (!TimeFlowFields.hasAnyFields()) {
 			return NO_RATE;
 		}
+		if (TimeFlowFields.isStill(entity)) return TimeFlowFields.STILL_RATE;
 		Entity subject = timeSubject(entity);
 		if (inheritsProjectileTicks(channel, entity, subject)) {
 			if (entity instanceof OwnerBoundProjectileEntity part && part.usesOwnerTimeSteps()) {
@@ -303,6 +319,7 @@ public final class EntityTimeRates {
 		if (!hasProviders()) {
 			return null;
 		}
+		if (TimeFlowFields.isStill(entity)) return TimeFlowFields.OWNER;
 		Entity subject = timeSubject(entity);
 		boolean directPartTicks = false;
 		if (inheritsProjectileTicks(channel, entity, subject)) {
@@ -333,7 +350,57 @@ public final class EntityTimeRates {
 		return owner.equals(governing(channel, entity));
 	}
 
+	/** One arbitration pass at the queried body position, with provider and field attribution. */
+	static float sample(Channel channel, Entity entity, TimeFields.Selection selected) {
+		Entity subject = timeSubject(entity);
+		float personal = personalRate(entity, selected);
+		if (TimeFlowFields.sampleStill(entity, subject, selected)) return TimeFlowFields.STILL_RATE;
+		if (personal == 0) {
+			selected.source = selected.personalSource;
+			return 0;
+		}
+		boolean inherits = inheritsProjectileTicks(channel, entity, subject);
+		boolean direct = inherits && entity instanceof OwnerBoundProjectileEntity part && part.usesOwnerTimeSteps();
+		if (direct) subject = entity;
+		// Boat and cart motion spends its own substeps at the field's ENTITY_TICK rate.
+		boolean vehicleMotion = TimeFields.vehicleMotion(channel, entity);
+		if (vehicleMotion && entity.isPassenger()) return 1;
+		Channel requested = vehicleMotion ? Channel.ENTITY_TICK
+				: inherits && !direct ? projectileTickChannel(subject, null) : channel;
+		float field = direct ? Float.POSITIVE_INFINITY
+				: eligibleFieldRate(requested, subject, null, selected, subject != entity);
+		ResourceLocation fieldSource = selected.source;
+		float legacy = legacyRate(requested, subject, null, providers, owners, selected);
+		if (field >= legacy) {
+			selected.fieldId = null;
+			field = NO_RATE;
+			if (vehicleMotion) {
+				legacy = Float.POSITIVE_INFINITY;
+				selected.source = null;
+			}
+		}
+		else {
+			selected.source = fieldSource;
+		}
+		float base = Float.isNaN(field) ? orNormal(legacy) : field;
+		float rate = channel == Channel.ENTITY_TICK
+				? LevelTickRateState.entityTickRate(entity, subject, personal, field, base)
+				: PersonalTime.combine(base, personal);
+		if (rate != PersonalTime.combine(base, personal)) {
+			// Whole body ticks can be suppressed in favour of a player's actions or a vehicle's motion.
+			selected.source = null;
+			selected.fieldId = null;
+		}
+		if (selected.source == null && personal != 1 && rate != 1) selected.source = selected.personalSource;
+		return Math.min(rate, MAX_RATE);
+	}
+
 	private static float eligibleFieldRate(Channel channel, Entity entity, @Nullable ResourceLocation excluded) {
+		return eligibleFieldRate(channel, entity, excluded, null, false);
+	}
+
+	private static float eligibleFieldRate(Channel channel, Entity entity, @Nullable ResourceLocation excluded,
+			@Nullable TimeFields.Selection selected, boolean linked) {
 		if (TimeFlowFields.OWNER.equals(excluded)
 				|| ((channel == Channel.MOTION || channel == Channel.STAND_ACTIONS) && !(entity instanceof Player))) {
 			return Float.POSITIVE_INFINITY;
@@ -343,12 +410,19 @@ public final class EntityTimeRates {
 			float synced = TimeFlowPlayerActions.syncedFieldRate(channel, entity);
 			return Float.isNaN(synced) ? Float.POSITIVE_INFINITY : synced;
 		}
-		float field = TimeFlowFields.entityRate(entity);
+		float field = selected == null ? TimeFlowFields.entityRate(entity)
+				: linked && entity.level() instanceof ServerLevel level
+						? TimeFlowFields.resolve(level, entity.chunkPosition().x, entity.chunkPosition().z, entity, selected)
+						: TimeFlowFields.resolve(selected.level, selected.chunk.x, selected.chunk.z, entity, selected);
 		if (Float.isNaN(field)) {
 			return Float.POSITIVE_INFINITY;
 		}
 		if (channel != Channel.BEING && entity instanceof LivingEntity
 				&& field >= legacyRate(Channel.BEING, entity, excluded, providers, owners)) {
+			if (selected != null) {
+				selected.source = null;
+				selected.fieldId = null;
+			}
 			return Float.POSITIVE_INFINITY;
 		}
 		return field;
@@ -356,12 +430,21 @@ public final class EntityTimeRates {
 
 	private static float legacyRate(Channel channel, Entity entity, @Nullable ResourceLocation excluded,
 			Provider[] all, ResourceLocation[] keys) {
+		return legacyRate(channel, entity, excluded, all, keys, null);
+	}
+
+	private static float legacyRate(Channel channel, Entity entity, @Nullable ResourceLocation excluded,
+			Provider[] all, ResourceLocation[] keys, @Nullable TimeFields.Selection selected) {
 		float slowest = Float.POSITIVE_INFINITY;
 		for (int i = 0; i < all.length && i < keys.length; i++) {
 			if (excluded != null && excluded.equals(keys[i])) {
 				continue;
 			}
-			slowest = Math.min(slowest, ask(all[i], keys[i], entity, channel));
+			float candidate = ask(all[i], keys[i], entity, channel);
+			if (candidate < slowest) {
+				slowest = candidate;
+				if (selected != null) selected.source = keys[i];
+			}
 		}
 		return slowest;
 	}

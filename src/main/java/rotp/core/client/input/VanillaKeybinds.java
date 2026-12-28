@@ -38,7 +38,6 @@ import com.mojang.blaze3d.platform.InputConstants;
 
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
-import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -153,7 +152,6 @@ public class VanillaKeybinds {
 	public KeyMapping disableHUDControls;
 	public KeyMapping jojoStuffMenu;
 	public KeyMapping hamonMeditation;
-	public KeyMapping jojoLmbRmb;
 	public KeyMapping standCancelAction;
 	public KeyMapping tossStandItem;
 	public KeyMapping swapStandItemHands;
@@ -172,30 +170,30 @@ public class VanillaKeybinds {
 				.inInitOrder().withDescTooltip());
 		event.register(binds.hamonBreath = new Jokerge(
 				JojoMod.MOD_ID + ".key.hamon_breath", KeyConflictContext.IN_GAME, InputConstants.Type.MOUSE, InputConstants.MOUSE_BUTTON_MIDDLE, MAIN_CATEGORY)
-				.inInitOrder().withDescTooltip());
+				.inInitOrder());
 		event.register(binds.grabChargedHeavy = new Jokerge(
 				MovesetBuilder.GRAB_CHARGED_HEAVY_KEY_MAPPING_NAME,
 				standHudKey(GRAB_CHARGED_HEAVY_CONFLICT_CONTEXT), KeyModifier.SHIFT,
 				InputConstants.Type.MOUSE, InputConstants.MOUSE_BUTTON_RIGHT, MAIN_CATEGORY)
-				.inInitOrder().withDescTooltip());
+				.inInitOrder());
 		event.register(binds.grabThrow = new Jokerge(
 				MovesetBuilder.GRAB_THROW_KEY_MAPPING_NAME, standHudKey(whileBound(() -> binds.grabThrow)),
 				InputConstants.Type.MOUSE, InputConstants.MOUSE_BUTTON_RIGHT, MAIN_CATEGORY)
-				.inInitOrder().withDescTooltip());
+				.inInitOrder());
 		event.register(binds.grabRelease = new Jokerge(
 				MovesetBuilder.GRAB_RELEASE_KEY_MAPPING_NAME, standHudKey(whileBound(() -> binds.grabRelease)),
 				InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_Q, MAIN_CATEGORY)
-				.inInitOrder().withDescTooltip());
+				.inInitOrder());
 		event.register(binds.swapItems = new Jokerge(
 				MovesetBuilder.SWAP_ITEMS_KEY_MAPPING_NAME, KeyConflictContext.IN_GAME, KeyModifier.CONTROL,
 				InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F, MAIN_CATEGORY)
-				.inInitOrder().withDescTooltip());
+				.inInitOrder());
 		event.register(binds.useAbility = new Jokerge(
 				JojoMod.MOD_ID + ".key.use_special_ability", KeyConflictContext.IN_GAME, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_X, MAIN_CATEGORY)
 				.inInitOrder().withDescTooltip());
 		event.register(binds.variationKey = new SingleKeyMapping(
 				VariationKey.mappingName(), KeyConflictContext.IN_GAME, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_LEFT_CONTROL, MAIN_CATEGORY)
-				.inInitOrder().withDescTooltip());
+				.inInitOrder());
 		VariationKey.useMapping(binds.variationKey);
 		VariationKeyName.use(() -> binds.variationKey.getKey().getDisplayName());
 		event.register(binds.switchSpecial = new Jokerge(
@@ -203,7 +201,7 @@ public class VanillaKeybinds {
 				.inInitOrder().withDescTooltip());
 		event.register(binds.hotbarSlot10 = new Jokerge(
 				JojoMod.MOD_ID + ".key.hotbar_slot_10", WHILE_SELECTING_A_HOTBAR, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_0, MAIN_CATEGORY)
-				.inInitOrder().withDescTooltip());
+				.inInitOrder());
 		event.register(binds.disableHUDControls = new Jokerge(
 				JojoMod.MOD_ID + ".key.disable_hotbars", KeyConflictContext.IN_GAME, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_LEFT_ALT, MAIN_CATEGORY)
 				.inInitOrder().withDescTooltip().canBeHoldOrToggle(new SettingsField<Boolean>() {
@@ -219,7 +217,7 @@ public class VanillaKeybinds {
 				.inInitOrder().withDescTooltip());
 		event.register(binds.hamonMeditation = new Jokerge(
 				JojoMod.MOD_ID + ".key.meditation", KeyConflictContext.IN_GAME, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_UNKNOWN, MAIN_CATEGORY)
-				.inInitOrder().withDescTooltip());
+				.inInitOrder());
 		// owner, R772.1: none of these has a default key, the player gives each one in the key binds screen
 		event.register(binds.standCancelAction = unboundKey(JojoMod.MOD_ID + ".key.stand_cancel_action"));
 		event.register(binds.tossStandItem = unboundKey(JojoMod.MOD_ID + ".key.stand_item_toss"));
@@ -228,15 +226,12 @@ public class VanillaKeybinds {
 		binds.standToggleKeys.put(StandToggle.PICK_UP_ITEMS, unboundKey(JojoMod.MOD_ID + ".key.stand_toggle_pick_up_items"));
 		binds.standToggleKeys.put(StandToggle.BEYOND_EFFECTIVE_RANGE, unboundKey(JojoMod.MOD_ID + ".key.stand_toggle_beyond_effective_range"));
 		binds.standToggleKeys.values().forEach(event::register);
-		event.register(binds.jojoLmbRmb = new LmbRmbKeyMapping(
-				JojoMod.MOD_ID + ".key.jojo_test", KeyConflictContext.IN_GAME, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_UNKNOWN, MAIN_CATEGORY)
-				.inInitOrder());
 		return binds;
 	}
 
 	private static KeyMapping unboundKey(String name) {
 		return new Jokerge(name, KeyConflictContext.IN_GAME, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_UNKNOWN, MAIN_CATEGORY)
-				.inInitOrder().withDescTooltip();
+				.inInitOrder();
 	}
 
 	public void handleTick() {
@@ -281,10 +276,6 @@ public class VanillaKeybinds {
 			PacketDistributor.sendToServer(new ClHamonMeditationPacket());
 		}
 		
-		while (jojoLmbRmb.consumeClick()) {
-			inputHandler.doTheThing();
-		}
-
 		standToggleKeys.forEach((toggle, key) -> {
 			while (key.consumeClick()) {
 				PowerHud.abilityHUDInstance.standToggles.flipByKey(toggle);
@@ -407,29 +398,4 @@ public class VanillaKeybinds {
 			super.setKeyModifierAndCode(KeyModifier.NONE, keyCode);
 		}
 	}
-
-	public static class LmbRmbKeyMapping extends Jokerge {
-		public LmbRmbKeyMapping(String description, IKeyConflictContext keyConflictContext, InputConstants.Type inputType, int keyCode, String category) {
-			super(description, keyConflictContext, inputType, keyCode, category);
-		}
-		
-		@Override
-		public void setKey(InputConstants.Key key) {
-			super.setKey(key);
-			ClientModSettings.edit(settings -> {
-				settings.poseOnLmbRmb = key.equals(getDefaultKey());
-			}, false);
-		}
-		
-		@Override
-		public boolean isDefault() {
-			return super.isDefault() && ClientModSettings.getSettingsReadOnly().poseOnLmbRmb;
-		}
-		
-		@Override
-		public Component getTranslatedKeyMessage() {
-			return isDefault() ? Component.translatable("key.mouse.lmb_and_rmb") : super.getTranslatedKeyMessage();
-		}
-	}
-	
 }

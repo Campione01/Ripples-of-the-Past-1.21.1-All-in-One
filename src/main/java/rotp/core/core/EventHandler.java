@@ -5,7 +5,12 @@ import javax.annotation.Nullable;
 import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.creature.LifeformReflection;
 import rotp.core.api.damage.DefencePiercing;
+import rotp.core.api.entity.LivingRevivalBlockers;
+import rotp.core.api.entity.LivingRevivalKind;
 import rotp.core.api.fate.FateLedger;
+import rotp.core.api.interplay.Element;
+import rotp.core.api.interplay.ElementTags;
+import rotp.core.api.interplay.InterplayRules;
 import rotp.core.api.time.event.RewindAppliedEvent;
 import rotp.core.JojoModConfig;
 import rotp.core.entityattachment.DataEventListeners;
@@ -31,6 +36,7 @@ import rotp.core.powersystem.ability.EntityActionAbility;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
+import rotp.core.api.stand.StandSlots;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.slots.StandSlotScope;
 import rotp.core.powersystem.standpower.StandUtil;
@@ -38,6 +44,7 @@ import rotp.core.powersystem.standpower.effect.UserStandEffects;
 import rotp.core.powersystem.standpower.entity.StandUserGuard;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.timestop.TimeStopState;
+import rotp.core.subsystems.scale.EntityBodyScaleApplier;
 import rotp.core.subsystems.timestop.TimeStopTravel;
 import rotp.core.util.functions.JojoModUtil;
 import rotp.core.impl.powers.hamon.HamonData;
@@ -87,6 +94,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.animal.Chicken;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.item.PrimedTnt;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
@@ -128,6 +136,8 @@ import net.neoforged.neoforge.event.entity.item.ItemTossEvent;
 import net.neoforged.neoforge.event.entity.living.FinalizeSpawnEvent;
 import net.neoforged.neoforge.event.entity.living.LivingConversionEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDropsEvent;
+import net.neoforged.neoforge.event.entity.living.LivingUseTotemEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingFallEvent;
 import net.neoforged.neoforge.event.entity.living.LivingHealEvent;
@@ -142,6 +152,7 @@ import net.neoforged.neoforge.event.entity.EntityMountEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerWakeUpEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent.Pre;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
@@ -203,28 +214,40 @@ public class EventHandler {
 	}
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
+	public static void onLivingUseTotem(LivingUseTotemEvent event) {
+		if (LivingRevivalBlockers.isBlocked(event.getEntity(), LivingRevivalKind.LETHAL_DAMAGE_RESCUE)) {
+			event.setCanceled(true);
+		}
+	}
+
+	@SubscribeEvent(priority = EventPriority.HIGHEST)
 	public static void onLivingDeath(LivingDeathEvent event) {
 		LivingEntity dead = event.getEntity();
 		if (dead.level().isClientSide()) {
 			return;
 		}
+		DEATH_DISCS.remove(dead);
 		if (handleCheatDeath(event, dead)) {
 			return;
 		}
 		boolean angeloRockPending = UserStandEffects.getEffectsTargetedBy(dead,
 				ModStandAbilities.EFFECT_CD_PUNCH_ANGELO_ROCK.get())
 				.anyMatch(CrazyDAngeloRockPunchEffect::preventTargetDeath);
-		if (angeloRockPending || AngeloRockEntity.preventTargetDeath(dead)) {
+		if ((angeloRockPending || AngeloRockEntity.preventTargetDeath(dead))
+				&& !LivingRevivalBlockers.isBlocked(dead, LivingRevivalKind.LETHAL_DAMAGE_RESCUE)) {
 			event.setCanceled(true);
 			dead.setHealth(0.0001F);
 			JojoModUtil.onLivingResurrect(dead);
+			return;
+		}
+		if (SaintCorpseRescue.keepsAlive(event)) {
 			return;
 		}
 		StandPower standPower = StandPower.get(dead);
 		if (standPower != null) {
 			standPower.userStandEffects.onStandUserDeath(dead);
 			dropStandDiscOnDeath(dead, standPower);
-			standPower.spawnSoulOnDeath();
+			standPower.spawnSoulOnDeath(event.getSource());
 		}
 		MobEffectInstance freezeEffect = dead.getEffect(ModStatusEffects.FREEZE);
 		if (freezeEffect != null && freezeEffect.getAmplifier() >= 3 && !(dead instanceof ServerPlayer)
@@ -247,6 +270,9 @@ public class EventHandler {
 		}
 	}
 
+	// Server thread only. A later listener can still cancel the death, so the disc waits for the death's drops.
+	private static final java.util.Map<LivingEntity, StandInstance> DEATH_DISCS = new java.util.WeakHashMap<>();
+
 	private static void dropStandDiscOnDeath(LivingEntity dead, StandPower standPower) {
 		JojoModConfig.Common config = JojoModConfig.getCommonConfigInstance(false);
 		StandType type = standPower.getPowerType();
@@ -256,12 +282,47 @@ public class EventHandler {
 		}
 		boolean keepsStand = dead instanceof Player ? type.keepOnDeath(standPower) : config.keepStandOnDeath.get();
 		if (!keepsStand) {
-			standPower.getStandInstance().ifPresent(stand -> dead.spawnAtLocation(StandDiscItem.withStand(stand)));
+			standPower.getStandInstance().ifPresent(stand -> DEATH_DISCS.put(dead, stand.copy()));
+		}
+	}
+
+	@SubscribeEvent(priority = EventPriority.HIGHEST, receiveCanceled = true)
+	public static void onLivingDropsStandDisc(LivingDropsEvent event) {
+		LivingEntity dead = event.getEntity();
+		StandInstance stand = DEATH_DISCS.remove(dead);
+		if (stand != null && !dead.level().isClientSide()) {
+			issueDeathDisc(dead, stand);
+		}
+	}
+
+	// A death that drops nothing (a spectator's, a villager its zombie killer converts) still leaves the disc.
+	@SubscribeEvent
+	public static void issueUndroppedDeathDiscs(ServerTickEvent.Post event) {
+		if (DEATH_DISCS.isEmpty()) {
+			return;
+		}
+		var pending = new java.util.ArrayList<>(DEATH_DISCS.entrySet());
+		DEATH_DISCS.clear();
+		for (var entry : pending) {
+			if (entry.getKey().isDeadOrDying()) {
+				issueDeathDisc(entry.getKey(), entry.getValue());
+			}
+		}
+	}
+
+	private static void issueDeathDisc(LivingEntity dead, StandInstance stand) {
+		ItemStack disc = StandDiscItem.withStand(stand);
+		StandDiscItem.markPutOut(dead, disc);
+		ItemEntity item = new ItemEntity(dead.level(), dead.getX(), dead.getY(), dead.getZ(), disc);
+		item.setDefaultPickUpDelay();
+		if (!dead.level().addFreshEntity(item)) {
+			StandDiscItem.takePutOut(dead, disc);
 		}
 	}
 
 	private static boolean handleCheatDeath(LivingDeathEvent event, LivingEntity dead) {
-		if (FateLedger.isFate(event.getSource()) || !dead.hasEffect(ModStatusEffects.CHEAT_DEATH)) {
+		if (FateLedger.isFate(event.getSource()) || !dead.hasEffect(ModStatusEffects.CHEAT_DEATH)
+				|| LivingRevivalBlockers.isBlocked(dead, LivingRevivalKind.HAMON_CHEAT_DEATH)) {
 			return false;
 		}
 		event.setCanceled(true);
@@ -456,6 +517,16 @@ public class EventHandler {
 	@SubscribeEvent(priority = EventPriority.LOWEST)
 	public static void breakChargesOnPush(LivingKnockBackEvent event) {
 		EntityActionAbility.onUserPushedInWindup(event);
+	}
+
+	@SubscribeEvent(priority = EventPriority.HIGH)
+	public static void scaleMeleeKnockback(LivingKnockBackEvent event) {
+		EntityBodyScaleApplier.knockback(event);
+	}
+
+	@SubscribeEvent(priority = EventPriority.LOW)
+	public static void scaleIncomingDamage(LivingIncomingDamageEvent event) {
+		EntityBodyScaleApplier.incomingDamage(event);
 	}
 
 	@SubscribeEvent(priority = EventPriority.LOWEST)
@@ -766,22 +837,32 @@ public class EventHandler {
 			return;
 		}
 		StandPower standPower = StandPower.get(player);
-		if (standPower == null || !standPower.hasPower()
-				|| standPower.getPowerType() != ModStands.MAGICIANS_RED.get()) {
+		if (standPower == null || !standPower.hasPower()) {
 			return;
 		}
-		StandEntity magiciansRed = standPower.getSummonedStandEntity();
-		if (magiciansRed == null || !(level.getBlockEntity(pos) instanceof AbstractFurnaceBlockEntity furnace)) {
+		StandEntity stand = standPower.getSummonedStandEntity();
+		boolean magiciansRed = standPower.getPowerType() == ModStands.MAGICIANS_RED.get();
+		if (stand == null || (!magiciansRed && !stand.getType().is(ElementTags.entity(Element.FIRE)))
+				|| !(level.getBlockEntity(pos) instanceof AbstractFurnaceBlockEntity furnace)) {
 			return;
 		}
 		AbstractFurnaceBlockEntityLitAccessor lit = (AbstractFurnaceBlockEntityLitAccessor) furnace;
-		if (lit.jojo_ripples$getLitTime() < MAGICIANS_RED_FURNACE_LIT_TICKS) {
+		if (lit.jojo_ripples$getLitTime() >= MAGICIANS_RED_FURNACE_LIT_TICKS) return;
+		Runnable light = () -> {
 			lit.jojo_ripples$setLitTime(MAGICIANS_RED_FURNACE_LIT_TICKS);
 			lit.jojo_ripples$setLitDuration(MAGICIANS_RED_FURNACE_LIT_TICKS);
 			furnace.setChanged();
-			StandUtil.broadcastSound(level, magiciansRed.position(), ModSoundEvents.MAGICIANS_RED_FIRE_BLAST,
-					true, standPower, magiciansRed.getSoundSource(), 1.0F, 1.0F);
+			if (magiciansRed) {
+				StandUtil.broadcastSound(level, stand.position(), ModSoundEvents.MAGICIANS_RED_FIRE_BLAST,
+						true, standPower, stand.getSoundSource(), 1.0F, 1.0F);
+			}
 			level.setBlock(pos, blockState.setValue(AbstractFurnaceBlock.LIT, true), 3);
+		};
+		if (magiciansRed) {
+			light.run();
+		}
+		else if (!rotp.core.api.simulation.EntitySimulations.isSimulated(stand)) {
+			InterplayRules.trigger(JojoMod.resLoc("fire_stand_furnace"), Element.FIRE, stand, null, pos, light);
 		}
 	}
 
@@ -795,7 +876,7 @@ public class EventHandler {
 		}
 	}
 
-	@SubscribeEvent(priority = EventPriority.LOW, receiveCanceled = true)
+	@SubscribeEvent(priority = EventPriority.LOW)
 	public static void onPillarmanHeatEatPrimedTnt(PlayerInteractEvent.EntityInteract event) {
 		if (event.getHand() != InteractionHand.MAIN_HAND) {
 			return;
@@ -988,6 +1069,7 @@ public class EventHandler {
 	@SubscribeEvent
 	public static void onEntityTick(EntityTickEvent.Post event) {
 		onEntityTicked(event.getEntity());
+		if (event.getEntity() instanceof LivingEntity living) EntityBodyScaleApplier.tickLiving(living);
 		InPlaceRevival.afterTick(event.getEntity());
 	}
 
@@ -1003,7 +1085,8 @@ public class EventHandler {
 				TimeStopState state = level.getData(attachmentType);
 				state.reconcileFrozenEntity(entity);
 			}
-			if (entity instanceof LivingEntity living && entity.tickCount % 20 == 0) {
+			// every tick, as 1.16 did: the damage cooldown alone paces the sun, 4 every 10 ticks
+			if (entity instanceof LivingEntity living) {
 				SunWeakness.tickSunBurn(living, level);
 			}
 			if (entity instanceof Player player) {
@@ -1097,7 +1180,18 @@ public class EventHandler {
 			if (standPower != null) {
 				standPower.userStandEffects.onStandUserLogout(player);
 			}
+			returnHeldItems(player);
 		}
+	}
+
+	// a dedicated server that stops saves its players without logging them out
+	@SubscribeEvent
+	public static void returnStandHeldItems(ServerStoppingEvent event) {
+		event.getServer().getPlayerList().getPlayers().forEach(EventHandler::returnHeldItems);
+	}
+
+	private static void returnHeldItems(ServerPlayer player) {
+		StandSlots.powers(player).forEach(StandPower::returnHeldItems);
 	}
 
 	private static void handleTimeStopPlayerLogout(ServerPlayer player) {

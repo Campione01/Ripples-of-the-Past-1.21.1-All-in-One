@@ -38,7 +38,7 @@ public abstract class PlayerRendererMixin extends LivingEntityRenderer<AbstractC
 			shift = At.Shift.AFTER))
 	private void jojo_ripples$hideOuterLayer(PoseStack poseStack, MultiBufferSource buffer, int combinedLight, 
 			AbstractClientPlayer player, ModelPart rendererArm, ModelPart rendererArmwear, CallbackInfo ci) {
-		ExtractRSExtensionManually.extractClothes(player);
+		ExtractRSExtensionManually.extractClothes(player, true);
 		HumanoidClothesLayer.disablePlayerOuterLayer(this.getModel(), HumanoidClothesRSExtension.getCurRenderData());
 	}
 

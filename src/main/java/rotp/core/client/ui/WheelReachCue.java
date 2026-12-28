@@ -6,7 +6,7 @@ import java.util.List;
 import rotp.core.client.input.controlscheme.WheelExtraRowRules;
 
 /**
- * The dotted line the wheel draws where the pointer passes from the ring to the add-on's arc: the arc takes the pointer at
+ * The dotted line the classic wheel draws where the pointer passes from the ring to the add-on's arc: the arc takes the pointer at
  * {@link WheelExtraRowRules#REACH_RADIUS}, a little inside its drawn band, so without a mark the switch comes early.
  */
 public final class WheelReachCue {

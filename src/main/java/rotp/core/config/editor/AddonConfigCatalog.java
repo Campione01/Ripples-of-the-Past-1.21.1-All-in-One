@@ -18,6 +18,7 @@ import net.neoforged.fml.config.ModConfig;
 import net.neoforged.fml.config.ModConfigs;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.common.ModConfigSpec;
+import org.slf4j.event.Level;
 import rotp.core.config.editor.ConfigEntry.Side;
 import rotp.core.config.editor.SpecValues.Target;
 import rotp.core.core.JojoMod;
@@ -69,6 +70,7 @@ public final class AddonConfigCatalog {
 
 	private static Catalog discover() {
 		Catalog catalog = new Catalog(new LinkedHashMap<>(), new LinkedHashMap<>());
+		add(catalog, JojoMod.MOD_ID, ModConfig.Type.SERVER, rotp.core.api.interplay.InterplayConfig.SPEC);
 		for (var mod : ModList.get().getMods()) {
 			String modId = mod.getModId();
 			if (!modId.equals(JojoMod.MOD_ID)
@@ -101,7 +103,8 @@ public final class AddonConfigCatalog {
 					}
 				}
 				catch (RuntimeException unknown) {
-					JojoMod.getLogger().warn("Core config editor leaves {} off the settings screen: {}", key, unknown.getMessage());
+					JojoMod.getLogger().atLevel(AddonConfigKeys.isHidden(key) ? Level.DEBUG : Level.WARN)
+							.log("Core config editor leaves {} off the settings screen: {}", key, unknown.getMessage());
 					continue;
 				}
 				if (targets.putIfAbsent(key, new Target(spec, value)) != null) {

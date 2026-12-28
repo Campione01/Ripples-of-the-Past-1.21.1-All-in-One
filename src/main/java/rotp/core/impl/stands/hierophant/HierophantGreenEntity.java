@@ -34,6 +34,7 @@ public class HierophantGreenEntity extends StandEntity {
 	private HGBarrierEntity stringFromStand;
 	private final HGBarriersNet netWithoutUser = new HGBarriersNet();
 	private boolean tookOverBarriers;
+	private final HierophantUnravelling unravelling = new HierophantUnravelling(this);
 
 	public HierophantGreenEntity(EntityType<? extends HierophantGreenEntity> type, Level level) {
 		super(type, level);
@@ -51,6 +52,14 @@ public class HierophantGreenEntity extends StandEntity {
 			setPlacedBarriersCount(placedBarriers.getSize());
 		}
 		super.tick();
+		if (level().isClientSide()) {
+			unravelling.tick();
+		}
+	}
+
+	/** What of it is threads right now; for its look on a client. */
+	public HierophantUnravelling unravelling() {
+		return unravelling;
 	}
 
 	public HGBarriersNet getBarriersNet() {

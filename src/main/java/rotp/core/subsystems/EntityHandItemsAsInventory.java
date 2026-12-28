@@ -182,23 +182,20 @@ public class EntityHandItemsAsInventory<T extends LivingEntity> implements Conta
 	}
 
 	private int addResource(int slot, ItemStack stack) {
-		int i = stack.getCount();
-		ItemStack itemstack = handItems.get(slot);
-		if (itemstack.isEmpty()) {
-			itemstack = stack.copyWithCount(0);
-			setToSlot(slot, itemstack);
+		ItemStack held = handItems.get(slot);
+		int room = getMaxStackSize(held.isEmpty() ? stack : held) - held.getCount();
+		int moved = Math.min(stack.getCount(), room);
+		if (moved <= 0) return stack.getCount();
+		if (held.isEmpty()) {
+			// A zero-count copy looks like air to equipment listeners.
+			held = stack.copyWithCount(moved);
+			setToSlot(slot, held);
 		}
-
-		int j = this.getMaxStackSize(itemstack) - itemstack.getCount();
-		int k = Math.min(i, j);
-		if (k == 0) {
-			return i;
-		} else {
-			i -= k;
-			itemstack.grow(k);
-			itemstack.setPopTime(5);
-			return i;
+		else {
+			held.grow(moved);
 		}
+		held.setPopTime(5);
+		return stack.getCount() - moved;
 	}
 
 }

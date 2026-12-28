@@ -1,10 +1,11 @@
 package rotp.core.subsystems.history.pending;
 
-import java.util.Iterator;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.LongPredicate;
+import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
@@ -36,7 +37,7 @@ import net.minecraft.world.level.saveddata.SavedData;
  */
 public final class PendingStore extends SavedData {
 	public static final String NAME = "rotp_history_pending";
-	private static final int MAX_TOMBSTONES = 65_536;
+	private static final String ITEMS_BACK = "itemsBack";
 	private static final SavedData.Factory<PendingStore> FACTORY = new SavedData.Factory<>(PendingStore::new, PendingStore::load);
 
 	/** Whether any level of the running server holds one. Read by the event handlers before they look a store up. */
@@ -44,12 +45,40 @@ public final class PendingStore extends SavedData {
 	public static volatile boolean anyTombstone;
 	public static volatile boolean anyPlayer;
 
-	/** A copy of an entity that must not load: every copy but the one stamped with this rewind. */
-	public record Tombstone(long epoch, int copies) {}
+	/**
+	 * A copy of an entity that must not load: every copy but the one stamped with this rewind.
+	 *
+	 * @param itemsBack stamps in pairs, each from the first up to and without the second: the entity has got back the items
+	 *                  proof against Stands that stored copies stamped so still show
+	 */
+	public record Tombstone(long epoch, int copies, long[] itemsBack) {
+		private static final long[] NONE = {};
 
-	private final Long2ObjectOpenHashMap<ChunkPatch> patches = new Long2ObjectOpenHashMap<>();
-	private final Map<UUID, Tombstone> tombstones = new LinkedHashMap<>();
-	private final Map<UUID, EntityImage> players = new LinkedHashMap<>();
+		private static Tombstone after(@Nullable Tombstone prior, long epoch) {
+			return prior != null ? new Tombstone(epoch, Math.incrementExact(prior.copies), prior.itemsBack)
+					: new Tombstone(epoch, 1, NONE);
+		}
+
+		private boolean hasItemsBack(long stamp) {
+			for (int pair = 0; pair + 1 < itemsBack.length; pair += 2) {
+				if (stamp >= itemsBack[pair] && stamp < itemsBack[pair + 1]) {
+					return true;
+				}
+			}
+			return false;
+		}
+	}
+
+	/**
+	 * The most entities whose stale copies the store waits for. A rewind leaves an entity it cannot see as it is once
+	 * the store is full: dropping a record to make room would let its copy come back as a second entity.
+	 */
+	public static final int MAX_TOMBSTONES = 65_536;
+	private static int tombstoneCap = MAX_TOMBSTONES;
+
+	private Long2ObjectOpenHashMap<ChunkPatch> patches = new Long2ObjectOpenHashMap<>();
+	private Map<UUID, Tombstone> tombstones = new LinkedHashMap<>();
+	private Map<UUID, EntityImage> players = new LinkedHashMap<>();
 	private long nextSequence = 1L;
 	private long epoch;
 	private long patchBytes;
@@ -101,6 +130,101 @@ public final class PendingStore extends SavedData {
 		return nextSequence++;
 	}
 
+	/**
+	 * A rewind prepares the complete contents of every affected queue inside its journal entry. Copy only the
+	 * indexes that change. A new patch can absorb an old patch, never the other way around. Until publication
+	 * the store, its sequence numbers and the load hooks still see the previous queues.
+	 */
+	public final class Publication {
+		private long preparedEpoch = epoch;
+		private long sequence = nextSequence;
+		private long bytes = patchBytes;
+		@Nullable private Long2ObjectOpenHashMap<ChunkPatch> preparedPatches;
+		@Nullable private Map<UUID, Tombstone> preparedTombstones;
+		@Nullable private Map<UUID, EntityImage> preparedPlayers;
+
+		private Publication() {}
+
+		public long reserveEpoch() {
+			preparedEpoch = Math.incrementExact(preparedEpoch);
+			return preparedEpoch;
+		}
+
+		public long reserveSequence() {
+			long reserved = sequence;
+			sequence = Math.incrementExact(sequence);
+			return reserved;
+		}
+
+		public void patch(long chunk, ChunkPatch fresh) {
+			if (preparedPatches == null) {
+				preparedPatches = patches.clone();
+			}
+			ChunkPatch older = preparedPatches.put(chunk, fresh);
+			if (older != null) {
+				bytes -= older.size();
+				fresh.fillFrom(older);
+			}
+			bytes += fresh.size();
+		}
+
+		public void tombstone(UUID uuid) {
+			if (preparedTombstones == null) {
+				preparedTombstones = new LinkedHashMap<>(tombstones);
+			}
+			Tombstone prior = preparedTombstones.remove(uuid);
+			preparedTombstones.put(uuid, Tombstone.after(prior, preparedEpoch));
+		}
+
+		/**
+		 * An entity this rewind made carries its number. A record an earlier rewind left for the same entity still waits
+		 * for copies older than both, and has to let the new number through.
+		 */
+		public void renew(UUID uuid) {
+			Tombstone prior = (preparedTombstones != null ? preparedTombstones : tombstones).get(uuid);
+			if (prior == null || prior.epoch() == preparedEpoch) {
+				return;
+			}
+			if (preparedTombstones == null) {
+				preparedTombstones = new LinkedHashMap<>(tombstones);
+			}
+			preparedTombstones.put(uuid, new Tombstone(preparedEpoch, prior.copies(), prior.itemsBack()));
+		}
+
+		public void player(UUID uuid, EntityImage image) {
+			if (preparedPlayers == null) {
+				preparedPlayers = new LinkedHashMap<>(players);
+			}
+			// A corrupt image must fail here, not when the world saves a committed queue.
+			image.data().decode();
+			preparedPlayers.put(uuid, image);
+		}
+
+		/** No decoding, callbacks, merging or storage lookups during publication. */
+		public void publish() {
+			epoch = preparedEpoch;
+			if (preparedPatches != null) {
+				nextSequence = sequence;
+				patchBytes = bytes;
+				patches = preparedPatches;
+				anyPatch = true;
+			}
+			if (preparedTombstones != null) {
+				tombstones = preparedTombstones;
+				anyTombstone = true;
+			}
+			if (preparedPlayers != null) {
+				players = preparedPlayers;
+				anyPlayer = true;
+			}
+		}
+	}
+
+	public Publication preparePublication() {
+		setDirty();
+		return new Publication();
+	}
+
 	@Nullable
 	public ChunkPatch patch(long chunk) {
 		return patches.get(chunk);
@@ -149,14 +273,49 @@ public final class PendingStore extends SavedData {
 
 	public void addTombstone(UUID uuid, long ofEpoch) {
 		Tombstone known = tombstones.remove(uuid);
-		tombstones.put(uuid, new Tombstone(ofEpoch, known != null ? known.copies() + 1 : 1));
-		if (tombstones.size() > MAX_TOMBSTONES) {
-			Iterator<UUID> oldest = tombstones.keySet().iterator();
-			oldest.next();
-			oldest.remove();
-		}
+		tombstones.put(uuid, Tombstone.after(known, ofEpoch));
 		anyTombstone = true;
 		setDirty();
+	}
+
+	/**
+	 * An entity was made with all that a copy of it held, items proof against Stands too: no stored copy stamped from the
+	 * first number up to and without the second hands its own over any more. Does nothing for one without a tombstone.
+	 */
+	public void itemsAreBack(UUID uuid, long fromStamp, long untilStamp) {
+		Tombstone known = tombstones.get(uuid);
+		if (known != null && fromStamp < untilStamp) {
+			long[] pairs = Arrays.copyOf(known.itemsBack(), known.itemsBack().length + 2);
+			pairs[pairs.length - 2] = fromStamp;
+			pairs[pairs.length - 1] = untilStamp;
+			tombstones.put(uuid, new Tombstone(known.epoch(), known.copies(), pairs));
+			setDirty();
+		}
+	}
+
+	/** Whether the items proof against Stands in a stored copy with this stamp are with the entity already. */
+	public boolean hasItemsBack(UUID uuid, long stamp) {
+		Tombstone known = tombstones.get(uuid);
+		return known != null && known.hasItemsBack(stamp);
+	}
+
+	/**
+	 * A new copy of an entity was created while older ones may still wait in unloaded chunks: from now on the new one is
+	 * the only one that may load. Does nothing for an entity without a tombstone.
+	 */
+	public void renewTombstone(UUID uuid, long ofEpoch) {
+		Tombstone known = tombstones.get(uuid);
+		if (known != null && known.epoch() != ofEpoch) {
+			tombstones.put(uuid, new Tombstone(ofEpoch, known.copies(), known.itemsBack()));
+			setDirty();
+		}
+	}
+
+	/** The number a copy of the entity has to carry so that it may load; null while any may. */
+	@Nullable
+	public Long epochOf(UUID uuid) {
+		Tombstone tombstone = tombstones.get(uuid);
+		return tombstone != null ? tombstone.epoch() : null;
 	}
 
 	public boolean hasTombstone(UUID uuid) {
@@ -165,6 +324,22 @@ public final class PendingStore extends SavedData {
 
 	public int tombstoneCount() {
 		return tombstones.size();
+	}
+
+	/**
+	 * Admits, one by one, the entities a rewind is about to recreate or take away while a copy of each waits in an
+	 * unloaded chunk: one already recorded needs no room, any other takes one of the places still free.
+	 *
+	 * @param store the Overworld's store, or null when there is none yet
+	 */
+	public static Predicate<UUID> tombstoneAdmission(@Nullable PendingStore store) {
+		int[] room = {Math.max(0, tombstoneCap - (store != null ? store.tombstones.size() : 0))};
+		return uuid -> store != null && store.tombstones.containsKey(uuid) || room[0]-- > 0;
+	}
+
+	/** Sets the cap for a test; null restores {@link #MAX_TOMBSTONES}. */
+	public static void tombstoneCapForTests(@Nullable Integer cap) {
+		tombstoneCap = cap != null ? cap : MAX_TOMBSTONES;
 	}
 
 	/**
@@ -181,7 +356,7 @@ public final class PendingStore extends SavedData {
 			tombstones.remove(uuid);
 		}
 		else {
-			tombstones.put(uuid, new Tombstone(tombstone.epoch(), tombstone.copies() - 1));
+			tombstones.put(uuid, new Tombstone(tombstone.epoch(), tombstone.copies() - 1, tombstone.itemsBack()));
 		}
 		setDirty();
 		return true;
@@ -225,6 +400,9 @@ public final class PendingStore extends SavedData {
 			tombstone.putUUID("uuid", entry.getKey());
 			tombstone.putLong("epoch", entry.getValue().epoch());
 			tombstone.putInt("copies", entry.getValue().copies());
+			if (entry.getValue().itemsBack().length > 0) {
+				tombstone.putLongArray(ITEMS_BACK, entry.getValue().itemsBack());
+			}
 			savedTombstones.add(tombstone);
 		}
 		tag.put("tombstones", savedTombstones);
@@ -261,7 +439,7 @@ public final class PendingStore extends SavedData {
 			CompoundTag saved = savedTombstones.getCompound(index);
 			if (saved.hasUUID("uuid")) {
 				store.tombstones.put(saved.getUUID("uuid"),
-						new Tombstone(saved.getLong("epoch"), Math.max(1, saved.getInt("copies"))));
+						new Tombstone(saved.getLong("epoch"), Math.max(1, saved.getInt("copies")), saved.getLongArray(ITEMS_BACK)));
 			}
 		}
 		ListTag savedPlayers = tag.getList("players", Tag.TAG_COMPOUND);

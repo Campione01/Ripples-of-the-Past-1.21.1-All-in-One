@@ -11,13 +11,13 @@ import net.minecraft.network.chat.Component;
 
 /** A paper card over the dimmed settings screen. The screen behind keeps its stores running. */
 abstract class PaperDialog extends Screen {
-	protected final ModConfigScreen parent;
+	protected final ConfigDialogParent parent;
 	protected int cardX;
 	protected int cardY;
 	protected int cardWidth;
 	protected int cardHeight;
 
-	PaperDialog(ModConfigScreen parent, Component title) {
+	PaperDialog(ConfigDialogParent parent, Component title) {
 		super(title);
 		this.parent = parent;
 	}
@@ -75,7 +75,7 @@ abstract class PaperDialog extends Screen {
 
 	@Override
 	public void onClose() {
-		minecraft.setScreen(parent);
+		minecraft.setScreen(parent.screen());
 	}
 
 	@Override

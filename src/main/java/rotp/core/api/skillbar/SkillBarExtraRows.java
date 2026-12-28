@@ -26,8 +26,8 @@ import net.minecraft.world.entity.player.Player;
  * the order of their owner IDs. The row sits under the player's own rows and is selected and used with the ability bar's
  * keys: with no row of the player's own on those keys it is the bar's only row; beside one, the number keys go on counting
  * from the player's row into this one and the scroll runs through both, and the use key acts on the row the player picked
- * last. No key of its own, and a Stand that takes the mouse buttons keeps them. A provider that fails is logged once and
- * left out.</p>
+ * last. No key of its own, and a Stand that takes the mouse buttons keeps them. A row that joins the Stand's bar
+ * ({@link SkillBarExtraRow#joined}) is chosen and used in the same way. A provider that fails is logged once and left out.</p>
  */
 public final class SkillBarExtraRows {
 	public static final int DEFAULT_PRIORITY = 0;

@@ -5,6 +5,8 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.damage.LimitBreakingHits;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.entity_projectile.OwnerBoundProjectileEntity;
 import rotp.core.init.ModEntityTypes;
 import rotp.core.init.ModStatusEffects;
@@ -22,6 +24,7 @@ import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -54,7 +57,7 @@ public class MRRedBindEntity extends OwnerBoundProjectileEntity {
 
 	public static Optional<MRRedBindEntity> getLandedRedBind(StandEntity stand) {
 		return stand.level().getEntitiesOfClass(MRRedBindEntity.class,
-				stand.getBoundingBox().inflate(16),
+				stand.getBoundingBox().inflate(16 * StandUserSize.of(stand).rangeScale()),
 				redBind -> stand.is(redBind.getOwner()) && redBind.isAttachedToAnEntity())
 				.stream()
 				.findFirst();
@@ -83,14 +86,15 @@ public class MRRedBindEntity extends OwnerBoundProjectileEntity {
 			updateAttachedPosition(bound);
 			if (!level().isClientSide()) {
 				LivingEntity owner = getOwner();
-				if (owner == null || !bound.isAlive() || owner.distanceToSqr(bound) > 100) {
+				if (owner == null || !bound.isAlive()
+						|| owner.distanceToSqr(bound) > 100 * Mth.square(ownerSize(owner).rangeScale())) {
 					discard();
 					return;
 				}
 				refreshTargetEffects(bound);
 				DamageUtil.suffocateTick(bound, isInKickAttack() ? 1 : 0.0025F);
 				Vec3 vecToOwner = owner.position().subtract(bound.position());
-				if (vecToOwner.lengthSqr() > 4) {
+				if (vecToOwner.lengthSqr() > 4 * Mth.square(ownerSize(owner).reachScale())) {
 					dragTarget(bound, vecToOwner.normalize().scale(0.2));
 					ticksTargetClose = 0;
 				}
@@ -266,7 +270,7 @@ public class MRRedBindEntity extends OwnerBoundProjectileEntity {
 	@Override
 	protected boolean hurtTarget(Entity target, @Nullable LivingEntity owner) {
 		if (!isAttachedToAnEntity() && target instanceof LivingEntity living
-				&& !living.isInvulnerableTo(getDamageSource(owner)) && !JojoModUtil.isTargetBlocking(living)) {
+				&& !immuneToBind(living, owner) && !JojoModUtil.isTargetBlocking(living)) {
 			attachToEntity(living);
 			if (!level().isClientSide()) {
 				StandStatusOrigins.apply(living, new MobEffectInstance(ModStatusEffects.IMMOBILIZE, serverTicksLeftInLifespan()), owner, getUUID());
@@ -274,6 +278,11 @@ public class MRRedBindEntity extends OwnerBoundProjectileEntity {
 			return true;
 		}
 		return false;
+	}
+
+	private boolean immuneToBind(LivingEntity target, @Nullable LivingEntity owner) {
+		var source = getDamageSource(owner);
+		return LimitBreakingHits.withStandVisibility(source, () -> target.isInvulnerableTo(source));
 	}
 
 	@Override

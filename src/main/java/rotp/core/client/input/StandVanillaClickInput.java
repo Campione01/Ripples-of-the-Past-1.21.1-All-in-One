@@ -20,13 +20,13 @@ import rotp.core.powersystem.ability.input.AbilityInput;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entity_useitem.ClStandClickPacket;
-import rotp.core.subsystems.entity_useitem.ServerSideLivingClick;
 import rotp.core.subsystems.entity_useitem.StandItemUse;
 import com.mojang.blaze3d.platform.InputConstants;
 
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.HitResult;
 import net.neoforged.api.distmarker.Dist;
@@ -97,6 +97,12 @@ public class StandVanillaClickInput {
 		}
 
 		HitResult target = mc.hitResult;
+		// Vanilla already picks from the player's eyes unless another entity owns the camera.
+		if (mc.getCameraEntity() != mc.player && (target == null || target.getType() != HitResult.Type.ENTITY)
+				&& (stand.handItemForUse(InteractionHand.MAIN_HAND).getItem() instanceof BlockItem
+						|| stand.handItemForUse(InteractionHand.OFF_HAND).getItem() instanceof BlockItem)) {
+			target = mc.player.pick(mc.player.blockInteractionRange(), 1.0F, false);
+		}
 		PacketDistributor.sendToServer(new ClStandClickPacket(
 				target, inputGeneration,
 				InteractionHand.MAIN_HAND, InteractionHand.OFF_HAND));
@@ -152,7 +158,7 @@ public class StandVanillaClickInput {
 		boolean sneaking = mc.player != null && (mc.player.isSecondaryUseActive() || mc.options.keyShift.isDown());
 		return clickGoesToStand(sneaking, input != null && input.isVariationKeyHeld(),
 				input != null && input.usesModifiedGrabBinding(InputHandler.RMB, input.getCurModifier()),
-				(stand.isManuallyControlled() || !InputHandler.inputsDisabled && ServerSideLivingClick.isEntityHoldingAnItem(stand))
+				(stand.isManuallyControlled() || !InputHandler.inputsDisabled && !StandItemUse.itemForRightClick(stand).isEmpty())
 						&& StandItemUse.takesRightClick(ClientPowerCache.getPower(PowerClass.STAND), stand));
 	}
 
@@ -167,7 +173,7 @@ public class StandVanillaClickInput {
 	public static void movesGiveWayToTheItem(Power<?> power, AvailableAbilities moves) {
 		StandEntity stand = ClientGlobals.playerStandEntity;
 		if (!(power instanceof StandPower) || !power.hasPower() || stand == null
-				|| !ServerSideLivingClick.isEntityHoldingAnItem(stand)
+				|| StandItemUse.itemForRightClick(stand).isEmpty()
 				|| ClStandClickPacket.isUnsummoning(stand) || !clickGoesToStand(stand)) {
 			return;
 		}
@@ -190,6 +196,6 @@ public class StandVanillaClickInput {
 				|| stand == null || ClStandClickPacket.isUnsummoning(stand) || !clickGoesToStand(stand)) {
 			return ItemStack.EMPTY;
 		}
-		return !stand.getMainHandItem().isEmpty() ? stand.getMainHandItem() : stand.getOffhandItem();
+		return StandItemUse.itemForRightClick(stand);
 	}
 }

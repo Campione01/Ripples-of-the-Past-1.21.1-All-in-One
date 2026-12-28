@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import javax.annotation.Nullable;
@@ -15,9 +16,11 @@ import rotp.core.api.power.PowerEffectImmunity.Intent;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
 import rotp.core.api.power.PowerEffectImmunity.Query;
 import rotp.core.api.power.PowerEffectImmunity.Verdict;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.command.commands.RockPaperScissorsCommand;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.npc.rps.RockPaperScissorsGame;
+import rotp.core.impl.stands.boyiiman.BoyIIManAbilityMessagePacket.Message;
 import rotp.core.impl.stands.boyiiman.BoyIIManTheft.StolenRef;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.init.ModStatusEffects;
@@ -36,6 +39,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
@@ -58,7 +62,7 @@ public final class BoyIIManMatches {
 	public static final double CHALLENGE_RANGE = 8.0;
 	public static final int INACTIVITY_TICKS = 30 * 20;
 	public static final int MAX_RESOLVE_LEVEL = 4;
-	private static final String KEY = "jojo_ripples.boy_ii_man.rps.";
+	static final String KEY = "jojo_ripples.boy_ii_man.rps.";
 	private static final Map<UUID, Match> MATCHES = new HashMap<>();
 
 	private BoyIIManMatches() {}
@@ -128,6 +132,10 @@ public final class BoyIIManMatches {
 		}
 	}
 
+	private static double challengeRange(LivingEntity challenger) {
+		return CHALLENGE_RANGE * StandUserSize.stand(challenger).reachScale();
+	}
+
 	@Nullable
 	private static String challengeRefusal(ServerSavedData data, ServerPlayer challenger, LivingEntity target) {
 		if (MATCHES.containsKey(challenger.getUUID()) || MATCHES.containsKey(target.getUUID())
@@ -140,7 +148,7 @@ public final class BoyIIManMatches {
 		if (target instanceof WitherBoss || target instanceof EnderDragon) {
 			return "no_boss";
 		}
-		if (challenger.level() != target.level() || challenger.distanceToSqr(target) > CHALLENGE_RANGE * CHALLENGE_RANGE) {
+		if (challenger.level() != target.level() || challenger.distanceToSqr(target) > Mth.square(challengeRange(challenger))) {
 			return "too_far";
 		}
 		return hasStand(target) ? null : "no_stand";
@@ -270,9 +278,8 @@ public final class BoyIIManMatches {
 				else if (BoyIIManTheft.trySteal(challenger, target, stolen)) {
 					stealEffects(target);
 					voice(challenger, ModSoundEvents.OYANAGI_STEAL);
-					Component name = stolen.displayName();
-					tell(challenger, "ability_stolen_thief", name);
-					tell(target, "ability_stolen_victim", name, challenger.getDisplayName());
+					tellAbility(challenger, Message.STOLEN_THIEF, stolen, null);
+					tellAbility(target, Message.STOLEN_VICTIM, stolen, challenger.getDisplayName());
 				}
 			}
 		}
@@ -282,9 +289,8 @@ public final class BoyIIManMatches {
 			voice(challenger, ModSoundEvents.OYANAGI_MATCH_LOSE);
 			StolenRef returned = BoyIIManTheft.returnOne(challenger, target);
 			if (returned != null) {
-				Component name = returned.displayName();
-				tell(target, "ability_returned_victim", name);
-				tell(challenger, "ability_returned_thief", name);
+				tellAbility(target, Message.RETURNED_VICTIM, returned, null);
+				tellAbility(challenger, Message.RETURNED_THIEF, returned, null);
 			}
 			else {
 				tell(target, "nothing_to_return");
@@ -327,7 +333,6 @@ public final class BoyIIManMatches {
 		}
 		ServerSavedData data = ServerSavedData.get(server);
 		boolean slowTick = server.getTickCount() % 20 == 0;
-		double maxDistance = CHALLENGE_RANGE * 2.0;
 		for (Match match : new ArrayList<>(new LinkedHashSet<>(MATCHES.values()))) {
 			if (MATCHES.get(match.challenger) != match) {
 				continue;
@@ -347,6 +352,7 @@ public final class BoyIIManMatches {
 				}
 			}
 			if (slowTick) {
+				double maxDistance = challengeRange(challenger) * 2.0;
 				if (challenger.level() != target.level() || challenger.distanceToSqr(target) > maxDistance * maxDistance) {
 					cancel(data, match, "too_far");
 				}
@@ -390,6 +396,13 @@ public final class BoyIIManMatches {
 	private static void tell(@Nullable Entity entity, String key, Object... args) {
 		if (entity instanceof ServerPlayer player) {
 			player.sendSystemMessage(Component.translatable(KEY + key, args));
+		}
+	}
+
+	private static void tellAbility(Entity entity, Message message, StolenRef ability, @Nullable Component thief) {
+		if (entity instanceof ServerPlayer player) {
+			PacketDistributor.sendToPlayer(player,
+					new BoyIIManAbilityMessagePacket(message, ability, Optional.ofNullable(thief)));
 		}
 	}
 

@@ -8,6 +8,9 @@ import java.util.List;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
+import rotp.core.client.ui.hud_power.PaperSlotRules;
+import rotp.core.resource.SmallLocales;
+
 /**
  * The Stand skills screen's passive skills: under the skills, a header and a row each, hovered and clicked by the same
  * rule as the skills' rows; a row's cooldown in whole seconds; the header's label and a passive's controls text fit
@@ -17,12 +20,13 @@ import com.google.gson.JsonParser;
 public final class SkillListLayoutSmokeTest {
 	private static final String LANG = "src/main/resources/assets/jojo_ripples/lang/";
 	private static final List<String> LANGUAGES = List.of("en_us", "en_pt", "es_es", "es_ve", "it_it", "pt_br", "ru_ru",
-			"uk_ua", "ja_jp", "zh_cn", "zh_tw", "lzh");
+			"uk_ua", "ja_jp", "zh_cn", "zh_tw", "lzh", "de_de", "fr_fr", "ko_kr");
 	// the screen's controls box (StandSkillsScreen: 101 wide text, ScrollingText 31 high, 9 a line, 3 of padding)
 	private static final int CONTROLS_WIDTH = 101;
 	private static final int CONTROLS_HEIGHT = 31;
-	// the room right of a row's icon, to the list's scissor edge (skill list x + 60, icon at + 2, text at icon + 18)
-	private static final int ROW_TEXT_ROOM = 40;
+	// the room right of a row's icon, to the list's scissor edge (skill list x + 60, icon at + 2, text at icon + 18 in the
+	// classic look, + 20 past the R775 paper slot): the smaller of the two
+	private static final int ROW_TEXT_ROOM = 60 - 2 - Math.max(PaperSlotRules.rowText(true), PaperSlotRules.rowText(false));
 
 	private SkillListLayoutSmokeTest() {}
 
@@ -53,22 +57,26 @@ public final class SkillListLayoutSmokeTest {
 		require(TextBoxFit.labelScale(50, 56) == 1.0F && TextBoxFit.labelScale(60, 56) == 1.0F
 				&& TextBoxFit.labelScale(100, 56) == 1.0F, "a label too wide for its room is not drawn smaller");
 
+		JsonObject english = read("en_us");
 		for (String lang : LANGUAGES) {
 			JsonObject texts = read(lang);
+			// these are not kept complete: for a key they lack the game draws the English text, so that is measured
+			if (SmallLocales.NAMES.contains(lang)) {
+				english.entrySet().stream().filter(entry -> !texts.has(entry.getKey()))
+						.forEach(entry -> texts.add(entry.getKey(), entry.getValue()));
+			}
 			String label = text(texts, lang, "jojo_ripples.stand_skills.passives");
 			String seconds = text(texts, lang, "jojo_ripples.stand_skills.passive.seconds")
 					.replace("%s", String.valueOf(SkillListLayout.MAX_SECONDS_SHOWN));
 			require(width(seconds) <= ROW_TEXT_ROOM, lang + ": a row's cooldown \"" + seconds + "\" runs past the list");
-			String passive = text(texts, lang, "jojo_ripples.stand_skills.passive");
+			// R775: the controls box says only the passive's state (core.tsv deletes "Passive: no key, acts on its own.")
 			for (String state : List.of(text(texts, lang, "jojo_ripples.stand_skills.passive.ready"),
 					text(texts, lang, "jojo_ripples.stand_skills.passive.cooldown").replace("%s", "999.9"),
 					text(texts, lang, "jojo.message.action_condition.resolve_level").replace("%s", "4"))) {
-				float scale = TextBoxFit.scaleToFit(splitWidth -> lines(passive, splitWidth) + lines(state, splitWidth),
-						CONTROLS_WIDTH, CONTROLS_HEIGHT, 9, 3);
-				int lines = lines(passive, TextBoxFit.splitWidth(CONTROLS_WIDTH, scale))
-						+ lines(state, TextBoxFit.splitWidth(CONTROLS_WIDTH, scale));
-				require(scale == 1.0F && lines > 0, lang + ": \"" + passive + "\" and \"" + state + "\" are drawn at full size, " + lines
-						+ " lines, and scroll where the box does not hold them");
+				float scale = TextBoxFit.scaleToFit(splitWidth -> lines(state, splitWidth), CONTROLS_WIDTH, CONTROLS_HEIGHT, 9, 3);
+				int lines = lines(state, TextBoxFit.splitWidth(CONTROLS_WIDTH, scale));
+				require(scale == 1.0F && lines > 0, lang + ": \"" + state + "\" is drawn at full size, " + lines
+						+ " lines, and scrolls where the box does not hold it");
 			}
 		}
 	}

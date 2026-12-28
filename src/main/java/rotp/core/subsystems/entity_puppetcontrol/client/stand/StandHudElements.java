@@ -4,6 +4,11 @@ import rotp.core.client.ClientGlobals;
 import rotp.core.client.ClientPowerCache;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
+import rotp.core.client.ui.hud_layout.CoreHudLayout;
+import rotp.core.client.ui.hud_layout.HudBox;
+import rotp.core.client.ui.hud_layout.HudFrame;
+import rotp.core.client.ui.hud_layout.HudLayout;
+import rotp.core.client.ui.hud_layout.Placement;
 import rotp.core.client.ui.hud_misc.VanillaGuiHelper;
 import rotp.core.client.ui.hud_misc.VanillaHudSprites;
 import rotp.core.mixin.entity_like_player.puppetcontrol.client.GuiAccessor;
@@ -12,12 +17,12 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
-import net.minecraft.client.AttackIndicatorStatus;
+import com.mojang.blaze3d.systems.RenderSystem;
+
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -102,18 +107,62 @@ public class StandHudElements {
 		DeltaTracker deltaTracker = event.getPartialTick();
 		GuiAccessor gui = (GuiAccessor) mc.gui;
 		VanillaHudSprites.cacheSpritePaths(gui);
-		if (layerName.equals(VanillaGuiLayers.HOTBAR)) {
-			int center = guiGraphics.guiWidth() / 2;
-			
-            HumanoidArm offHand = mc.player != null ? mc.player.getMainArm().getOpposite() : HumanoidArm.LEFT;
-            boolean attackIndicator = mc.options.attackIndicator().get() == AttackIndicatorStatus.HOTBAR;
-			int xItemsCenter = switch (offHand) {
-				case LEFT -> attackIndicator ? center + 167 : center + 141;
-				case RIGHT -> attackIndicator ? center - 167 : center - 141;
-			};
-			
-			VanillaGuiHelper.renderLivingHeldItems(stand, guiGraphics, gui, deltaTracker, mc, xItemsCenter, xItemsCenter, false);
+		if (layerName.equals(VanillaGuiLayers.HOTBAR) && holdsItems(stand)) {
+			// beside the hotbar on the main arm's side: the HUD layout moves the frames past the attack indicator and the leap
+			HudBox box = CoreHudLayout.standHeldItems(HudLayout.frame());
+			int xItemsCenter = box.centreX();
+			try (Placement placement = HudLayout.place(guiGraphics, CoreHudLayout.STAND_HELD_ITEMS, box)) {
+				if (placement.shown()) {
+					VanillaGuiHelper.renderLivingHeldItems(stand, guiGraphics, gui, deltaTracker, mc, xItemsCenter, xItemsCenter, false);
+				}
+			}
 		}
+	}
+
+	private static boolean holdsItems(LivingEntity stand) {
+		return !stand.getMainHandItem().isEmpty() || !stand.getOffhandItem().isEmpty();
+	}
+
+	/** Whether the Stand's held items show beside the hotbar: it holds something, and the user does not steer it. */
+	public static boolean showsHeldItems() {
+		StandEntity stand = ClientGlobals.playerStandEntity;
+		return stand != null && !stand.isManuallyControlled() && holdsItems(stand) && !Minecraft.getInstance().options.hideGui;
+	}
+
+	/** The Stand's two frames, empty, for the layout editor. */
+	public static void renderHeldItemsPreview(GuiGraphics guiGraphics, HudBox box) {
+		VanillaHudSprites.cacheSpritePaths((GuiAccessor) Minecraft.getInstance().gui);
+		RenderSystem.enableBlend();
+		RenderSystem.defaultBlendFunc();
+		guiGraphics.blitSprite(VanillaHudSprites.HOTBAR_OFFHAND_LEFT_SPRITE, box.x(), box.y(), 29, 24);
+		guiGraphics.blitSprite(VanillaHudSprites.HOTBAR_OFFHAND_RIGHT_SPRITE, box.right() - 29, box.y(), 29, 24);
+		RenderSystem.disableBlend();
+	}
+
+	/** The Stand's effect icons this frame: none while it is not out. */
+	public static HudBox effectsBox(HudFrame frame) {
+		StandEntity stand = ClientGlobals.playerStandEntity;
+		if (stand == null) {
+			return HudBox.EMPTY;
+		}
+		int[] icons = VanillaGuiHelper.statusEffectIcons(stand, Minecraft.getInstance());
+		return CoreHudLayout.standEffects(frame.width(), icons[0], icons[1], Minecraft.getInstance().isDemo());
+	}
+
+	public static boolean showsEffects() {
+		return !Minecraft.getInstance().options.hideGui && !effectsBox(HudLayout.frame()).isEmpty();
+	}
+
+	/** One empty effect frame in each of the Stand's rows, for the layout editor. */
+	public static void renderEffectsPreview(GuiGraphics guiGraphics, HudFrame frame) {
+		Minecraft mc = Minecraft.getInstance();
+		VanillaHudSprites.cacheSpritePaths((GuiAccessor) mc.gui);
+		HudBox box = CoreHudLayout.standEffects(frame.width(), 1, 1, mc.isDemo());
+		RenderSystem.enableBlend();
+		RenderSystem.defaultBlendFunc();
+		guiGraphics.blitSprite(VanillaHudSprites.EFFECT_BACKGROUND_SPRITE, box.x(), box.y(), 24, 24);
+		guiGraphics.blitSprite(VanillaHudSprites.EFFECT_BACKGROUND_SPRITE, box.x(), box.y() + 26, 24, 24);
+		RenderSystem.disableBlend();
 	}
 	
 	public void renderAlways(RenderGuiLayerEvent.Pre event, LivingEntity stand) {
@@ -130,7 +179,11 @@ public class StandHudElements {
 				color = standSkin.getColor();
 			}
 			
-			VanillaGuiHelper.renderStatusEffects(stand, guiGraphics, gui, mc, color);
+			try (Placement placement = HudLayout.place(guiGraphics, CoreHudLayout.STAND_EFFECTS, effectsBox(HudLayout.frame()))) {
+				if (placement.shown()) {
+					VanillaGuiHelper.renderStatusEffects(stand, guiGraphics, gui, mc, color);
+				}
+			}
 		}
 	}
 }

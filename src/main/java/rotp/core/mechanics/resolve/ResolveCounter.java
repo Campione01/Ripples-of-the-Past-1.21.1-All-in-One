@@ -936,7 +936,7 @@ public class ResolveCounter {
 		ServerPlayer sender = event.getPlayer();
 		StandPower power = StandPower.get(sender);
 		StandEntity stand = power != null ? power.getSummonedStandEntity() : null;
-		if (stand == null || !stand.isManuallyControlled()) {
+		if (stand == null || !stand.isManuallyControlled() || !stand.speaksForUserWhenManuallyControlled()) {
 			return false;
 		}
 		MinecraftServer server = sender.server;

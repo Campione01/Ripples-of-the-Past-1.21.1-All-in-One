@@ -41,6 +41,10 @@ public class MovesetBuilder {
 	public static final String SWAP_ITEMS_KEY_MAPPING_NAME = "jojo_ripples.key.swap_items";
 	public static final InputBindTemplate DEFAULT_GRAB_THROW_INPUT = new InputUseVanillaMapping(GRAB_THROW_KEY_MAPPING_NAME);
 	public static final InputBindTemplate DEFAULT_GRAB_RELEASE_INPUT = new InputUseVanillaMapping(GRAB_RELEASE_KEY_MAPPING_NAME);
+	public static final String MANUAL_CONTROL = "manual_control";
+	/** Stands in for the player's own key in a text from the server. There is no key mapping of that name: the key is one of a Stand's controls. */
+	public static final String MANUAL_CONTROL_KEY_NAME = "jojo_ripples.skill.manual_control";
+	public static final InputKey DEFAULT_MANUAL_CONTROL_INPUT = InputKey.O;
 	private static final String BLOCK_TOSS = "block_toss";
 	private static final int PUNCH_COMBO_LENGTH = 4;
 
@@ -400,7 +404,7 @@ public class MovesetBuilder {
 	}
 	
 	public MovesetBuilder addManualControl() {
-		addAbility("manual_control", ModStandAbilities.MANUAL_CONTROL);
+		addAbility(MANUAL_CONTROL, ModStandAbilities.MANUAL_CONTROL);
 		return this;
 	}
 
@@ -421,7 +425,7 @@ public class MovesetBuilder {
 	public MovesetBuilder addHumanoidStandSkills() {
 		return this
 		.addSkill(StandUnlockableSkill.startingAbility("guard"))
-		.addSkill(StandUnlockableSkill.startingAbility("manual_control"))
+		.addSkill(StandUnlockableSkill.startingAbility(MANUAL_CONTROL))
 		.addSkill(new StandUnlockableSkill(StandItemUse.SKILL).setIsStartingSkill());
 	}
 
@@ -491,7 +495,7 @@ public class MovesetBuilder {
 			addBindToAllCtrlSchemesIfMissing("grab_release", InputMethod.CLICK, DEFAULT_GRAB_RELEASE_INPUT);
 		}
 		addBindToAllCtrlSchemesIfMissing(BLOCK_TOSS, InputMethod.HOLD, InputKey.LMB);
-		addBindToAllCtrlSchemesIfMissing("manual_control", InputMethod.CLICK, InputKey.O);
+		addBindToAllCtrlSchemesIfMissing(MANUAL_CONTROL, InputMethod.CLICK, DEFAULT_MANUAL_CONTROL_INPUT);
 		addBindToAllCtrlSchemesIfMissing("items_swap_w_user", InputMethod.CLICK, new InputUseVanillaMapping(SWAP_ITEMS_KEY_MAPPING_NAME));
 		addBindToAllCtrlSchemesIfMissing("items_swap_hands", InputMethod.CLICK, new InputUseVanillaMapping("key.swapOffhand"));
 		addBindToAllCtrlSchemesIfMissing("item_toss", InputMethod.CLICK, new InputUseVanillaMapping("key.drop"));

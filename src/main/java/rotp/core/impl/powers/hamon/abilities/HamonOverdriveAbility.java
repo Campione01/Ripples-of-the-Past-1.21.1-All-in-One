@@ -2,6 +2,7 @@ package rotp.core.impl.powers.hamon.abilities;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.hamon.HamonTargetRedirects;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.AbilityId;
@@ -10,7 +11,6 @@ import rotp.core.powersystem.ability.condition.AvailableAbilities;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
-import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
@@ -86,7 +86,9 @@ public class HamonOverdriveAbility extends HamonActionRuntimeAbility {
 				|| livingTarget == user) {
 			return ConditionCheck.NEGATIVE;
 		}
-		return ActionTargetRange.isEntityWithinRange(user, target.getEntity(), MAX_RANGE_SQ_ENTITY_TARGET)
+		return ActionTargetRange.isEntityWithinRange(user, target.getEntity(),
+				ActionTargetRange.scaledRangeSq(user, MAX_RANGE_SQ_ENTITY_TARGET))
+				|| HamonTargetRedirects.isReachable(user, target.getEntity())
 				? ConditionCheck.POSITIVE : ConditionCheck.createNegative("target_too_far");
 	}
 
@@ -111,7 +113,7 @@ public class HamonOverdriveAbility extends HamonActionRuntimeAbility {
 	}
 
 	static ActionTarget getAimTarget(LivingEntity user, Level level) {
-		return LivingComponentAction.getAimTarget(user);
+		return HamonAbilityHelpers.getAimTargetBySize(user);
 	}
 
 	public static class OverdriveInstance extends HamonActionRuntimeAbility.HamonRuntimeActionInstance {
@@ -133,7 +135,7 @@ public class HamonOverdriveAbility extends HamonActionRuntimeAbility {
 			if (user == null || overdrive == null) {
 				return;
 			}
-			captureActionTargetFromAim(user);
+			setActionTargetSnapshot(getAimTarget(user, level()));
 		}
 
 		@Override

@@ -34,6 +34,15 @@ public class MagiciansRedFireBlock extends FireBlock {
 
 	@Override
 	protected void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
+		// FireBlock also checks each candidate's neighbors. Keep its normal schedule at an unloaded edge.
+		for (int x = (pos.getX() - 2) >> 4; x <= (pos.getX() + 2) >> 4; x++) {
+			for (int z = (pos.getZ() - 2) >> 4; z <= (pos.getZ() + 2) >> 4; z++) {
+				if (level.getChunkSource().getChunkNow(x, z) == null) {
+					level.scheduleTick(pos, this, 30 + level.random.nextInt(10));
+					return;
+				}
+			}
+		}
 		List<BlockPos> candidates = fireSpreadCandidates(pos);
 		Set<BlockPos> preExistingVanillaFire = new HashSet<>();
 		for (BlockPos candidate : candidates) {

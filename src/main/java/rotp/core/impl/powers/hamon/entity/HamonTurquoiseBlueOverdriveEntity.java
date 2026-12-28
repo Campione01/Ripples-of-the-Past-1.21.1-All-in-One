@@ -12,8 +12,10 @@ import rotp.core.subsystems.target.ActionTarget.TargetType;
 import rotp.core.util.functions.DamageUtil;
 import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.hamon.abilities.HamonAbilityHelpers;
+import rotp.core.impl.powers.hamon.client.particle.HamonSparkParticle;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.sounds.SoundSource;
@@ -81,6 +83,7 @@ public class HamonTurquoiseBlueOverdriveEntity extends ModdedProjectileEntity {
 		if (level().isClientSide()) {
 			Vec3 center = getBoundingBox().getCenter();
 			int sparks = Math.max((int) (sparksCount * damageWearOffMultiplier()), 1);
+			ParticleOptions spark = HamonSparkParticle.scaled(ModParticles.HAMON_SPARK_BLUE.get(), getFxScale());
 			for (int i = 0; i < sparks; i++) {
 				Vec3 sparkVec = center.add(new Vec3(
 						random.nextDouble() - 0.5D,
@@ -88,7 +91,7 @@ public class HamonTurquoiseBlueOverdriveEntity extends ModdedProjectileEntity {
 						random.nextDouble() - 0.5D)
 						.normalize().scale(random.nextDouble() * radius));
 				if (level().getFluidState(BlockPos.containing(sparkVec)).is(FluidTags.WATER)) {
-					level().addParticle(ModParticles.HAMON_SPARK_BLUE.get(), sparkVec.x, sparkVec.y, sparkVec.z, 0.0D, 0.0D, 0.0D);
+					level().addParticle(spark, sparkVec.x, sparkVec.y, sparkVec.z, 0.0D, 0.0D, 0.0D);
 				}
 			}
 			level().playLocalSound(center.x, center.y, center.z, ModSoundEvents.HAMON_SPARK.get(),

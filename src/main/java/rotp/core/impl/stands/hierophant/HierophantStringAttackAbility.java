@@ -1,5 +1,6 @@
 package rotp.core.impl.stands.hierophant;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.Power;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
@@ -74,6 +75,11 @@ public class HierophantStringAttackAbility extends NoPoseStandEntityAbility {
 	}
 
 	public static class StringAttackShot extends EntityActionInstance {
+		@Override
+		protected boolean usesStandAttackContacts() {
+			return true;
+		}
+
 		private final boolean binding;
 
 		public StringAttackShot(EntityActionType ability, boolean binding) {
@@ -134,6 +140,7 @@ public class HierophantStringAttackAbility extends NoPoseStandEntityAbility {
 				string.addKnockback(stand.guardCounter());
 			}
 			string.setShootingPosOf(stand);
+			string.setSpeedFactor(StandUserSize.of(stand).reachScale());
 			string.shootFromRotation(stand,
 					stand.getXRot() + xRotDelta,
 					stand.getYRot() + yRotDelta,

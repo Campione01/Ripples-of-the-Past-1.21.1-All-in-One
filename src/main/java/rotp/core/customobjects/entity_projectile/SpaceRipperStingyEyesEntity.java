@@ -7,7 +7,9 @@ import java.util.Optional;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModEntityTypes;
+import rotp.core.subsystems.scale.BodyScaleMath;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
 import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.util.functions.DamageUtil;
@@ -41,6 +43,9 @@ public class SpaceRipperStingyEyesEntity extends ModdedProjectileEntity {
 			SpaceRipperStingyEyesEntity.class, EntityDataSerializers.BOOLEAN);
 
 	private boolean rightEye;
+	// Keep the shot's speed and damage after detaching, even if the owner changes size or unloads.
+	private float beamRangeScale = 1.0F;
+	private float beamDamageScale = 1.0F;
 	@Nullable
 	private Vec3 detachedOriginPos;
 	private boolean detachAfterMove;
@@ -49,6 +54,9 @@ public class SpaceRipperStingyEyesEntity extends ModdedProjectileEntity {
 	public SpaceRipperStingyEyesEntity(Level level, LivingEntity owner, boolean rightEye) {
 		super(ModEntityTypes.SPACE_RIPPER_STINGY_EYES.get(), owner, level);
 		this.rightEye = rightEye;
+		StandUserSize.Snapshot size = StandUserSize.power(owner);
+		beamRangeScale = size.rangeScale();
+		beamDamageScale = size.statScale();
 		setBoundToOwner(true);
 		setShootingPosOf(owner);
 	}
@@ -210,15 +218,14 @@ public class SpaceRipperStingyEyesEntity extends ModdedProjectileEntity {
 	}
 
 	protected float movementSpeed() {
-		return 0.5F + level().getDifficulty().getId() * 0.25F;
+		return (0.5F + level().getDifficulty().getId() * 0.25F) * beamRangeScale;
 	}
 
 	@Override
 	protected HitResult[] rayTrace() {
 		Vec3 start = getOriginPoint(1.0F);
 		Vec3 end = position().add(getDeltaMovement());
-		Vec3 ray = start.subtract(end);
-		if (ray.lengthSqr() < 1.0E-7D) {
+		if (start.distanceToSqr(end) < 1.0E-7D) {
 			return new HitResult[0];
 		}
 
@@ -231,8 +238,9 @@ public class SpaceRipperStingyEyesEntity extends ModdedProjectileEntity {
 			hits.add(blockHit);
 		}
 
-		AABB rayBox = getBoundingBox().expandTowards(ray).inflate(1.0D);
 		double inflation = getBbWidth() / 2.0D;
+		// The next tip can be more than a block ahead of the current projectile box.
+		AABB rayBox = new AABB(start, end).inflate(1.0D + inflation);
 		// 1.16's rules hold: a box holding the start is hit there (clip.orElse(start), as AABB.clip finds no face from
 		// inside), and its root-vehicle skip was the projectile's own vehicle, which it never has
 		for (Entity target : level().getEntities(this, rayBox, this::canHitEntity)) {
@@ -276,7 +284,7 @@ public class SpaceRipperStingyEyesEntity extends ModdedProjectileEntity {
 
 	@Override
 	public float getBaseDamage() {
-		return 1.0F + level().getDifficulty().getId();
+		return (1.0F + level().getDifficulty().getId()) * beamDamageScale;
 	}
 
 	@Override
@@ -321,6 +329,8 @@ public class SpaceRipperStingyEyesEntity extends ModdedProjectileEntity {
 		super.addAdditionalSaveData(nbt);
 		nbt.putFloat("Length", getLength());
 		nbt.putBoolean("IsRightEye", rightEye);
+		nbt.putFloat("BeamRangeScale", beamRangeScale);
+		nbt.putFloat("BeamDamageScale", beamDamageScale);
 		nbt.putBoolean("BoundToOwner", isBoundToOwner());
 		nbt.putBoolean("IsRetracting", entityData.get(RETRACTING));
 		if (detachedOriginPos != null) {
@@ -335,6 +345,8 @@ public class SpaceRipperStingyEyesEntity extends ModdedProjectileEntity {
 		super.readAdditionalSaveData(nbt);
 		setLength(nbt.getFloat("Length"));
 		rightEye = nbt.getBoolean("IsRightEye");
+		beamRangeScale = BodyScaleMath.readScale(nbt.getFloat("BeamRangeScale"));
+		beamDamageScale = BodyScaleMath.readScale(nbt.getFloat("BeamDamageScale"));
 		setBoundToOwner(!nbt.contains("BoundToOwner") || nbt.getBoolean("BoundToOwner"));
 		entityData.set(RETRACTING, nbt.getBoolean("IsRetracting"));
 		if (nbt.contains("DetachedOriginX")) {
@@ -352,6 +364,8 @@ public class SpaceRipperStingyEyesEntity extends ModdedProjectileEntity {
 		buffer.writeFloat(getLength());
 		buffer.writeBoolean(isBoundToOwner());
 		buffer.writeBoolean(entityData.get(RETRACTING));
+		buffer.writeFloat(beamRangeScale);
+		buffer.writeFloat(beamDamageScale);
 	}
 
 	@Override
@@ -361,5 +375,7 @@ public class SpaceRipperStingyEyesEntity extends ModdedProjectileEntity {
 		setLength(additionalData.readFloat());
 		setBoundToOwner(additionalData.readBoolean());
 		entityData.set(RETRACTING, additionalData.readBoolean());
+		beamRangeScale = additionalData.readFloat();
+		beamDamageScale = additionalData.readFloat();
 	}
 }

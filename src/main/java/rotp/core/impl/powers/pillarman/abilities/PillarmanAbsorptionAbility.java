@@ -4,6 +4,7 @@ import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.JojoModConfig;
 import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.PowerClass;
@@ -15,12 +16,12 @@ import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.HeldInput;
-import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
 import rotp.core.subsystems.target.ActionTargetRange;
+import rotp.core.subsystems.target.StandPrecisionRay;
 import rotp.core.util.functions.DamageUtil;
 import rotp.core.util.functions.UtilFunctions;
 import rotp.core.impl.powers.hamon.abilities.HamonProtectionAbility;
@@ -70,8 +71,8 @@ public class PillarmanAbsorptionAbility extends PillarmanActionAbility {
 		}
 		if (findAbsorptionTarget(user, level) == null) {
 			// 1.16 Action.checkRangeAndTarget; a running hold only pauses (actionTick)
-			return ActionTargetRange.isEntityTargetOutOfRange(user, LivingComponentAction.getAimTarget(user),
-					MAX_RANGE_SQ_ENTITY_TARGET) ? ConditionCheck.createNegative("target_too_far") : ConditionCheck.NEGATIVE;
+			return ActionTargetRange.isEntityTargetOutOfRange(user, StandPrecisionRay.powerPickBySize(user),
+					absorptionRangeSq(user)) ? ConditionCheck.createNegative("target_too_far") : ConditionCheck.NEGATIVE;
 		}
 		return ConditionCheck.POSITIVE;
 	}
@@ -115,18 +116,23 @@ public class PillarmanAbsorptionAbility extends PillarmanActionAbility {
 		if (level.isClientSide() || refusesAbsorption(attacker, target)) {
 			return false;
 		}
+		float damage = absorbDamage * StandUserSize.power(attacker).statScale();
 		// 1.16 names the absorber only for the Hamon check and deals the damage itself without an attacker
 		if (HamonProtectionAbility.preventBlockDamage(target,
-				DamageUtil.make(level, ModDamageTypes.PILLAR_MAN_ABSORPTION, attacker, attacker), absorbDamage)) {
+				DamageUtil.make(level, ModDamageTypes.PILLAR_MAN_ABSORPTION, attacker, attacker), damage)) {
 			return false;
 		}
-		return dealAbsorptionDamage(target, absorbDamage, DamageUtil.make(level, ModDamageTypes.PILLAR_MAN_ABSORPTION));
+		return dealAbsorptionDamage(target, damage, DamageUtil.make(level, ModDamageTypes.PILLAR_MAN_ABSORPTION), absorbDamage);
 	}
 
 	public static boolean dealAbsorptionDamage(LivingEntity target, float absorbDamage, DamageSource damageSource) {
-		boolean hurt = target.hurt(damageSource, absorbDamage);
+		return dealAbsorptionDamage(target, absorbDamage, damageSource, absorbDamage);
+	}
+
+	private static boolean dealAbsorptionDamage(LivingEntity target, float damage, DamageSource damageSource, float baseDamage) {
+		boolean hurt = target.hurt(damageSource, damage);
 		if (hurt) {
-			int duration = Mth.floor(20.0F * absorbDamage);
+			int duration = Mth.floor(20.0F * baseDamage);
 			addOrExtendEffect(target, MobEffects.MOVEMENT_SLOWDOWN, duration, 1);
 			addOrExtendEffect(target, MobEffects.DIG_SLOWDOWN, duration, 1);
 			addOrExtendEffect(target, MobEffects.WEAKNESS, duration, 1);
@@ -150,11 +156,15 @@ public class PillarmanAbsorptionAbility extends PillarmanActionAbility {
 		return values.get(index).floatValue();
 	}
 
+	private static double absorptionRangeSq(LivingEntity user) {
+		return ActionTargetRange.scaledRangeSq(user, MAX_RANGE_SQ_ENTITY_TARGET);
+	}
+
 	private static LivingEntity findAbsorptionTarget(LivingEntity user, Level level) {
-		ActionTarget target = LivingComponentAction.getAimTarget(user);
+		ActionTarget target = StandPrecisionRay.powerPickBySize(user);
 		if (target.getType() == TargetType.ENTITY && target.getMainEntity() instanceof LivingEntity livingTarget
 				&& livingTarget != user && livingTarget.isAlive()
-				&& ActionTargetRange.isEntityWithinRange(user, livingTarget, MAX_RANGE_SQ_ENTITY_TARGET)) {
+				&& ActionTargetRange.isEntityWithinRange(user, livingTarget, absorptionRangeSq(user))) {
 			return livingTarget;
 		}
 		return null;

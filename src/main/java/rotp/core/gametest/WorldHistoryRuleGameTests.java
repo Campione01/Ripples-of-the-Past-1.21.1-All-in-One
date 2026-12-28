@@ -16,6 +16,7 @@ import rotp.core.api.history.WholeWorldSession;
 import rotp.core.api.history.WorldHistory;
 import rotp.core.api.power.PowerSkillUnlocks;
 import rotp.core.api.rollback.AtomicRollbackJournal;
+import rotp.core.api.time.TimeImmunities;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.ModDataAttachmentTypes;
@@ -67,6 +68,13 @@ public final class WorldHistoryRuleGameTests {
 	private static final PowerSkillUnlocks.Owner UNLOCKS = PowerSkillUnlocks.register(JojoMod.resLoc("world_history_gametest"));
 	// apart from the ids the core's other time stop tests use
 	private static int nextStopId = -8_410_000;
+	private static final String EXEMPT_STOPPER = "jojo_ripples.gametest.world_history_exempt_stopper";
+
+	static {
+		TimeImmunities.register(JojoMod.resLoc("gametest_world_history_stopper"), (entity, question, point, rewinder) ->
+				question == TimeImmunities.Question.EXEMPT_FROM_REWIND && entity.getTags().contains(EXEMPT_STOPPER)
+						&& rewinder.source().equals(JojoMod.resLoc("gametest_kept_up_stop")));
+	}
 
 	private WorldHistoryRuleGameTests() {}
 
@@ -208,7 +216,7 @@ public final class WorldHistoryRuleGameTests {
 
 	// Who keeps a stop up that goes on over the rewind is left as he is: the stop knows him by his entity, and one
 	// created from the mark's data would be another. What the rewind brings back into that stop is frozen at once and
-	// has its own AI again when the stop ends.
+	// has its own AI again when the stop ends. A stop begun after the mark goes on too if its user is exempt from the rewind.
 	@GameTest(template = "empty", timeoutTicks = 60, batch = GameTestBatches.KEPT_UP_TIME_STOP_WORLD_HISTORY)
 	public static void whoKeepsAStopUpIsLeftAndWhatReturnsIntoItIsFrozen(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
@@ -217,6 +225,7 @@ public final class WorldHistoryRuleGameTests {
 		TimeStopState state = level.getData(ModDataAttachmentTypes.TIME_STOP.get());
 		Cow keeper = helper.spawnWithNoFreeWill(EntityType.COW, new BlockPos(1, 2, 1));
 		keeper.setNoGravity(true);
+		keeper.addTag(EXEMPT_STOPPER);
 		StandPower power = give(helper, keeper, standType(helper, "the_world"));
 		power.setResolveLevel(power.getMaxResolveLevel());
 		UNLOCKS.forceUnlock(power, TimeStopLearning.TIME_STOP);
@@ -227,7 +236,9 @@ public final class WorldHistoryRuleGameTests {
 		victim.setNoGravity(true);
 		UUID victimId = victim.getUUID();
 		int stop = nextStopId--;
-		keepUpStop(helper, state, stop, new ChunkPos(scene.at(2, 2, 2)), keeper);
+		int later = nextStopId--;
+		ChunkPos cell = new ChunkPos(scene.at(2, 2, 2));
+		keepUpStop(helper, state, stop, cell, keeper);
 		helper.assertTrue(!state.shouldFreeze(keeper) && state.shouldFreeze(victim),
 				"Fixture: the keeper moves in the stop and the pig is frozen by it");
 		WholeWorldSession[] session = new WholeWorldSession[1];
@@ -257,6 +268,16 @@ public final class WorldHistoryRuleGameTests {
 			state.removeInstance(stop);
 			helper.assertTrue(!((Pig) back[0]).isNoAi() && !back[0].hasData(ModDataAttachmentTypes.TIME_STOP_PREV_NO_AI),
 					"when the stop ends the pig has the AI it had before the stop");
+			keepUpStop(helper, state, later, cell, keeper);
+			back[0].setCustomName(Component.literal("after"));
+			scene.rewind(session[0], RewindRequest.EVERYTHING);
+		});
+		helper.runAfterDelay(9, () -> {
+			scene.rewound();
+			helper.assertTrue(runs(state, later), "the stop that somebody exempt began after the mark ended with the rewind");
+			helper.assertTrue(level.getEntity(victimId) == back[0] && back[0].hasCustomName(),
+					"the rewind did not leave what that stop holds as it is");
+			state.removeInstance(later);
 			helper.succeed();
 		});
 	}
@@ -365,7 +386,8 @@ public final class WorldHistoryRuleGameTests {
 
 	// The records of who holds which Stand (the taken count and the uniqueness rules' registry) follow the players'
 	// data after a rewind. They went back to the mark with the world's saved data, which is right for the player the
-	// rewind put back and wrong for the one it left alone: he is recorded with the Stand he holds now.
+	// rewind put back and wrong for whom it left alone: they are recorded with the Stand they hold now, and so is one
+	// who has left the server since.
 	@GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "stand_records")
 	public static void theStandRecordsSayWhatEachPlayerHoldsAfterARewind(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
@@ -373,25 +395,31 @@ public final class WorldHistoryRuleGameTests {
 		MinecraftServer server = scene.server;
 		ServerPlayer rewound = scene.player(1.5, 2.0, 1.5);
 		ServerPlayer left = scene.player(3.5, 2.0, 3.5);
+		ServerPlayer away = scene.player(2.5, 2.0, 3.5);
 		UUID rewoundId = rewound.getUUID();
 		UUID leftId = left.getUUID();
-		keepStandRecords(scene, rewoundId, leftId);
+		UUID awayId = away.getUUID();
+		keepStandRecords(scene, rewoundId, leftId, awayId);
 		StandType atMark = standType(helper, "star_platinum");
 		StandType leftAtMark = standType(helper, "hierophant_green");
 		StandType later = standType(helper, "magicians_red");
 		StandType leftLater = standType(helper, "silver_chariot");
+		StandType awayLater = standType(helper, "the_world");
 		give(helper, rewound, atMark);
 		give(helper, left, leftAtMark);
+		give(helper, away, standType(helper, "crazy_diamond"));
 		WholeWorldSession session = scene.open("stand_records");
 
 		helper.runAfterDelay(1, () -> {
 			give(helper, rewound, later);
 			give(helper, left, leftLater);
+			give(helper, away, awayLater);
+			server.getPlayerList().remove(away);
 			helper.assertTrue(later.getId().equals(inRegistry(server, rewoundId))
 					&& leftLater.getId().equals(StandHolders.get(server).getHeld(leftId)),
 					"Fixture: the records follow a change of Stand");
 		});
-		helper.runAfterDelay(2, () -> scene.rewind(session, RewindRequest.EVERYTHING.leaving(leftId)));
+		helper.runAfterDelay(2, () -> scene.rewind(session, RewindRequest.EVERYTHING.leaving(leftId, awayId)));
 		helper.runAfterDelay(3, () -> {
 			scene.rewound();
 			ServerPlayer now = scene.online(rewoundId);
@@ -407,8 +435,36 @@ public final class WorldHistoryRuleGameTests {
 					&& leftLater.getId().equals(StandHolders.get(server).getHeld(leftId)),
 					"the second with the Stand he holds, not the one the saved records went back to: "
 							+ inRegistry(server, leftId) + ", " + StandHolders.get(server).getHeld(leftId));
+			helper.assertTrue(scene.online(awayId) == null && awayLater.getId().equals(inRegistry(server, awayId))
+					&& awayLater.getId().equals(StandHolders.get(server).getHeld(awayId)),
+					"and so is the one who is away: " + inRegistry(server, awayId) + ", "
+							+ StandHolders.get(server).getHeld(awayId));
 			helper.succeed();
 		});
+	}
+
+	// A scene's player leaves no record of his Stand when the scene ends, even after a step of the test put back records
+	// saved while he held it: an offline holder keeps his Stand from every mob of a later test, in this run and the next.
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH + "scene_records")
+	public static void aScenesPlayerLeavesNoRecordOfHisStand(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		MinecraftServer server = scene.server;
+		ServerPlayer player = scene.player(2.5, 2.0, 2.5);
+		UUID id = player.getUUID();
+		StandType stand = standType(helper, "hierophant_green");
+		give(helper, player, stand);
+		helper.assertTrue(stand.getId().equals(inRegistry(server, id))
+				&& stand.getId().equals(StandHolders.get(server).getHeld(id)), "Fixture: the records hold the player's Stand");
+		CompoundTag whileHeld = PlayerStandRegistry.get(server).save(new CompoundTag(), server.registryAccess());
+		scene.afterTest(() -> PlayerStandRegistry.get(server).readFrom(whileHeld));
+		// the scene ends as it does when a test passes
+		scene.testPassed(helper.testInfo, null);
+		helper.assertTrue(scene.online(id) == null, "Fixture: the scene took its player out");
+		helper.assertTrue(PlayerStandRegistry.get(server).holding(id) == null,
+				"the scene left its player in the uniqueness registry: " + PlayerStandRegistry.get(server).holding(id));
+		helper.assertTrue(StandHolders.get(server).getHeld(id) == null,
+				"the scene left its player's Stand in the taken-Stand record: " + StandHolders.get(server).getHeld(id));
+		helper.succeed();
 	}
 
 	private static StandType standType(GameTestHelper helper, String path) {

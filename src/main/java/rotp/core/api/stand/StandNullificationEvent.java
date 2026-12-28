@@ -61,7 +61,8 @@ import net.neoforged.neoforge.common.NeoForge;
  * of half-size {@link #getRadius} around {@link #getCentre} ({@link #getRegion}, for Level#getEntitiesOfClass), the box
  * the Disabler's nine-second block covers;</li>
  * <li>is not the caster's ({@link #isCastersOwn}, {@link #isCaster(UUID)}): every other user's state ends, friend or not
- * (owner Q7). The caster's own power is never touched, nor the lifeforms he made;</li>
+ * (owner Q7). The caster's own power is never touched, nor the lifeforms he made. Neither is that of a Stand user who has
+ * the whole Saint's Corpse, for whom the same questions answer yes;</li>
  * <li>lasts only because a Stand keeps it up: a finished result that stands on its own stays, such as an Angelo Rock or
  * Whitesnake's discs; a conversion a Stand keeps up turns back, such as Scary Monsters' dinosaurs and Silver Chariot
  * Requiem's soul swap (owner decision 2). Non-Stand powers stay (Hamon, vampirism, Pillar Men, Spin but its Senescence:
@@ -78,7 +79,8 @@ import net.neoforged.neoforge.common.NeoForge;
  * <p>{@link #postStandTarget} posts only {@link Others}. In this mode the affected body is one exact living entity,
  * and states owned by either that entity or the caster are protected. An answer concerning shared state releases only
  * the target's participation. Use {@link #getTarget()} or {@link #isInRange(Entity)} to confirm the affected body, and
- * use ownership and attachment links to resolve other objects that affect it.</p>
+ * use ownership and attachment links to resolve other objects that affect it.
+ * For {@link #postStandHarm}, answers must leave effects that help the selected body when {@link #sparesHelp()} is true.</p>
  */
 public abstract class StandNullificationEvent extends Event {
 	public static final TagKey<MobEffect> CONTACT_STAND_CONTROL = TagKey.create(Registries.MOB_EFFECT,
@@ -93,7 +95,8 @@ public abstract class StandNullificationEvent extends Event {
 	@Nullable private final Contact contact;
 	private final Set<LivingEntity> landings;
 
-	private record Contact(List<LivingEntity> bodies, List<AABB> regions, AABB bounds, @Nullable LivingEntity target) {}
+	private record Contact(List<LivingEntity> bodies, List<AABB> regions, AABB bounds, @Nullable LivingEntity target,
+			boolean sparesHelp) {}
 
 	protected StandNullificationEvent(LivingEntity caster, ServerLevel level, Vec3 centre, double radius,
 			ResourceLocation source) {
@@ -167,7 +170,7 @@ public abstract class StandNullificationEvent extends Event {
 			}
 		}
 		List<AABB> regions = included.stream().map(Entity::getBoundingBox).toList();
-		Contact contact = new Contact(List.copyOf(included), regions, regions.stream().reduce(AABB::minmax).orElseThrow(), null);
+		Contact contact = new Contact(List.copyOf(included), regions, regions.stream().reduce(AABB::minmax).orElseThrow(), null, false);
 		Set<LivingEntity> landings = new LinkedHashSet<>();
 		Others others = new Others(holder, level, source, landings, contact);
 		postGuarded(others);
@@ -177,6 +180,18 @@ public abstract class StandNullificationEvent extends Event {
 
 	/** Ends ongoing external Stand effects on a single living entity in the caster's server level. */
 	public static void postStandTarget(LivingEntity caster, LivingEntity target, ResourceLocation source) {
+		postTarget(caster, target, source, false);
+	}
+
+	/**
+	 * Ends external Stand harm on one living body while preserving help. Like {@link #postStandTarget}, posts only
+	 * {@link Others} in the caster's server level. All arguments are required. The source identifies the ability.
+	 */
+	public static void postStandHarm(LivingEntity caster, LivingEntity target, ResourceLocation source) {
+		postTarget(caster, target, source, true);
+	}
+
+	private static void postTarget(LivingEntity caster, LivingEntity target, ResourceLocation source, boolean sparesHelp) {
 		if (!(caster.level() instanceof ServerLevel level)) {
 			throw new IllegalArgumentException("Stand target nullification runs on the server: " + caster);
 		}
@@ -184,7 +199,7 @@ public abstract class StandNullificationEvent extends Event {
 			return;
 		}
 		AABB bounds = target.getBoundingBox();
-		Contact contact = new Contact(List.of(target), List.of(bounds), bounds, target);
+		Contact contact = new Contact(List.of(target), List.of(bounds), bounds, target, sparesHelp);
 		Others others = new Others(caster, level, source, new LinkedHashSet<>(), contact);
 		postGuarded(others);
 		StandNullificationAnswers.answerTarget(others);
@@ -239,6 +254,11 @@ public abstract class StandNullificationEvent extends Event {
 		return getTarget() != null;
 	}
 
+	/** True only for a server post through {@link #postStandHarm}. Leave what helps the affected body in place. */
+	public boolean sparesHelp() {
+		return contact != null && contact.sparesHelp();
+	}
+
 	/** The sole affected body in target mode. */
 	@Nullable
 	public LivingEntity getTarget() {
@@ -280,9 +300,14 @@ public abstract class StandNullificationEvent extends Event {
 		return isInRange(Vec3.atCenterOf(pos));
 	}
 
-	/** Whether the entity is the caster, or the protected owner in target mode. */
+	/**
+	 * Whether the entity's states are not touched: the caster, the protected owner in target mode, and a Stand user who has
+	 * the whole Saint's Corpse ({@link SaintCorpseHolders}), but not when touching the caster's body ends what reaches it
+	 * ({@link #postContact}).
+	 */
 	public boolean isCaster(@Nullable Entity entity) {
-		return entity == caster || (entity != null && entity == getTarget());
+		return entity == caster || (entity != null && (entity == getTarget()
+				|| sparesCorpseHolders() && SaintCorpseHolders.isStandUserWithAll(entity)));
 	}
 
 	/** Whether the id denotes a protected owner. */
@@ -290,10 +315,16 @@ public abstract class StandNullificationEvent extends Event {
 		return isProtectedOwner(entityId);
 	}
 
-	/** Protects the caster in all modes and the selected body as an owner in target mode. */
+	/** The same as {@link #isCaster(Entity)} for a state that keeps only its owner's id. */
 	public boolean isProtectedOwner(@Nullable UUID ownerId) {
 		LivingEntity target = getTarget();
-		return ownerId != null && (ownerId.equals(caster.getUUID()) || (target != null && ownerId.equals(target.getUUID())));
+		return ownerId != null && (ownerId.equals(caster.getUUID()) || (target != null && ownerId.equals(target.getUUID()))
+				|| sparesCorpseHolders() && SaintCorpseHolders.isStandUserWithAll(level.getServer(), ownerId));
+	}
+
+	// On contact their Stand works on; it only does not get at the body it touched.
+	private boolean sparesCorpseHolders() {
+		return !isContact() || isTargetMode();
 	}
 
 	/**

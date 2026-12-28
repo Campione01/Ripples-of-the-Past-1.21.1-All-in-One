@@ -6,9 +6,12 @@ import javax.annotation.Nullable;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import rotp.core.api.timestop.TimeStopRestrictions;
 import rotp.core.entityattachment.TickingEntityData;
 import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.input.ActionInputBuffer;
+import rotp.core.powersystem.ability.input.InputKeyId;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.timestop.TimeStopStands;
@@ -43,15 +46,23 @@ public class EntityActionInputState implements TickingEntityData {
 
 	@Override
 	public void tick() {
-		// 1.16 checked the buffer in StandEntity.tick, which a stopped Stand skipped. The buffer outlives a stop anyway (its
-		// move is unusable then); this keeps a move check cached before the stop, in the same tick, from replaying it.
+		// An ordinary stop keeps the queued press. An absolute stop must not deliver it on thaw.
 		// A Stand the stop leaves moving is not skipped: it acts for its user, who stands still.
 		if (TimeStopState.shouldFreezeOnServer(user) && !standMovesInStop()) {
+			discardBlockedBuffers();
 			return;
 		}
 		// 1.16's power order: the non-Stand power first
 		playerPowerInputBuffer.tickInputBuffer(this);
 		inputBuffer.tickInputBuffer(this);
+	}
+
+	public void discardBlockedBuffers() {
+		if (!TimeStopRestrictions.isHeldByAbsoluteStop(user)) return;
+		timeStopFirstPressTime = NO_PRESS;
+		timeStopHeldBackPressTime = NO_PRESS;
+		playerPowerInputBuffer.discardBlockedInput(this);
+		inputBuffer.discardBlockedInput(this);
 	}
 
 	private boolean standMovesInStop() {
@@ -120,7 +131,7 @@ public class EntityActionInputState implements TickingEntityData {
 						"Ability input generation exhausted");
 			}
 			long generation = ++inputGenerationCounter;
-			latestInputGenerations.put(keyId, generation);
+			remember(keyId, generation);
 			return generation;
 		}
 
@@ -155,7 +166,7 @@ public class EntityActionInputState implements TickingEntityData {
 						"Ability input generation must be positive");
 			}
 			if (generation > latestInputGeneration(keyId)) {
-				latestInputGenerations.put(keyId, generation);
+				remember(keyId, generation);
 			}
 			inputGenerationCounter = Math.max(
 					inputGenerationCounter, generation);
@@ -163,6 +174,13 @@ public class EntityActionInputState implements TickingEntityData {
 
 		public long latestInputGeneration(short keyId) {
 			return latestInputGenerations.getOrDefault(keyId, 0L);
+		}
+
+		// A press that no key made has an id of its own: nothing comes later that would have to be compared with it.
+		private void remember(short keyId, long generation) {
+			if (!InputKeyId.isWithoutKey(keyId)) {
+				latestInputGenerations.put(keyId, generation);
+			}
 		}
 	}
 
@@ -186,6 +204,7 @@ public class EntityActionInputState implements TickingEntityData {
 		public final long generation;
 		public final PowerClass<?> powerClass;
 		@Nullable public HeldInput action;
+		@Nullable public Ability ability;
 		@Nullable public net.minecraft.resources.ResourceLocation abilitySource;
 
 		public HeldInputEntry(

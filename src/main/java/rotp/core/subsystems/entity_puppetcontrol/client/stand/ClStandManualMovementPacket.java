@@ -4,6 +4,7 @@ import rotp.core.PacketsRegister;
 import rotp.core.api.stand.StandManualMovementObservers;
 import rotp.core.api.stand.StandManualMovementObservers.LogicalSide;
 import rotp.core.api.stand.StandManualMovementObservers.ServerDecision;
+import rotp.core.api.timestop.TimeStopRestrictions;
 import rotp.core.core.JojoMod;
 import rotp.core.network.s2c.TrDirectEntityPosPacket;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
@@ -95,6 +96,8 @@ public record ClStandManualMovementPacket(double x, double y, double z, float xR
 			boolean manuallyControlled = observing
 					&& stand.isManuallyControlled();
 			boolean canMoveManually = stand.canMoveManually();
+			boolean held = TimeStopRestrictions.blocksStandInput(player);
+			if (held) canMoveManually = false;
 			EntityActionInstance action = observing
 					? LivingComponentAction.getCurEntityAction(stand) : null;
 			String actionId = observing
@@ -104,12 +107,13 @@ public record ClStandManualMovementPacket(double x, double y, double z, float xR
 			double diffZ = posZcl - posZ1; // d8
 			double diffSq = diffX * diffX + diffY * diffY + diffZ * diffZ; // d10
 			if (!canMoveManually) {
-				stand.setDeltaMovement(Vec3.ZERO);
+				// A rejected packet must not erase the motion waiting for the stop to end.
+				if (!held) stand.setDeltaMovement(Vec3.ZERO);
 				PacketDistributor.sendToPlayer(player, new TrDirectEntityPosPacket(stand.getId(), stand.position()));
 				publishResult(
 						player, stand, msg, ServerDecision.MANUAL_LOCKED,
 						manuallyControlled, false, actionId, true,
-						msg.resetDeltaMovement(), true,
+						msg.resetDeltaMovement(), !held,
 						posX1, posY1, posZ1,
 						posXcl, posYcl, posZcl,
 						diffSq, 0.0D,

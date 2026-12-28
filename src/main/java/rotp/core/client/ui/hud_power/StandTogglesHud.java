@@ -8,6 +8,8 @@ import java.util.Map;
 import rotp.core.client.ClientPowerCache;
 import rotp.core.client.input.InputHandler;
 import rotp.core.client.input.controlscheme.ClientControlScheme;
+import rotp.core.client.ui.hud_layout.HudBox;
+import rotp.core.client.ui.hud_layout.HudSpec;
 import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.client.ui.utils.ElementTransparency;
 import rotp.core.client.util.functions.ClientUtil;
@@ -22,6 +24,7 @@ import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
@@ -76,6 +79,56 @@ public class StandTogglesHud extends HudElement {
 			}
 		}
 		return false;
+	}
+
+	// as wide as the icons it shows now
+	@Override
+	public HudBox occupiedBox() {
+		int shownIcons = 0;
+		for (StandToggle toggle : StandToggle.values()) {
+			ElementTransparency fade = shown.get(toggle);
+			if (fade != null && fade.shouldRender() || isAlwaysShown(toggle)) {
+				shownIcons++;
+			}
+		}
+		return new HudBox(getX(), getY(), rowWidth(shownIcons), StandToggle.ICON_SIZE);
+	}
+
+	/** The icons' row: none shown is the layout editor's preview, which draws them all. */
+	static int rowWidth(int shownIcons) {
+		return (shownIcons > 0 ? shownIcons : StandToggle.values().length) * ICON_STEP - 2;
+	}
+
+	// on a narrow screen the row comes left until all its icons fit, as the Stand's range does (StandRangeLayout)
+	@Override
+	public ScreenRectangle getRectangle() {
+		int x = fittedX(rectangle.left(), Minecraft.getInstance().getWindow().getGuiScaledWidth());
+		return new ScreenRectangle(x, rectangle.top(), rectangle.width(), rectangle.height());
+	}
+
+	static int fittedX(int x, int screenWidth) {
+		return Math.max(0, Math.min(x, screenWidth - rowWidth(0)));
+	}
+
+	@Override public int getX() { return getRectangle().left(); }
+
+	@Override
+	protected void layoutSpec(HudSpec.Builder spec) {
+		spec.relevant(CoreHudSpecs::hasStand);
+	}
+
+	@Override
+	public void renderPreview(GuiGraphics guiGraphics, DeltaTracker deltaTracker) {
+		Minecraft mc = Minecraft.getInstance();
+		int x = getX();
+		for (StandToggle toggle : StandToggle.values()) {
+			boolean on = toggle.isOn(ClientModSettings.getSettingsReadOnly().broadcasted);
+			BlitFloat.blit(guiGraphics.pose(), mc, TEXTURE,
+					x, getY(), StandToggle.ICON_SIZE, StandToggle.ICON_SIZE, 0,
+					toggle.iconU(), toggle.iconV(on), StandToggle.ICON_SIZE, StandToggle.ICON_SIZE, TEXTURE_WIDTH, TEXTURE_HEIGHT,
+					BlitFloat.NO_TINT);
+			x += ICON_STEP;
+		}
 	}
 
 	@Override

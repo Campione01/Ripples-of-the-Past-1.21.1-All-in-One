@@ -12,6 +12,7 @@ import java.util.stream.Collectors;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandBlockBreaking;
 import rotp.core.entityattachment.custom_effect.EntityCustomEffectType;
 import rotp.core.init.ModBlockTags;
 import rotp.core.init.ModSoundEvents;
@@ -199,7 +200,7 @@ public class CrazyDAngeloRockPunchEffect extends StandEffectInstance {
 			return ConditionCheck.createNegative("angelo_no_stone_broken");
 		}
 		LivingEntity standUser = getStandUser();
-		rockBlocks.resolve(level, brokenStone, targetPos, standUser == null || JojoModUtil.dropBrokenBlock(standUser));
+		rockBlocks.resolve(level, brokenStone, targetPos, standUser);
 		if (rockBlocks.lower == null || rockBlocks.upper == null) {
 			return ConditionCheck.createNegative("angelo_no_stone_broken");
 		}
@@ -300,7 +301,11 @@ public class CrazyDAngeloRockPunchEffect extends StandEffectInstance {
 		}
 
 		// the missing block: the stone it breaks, else the broken stone nearest the target
-		private void resolve(Level level, Map<BlockPos, PrevBlockInfo> brokenStone, Vec3 targetPos, boolean dropBlock) {
+		private void resolve(Level level, Map<BlockPos, PrevBlockInfo> brokenStone, Vec3 targetPos, @Nullable LivingEntity standUser) {
+			if (stoneToBreak != null && !StandBlockBreaking.hit(level, stoneToBreak, standUser)) {
+				return;
+			}
+			boolean dropBlock = standUser == null || JojoModUtil.dropBrokenBlock(standUser);
 			if (lower == null) {
 				if (stoneToBreak != null) {
 					lower = breakStone(level, stoneToBreak, dropBlock);

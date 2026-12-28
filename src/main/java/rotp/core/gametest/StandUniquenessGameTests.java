@@ -598,7 +598,8 @@ public final class StandUniquenessGameTests {
 					helper.assertTrue(StandUtil.isEntityStandUser(turtle) == expectedGrant
 									&& turtle.isAlive() == expectedGrant,
 							"The plain Arrow must resolve at the original 55% survival threshold");
-					assertCocoMessage(helper, shooter, expectedGrant ? "awakened" : "died");
+					// a death is seen, so nothing is said of it
+					assertCocoMessages(helper, shooter, expectedGrant ? List.of("awakened") : List.of());
 				}
 				finally {
 					turtle.discard();
@@ -629,14 +630,14 @@ public final class StandUniquenessGameTests {
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
-	public static void cocoArrowReportsLethalImpact(GameTestHelper helper) {
+	public static void cocoArrowSaysNothingOfALethalImpact(GameTestHelper helper) {
 		try (Fixture f = new Fixture(helper, MultiplayerMode.NEVER)) {
 			TestPlayer shooter = f.join("CocoArcher");
 			LivingEntity turtle = shootAtCoco(helper, f, shooter, 2, 0);
 			try {
 				helper.assertTrue(!turtle.isAlive() && !turtle.hasEffect(ModStatusEffects.STAND_VIRUS),
 						"The impact can kill before infection");
-				assertCocoMessage(helper, shooter, "died");
+				assertCocoMessages(helper, shooter, List.of());
 			}
 			finally {
 				turtle.discard();
@@ -655,7 +656,12 @@ public final class StandUniquenessGameTests {
 			LivingEntity copy = f.mob(ModEntityTypes.COCO_JUMBO_TURTLE.get(), turtles);
 			LivingEntity real = f.mob(ModEntityTypes.COCO_JUMBO_TURTLE.get(), turtles);
 			try {
-				copy.setHealth(2);
+				for (LivingEntity turtle : turtles) {
+					turtle.setHealth(60);
+					hitCoco(shooter, turtle, new ItemStack(ModItems.STAND_ARROW.get()));
+					helper.assertTrue(turtle.hasEffect(ModStatusEffects.STAND_VIRUS), "Setup: the first impact did not infect");
+					turtle.invulnerableTime = 0;
+				}
 				EntitySimulations.register(rule, entity -> entity == copy);
 				try {
 					hitCoco(shooter, copy, new ItemStack(ModItems.STAND_ARROW.get()));
@@ -663,12 +669,10 @@ public final class StandUniquenessGameTests {
 				finally {
 					EntitySimulations.unregister(rule);
 				}
-				helper.assertTrue(!copy.isAlive(), "Setup: the impact did not kill the copy");
-				helper.assertTrue(shooter.cocoMessages.isEmpty(), "The shooter was told of a copy's death: " + shooter.cocoMessages);
+				helper.assertTrue(shooter.cocoMessages.isEmpty(), "The shooter was told of a copy's infection: " + shooter.cocoMessages);
 
-				real.setHealth(2);
 				hitCoco(shooter, real, new ItemStack(ModItems.STAND_ARROW.get()));
-				assertCocoMessage(helper, shooter, "died");
+				assertCocoMessage(helper, shooter, "already_infected");
 			}
 			finally {
 				turtles.forEach(LivingEntity::discard);
@@ -758,7 +762,7 @@ public final class StandUniquenessGameTests {
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
-	public static void cocoArrowReportsVirusInhibition(GameTestHelper helper) {
+	public static void cocoArrowVirusInhibitionRaisesTheOddsWithoutAWord(GameTestHelper helper) {
 		try (Fixture f = new Fixture(helper, MultiplayerMode.NEVER)) {
 			TestPlayer shooter = f.join("CocoArcher");
 			LivingEntity turtle = shootAtCoco(helper, f, shooter, 20, 3);
@@ -766,7 +770,7 @@ public final class StandUniquenessGameTests {
 				var virus = turtle.getEffect(ModStatusEffects.STAND_VIRUS);
 				helper.assertTrue(virus != null && virus.getAmplifier() == 0,
 						"Virus Inhibition III reduces infection to level I");
-				assertCocoMessage(helper, shooter, "inhibited");
+				assertCocoMessages(helper, shooter, List.of());
 				turtle.setHealth(1.5F);
 				turtle.getRandom().setSeed(14564);
 				tick(turtle, 10);
@@ -918,8 +922,12 @@ public final class StandUniquenessGameTests {
 	}
 
 	private static void assertCocoMessage(GameTestHelper helper, TestPlayer shooter, String outcome) {
-		helper.assertTrue(shooter.cocoMessages.equals(List.of("coco_jumbo.arrow." + outcome)),
-				"Expected Coco Jumbo Arrow outcome " + outcome + ", got " + shooter.cocoMessages);
+		assertCocoMessages(helper, shooter, List.of(outcome));
+	}
+
+	private static void assertCocoMessages(GameTestHelper helper, TestPlayer shooter, List<String> outcomes) {
+		helper.assertTrue(shooter.cocoMessages.equals(outcomes.stream().map("coco_jumbo.arrow."::concat).toList()),
+				"Expected Coco Jumbo Arrow outcomes " + outcomes + ", got " + shooter.cocoMessages);
 		shooter.cocoMessages.clear();
 	}
 

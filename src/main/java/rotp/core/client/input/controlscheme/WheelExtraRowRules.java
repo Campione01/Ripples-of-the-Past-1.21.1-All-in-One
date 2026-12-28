@@ -3,7 +3,8 @@ package rotp.core.client.input.controlscheme;
 /**
  * R773 H1-D19: the ability selection wheel shows an add-on's row of the skill bar ({@link rotp.core.api.skillbar.SkillBarExtraRows})
  * as an arc under its own ring, picked like the ring by the pointer's direction, only further out: TWOH's ten slots took every
- * number key, so the row was out of reach with the wheel on. Angles are the wheel's: 0 straight up, growing clockwise on the
+ * number key, so the row was out of reach with the wheel on. The radii here are the classic look's; the R775 look has the arc in
+ * the band of WheelRingStyle. Angles are the wheel's: 0 straight up, growing clockwise on the
  * screen (x = sin, y = -cos), as BlitFloat.blitRadial and the ring's sectors use them. Lengths are GUI units from the wheel's
  * centre. Kept free of client classes so a GameTest can check it.
  */
@@ -31,7 +32,12 @@ public final class WheelExtraRowRules {
 
 	/** The slot of the arc under the pointer (offset from the wheel's centre, y down), or -1 when the ring has it. */
 	public static int slotAt(double xOffset, double yOffset, int slots) {
-		if (slots <= 0 || xOffset * xOffset + yOffset * yOffset < REACH_RADIUS * REACH_RADIUS) {
+		return slotAt(xOffset, yOffset, slots, REACH_RADIUS);
+	}
+
+	/** {@link #slotAt(double, double, int)} for a look whose arc takes the pointer at {@code reach}. */
+	public static int slotAt(double xOffset, double yOffset, int slots, double reach) {
+		if (slots <= 0 || xOffset * xOffset + yOffset * yOffset < reach * reach) {
 			return -1;
 		}
 		double angle = Math.atan2(xOffset, -yOffset);

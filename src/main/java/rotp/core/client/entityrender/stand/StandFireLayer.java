@@ -34,7 +34,7 @@ public final class StandFireLayer {
 		poseStack.translate(0.0F, 0.0F, 0.3F - (int) heightLeft * 0.02F);
 		float zOffset = 0.0F;
 		MultiBufferSource alphaBuffer = AlphaMultiBufferSource.wrap(buffer, renderState.alpha);
-		VertexConsumer vertexConsumer = alphaBuffer.getBuffer(ModRenderTypes.standTranslucent(TextureAtlas.LOCATION_BLOCKS));
+		VertexConsumer vertexConsumer = alphaBuffer.getBuffer(ModRenderTypes.standEmissive(TextureAtlas.LOCATION_BLOCKS));
 
 		for (int i = 0; heightLeft > 0.0F; i++) {
 			TextureAtlasSprite sprite = i % 2 == 0 ? fire0 : fire1;

@@ -1,5 +1,8 @@
 package rotp.core.client.entityanim;
 
+import java.util.function.Predicate;
+import java.util.function.Supplier;
+
 import javax.annotation.Nullable;
 
 import org.joml.Vector3f;
@@ -7,6 +10,7 @@ import org.joml.Vector3f;
 import rotp.core.api.client.animation.AddonPlayerAnimations;
 import rotp.core.api.client.animation.AddonPlayerAnimations.PlayerAnimationState;
 import rotp.core.api.client.animation.AddonStandAnimations;
+import rotp.core.api.stand.StandWeaponProfiles;
 import rotp.core.client.entityanim.RotpAnimDefinition.AnimWithId;
 import rotp.core.client.entityanim.action.ActionAnimationTiming;
 import rotp.core.client.entityanim.barrage.BarrageSwings;
@@ -17,6 +21,8 @@ import rotp.core.client.entityanim.pose.AnimatedEntity;
 import rotp.core.client.entityanim.pose.OfficialRigPose;
 import rotp.core.mechanics.jojopose.JojoPoseAction;
 import rotp.core.mechanics.jojopose.client.ClientJojoPoseLoader;
+import rotp.core.client.hitfeel.HitStop;
+import rotp.core.client.entityrender.stand.AfterimageWeapons;
 import rotp.core.client.entityrender.stand.StandEntityModel;
 import rotp.core.client.entityrender.stand.StandEntityRenderer;
 import rotp.core.client.standskin.StandSkin;
@@ -37,6 +43,7 @@ import rotp.core.powersystem.standpower.entity.ClientStandEntityStuff;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandIdleSway;
 import rotp.core.subsystems.entity_grab.LivingComponentGrab;
+import rotp.core.subsystems.entity_useitem.VanillaItemUseAsAction;
 import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.hamon.entity.HamonMasterEntity;
 import rotp.core.impl.powers.pillarman.PillarmanData;
@@ -71,6 +78,10 @@ public class PreFrameEntityAnimCalc {
 		public float phaseLength = -1;
 		public float phaseCompletion;
 		public float recoveryIdleBlend;
+		/** The previous punch's offset still carried through a cut windup (ActionAnimationTiming.cutWindupShare). */
+		public float cutWindupShare;
+		/** The clip time a cut windup starts to show at. */
+		public float cutWindupStart;
 		
 		public void reset() {
 			this.animSet = null;
@@ -93,12 +104,20 @@ public class PreFrameEntityAnimCalc {
 	private static final ActionAnimIdentifier GENERIC_BARRAGE_ANIM = ActionAnimIdentifier.getOrCreate("barrage", false);
 	private static final AnimFramePose RECOVERY_IDLE_POSE = new AnimFramePose();
 	private static final Vector3f RECOVERY_IDLE_TARGET = new Vector3f();
+	private static final AnimFramePose CUT_WINDUP_POSE = new AnimFramePose();
+	private static final Vector3f CUT_WINDUP_TARGET = new Vector3f();
 
 	public static void onBeforeEntitiesRender(ClientLevel level) {
 		Minecraft mc = Minecraft.getInstance();
 		DeltaTracker deltaTracker = mc.getTimer();
 		TickRateManager tickRateManager = level.tickRateManager();
+		UserBipedPoses.beforeEntities();
+		AfterimageWeapons.beginFrame();
 		for (Entity entity : level.entitiesForRendering()) {
+			// a hit holds the picture of this entity: it keeps the pose it has (HitFeel)
+			if (HitStop.holds(entity.getId())) {
+				continue;
+			}
 			float partialTick = deltaTracker.getGameTimeDeltaPartialTick(!tickRateManager.isEntityFrozen(entity));
 			@Nullable AnimFramePose pose = null;
 			if (entity instanceof LivingEntity living) {
@@ -245,10 +264,20 @@ public class PreFrameEntityAnimCalc {
 			RotpAnimDefinition anim;
 			StandSkin standSkin = stand != null ? StandSkinsLoader.getInstance().getSkin(stand) : null;
 			ActionAnimIdentifier idleAnim = stand != null ? selectStandIdleAnim(stand, StandEntityRenderer.IDLE_ANIM) : null;
+			@Nullable StandWeaponClips weaponClips = stand != null ? StandWeaponClips.of(stand, standSkin) : null;
 			@Nullable float[] headLookLimit = null;
+			@Nullable Float headChestLimit = null;
 			if (stand != null) {
 				headLookLimit = standSkin != null ? standSkin.getHeadLookLimit() : null;
+				headChestLimit = standSkin != null ? standSkin.getHeadChestLimit() : null;
 				boolean grabHold = false;
+				if (VanillaItemUseAsAction.isItemClip(animVariables.animId)) {
+					animVariables.animId = itemClip(stand, standSkin, animVariables.animId, true);
+				}
+				if (newFrame && animVariables.animId != null && stand.clientStuff != null) {
+					// the swing that comes with a throw, or that another move followed, is not played after it
+					stand.clientStuff.itemSwingTick = -1;
+				}
 				String idleRequest = action != null && animVariables.animId != null && animVariables.animId.isIdle()
 						? AnimationSet.requestedIdleKey(animVariables.animId.name(), idleAnim.name()) : null;
 				if (idleRequest != null) {
@@ -270,10 +299,13 @@ public class PreFrameEntityAnimCalc {
 					float standTicks = stand.tickCount + partialTick;
 					// OFFPOSES: a user's JoJo pose may name the summon clip its Stand appears with
 					int summonVariant = ClientJojoPoseLoader.standSummonVariant(stand).orElse(stand.getSummonPoseRandomByte());
-					RotpAnimDefinition summonAnim = standSkin != null ?
-							standSkin.getStandAnimation(anims -> anims.getSummonAnim(SUMMON_ANIM.name(), summonVariant)) : null;
+					ActionAnimIdentifier summonId = ActionAnimIdentifier.getOrCreate(SUMMON_ANIM.name(), summonVariant, false);
+					RotpAnimDefinition summonAnim = weaponClips != null ? weaponClips.variant(summonId, null, hasClip -> null) : null;
+					if (summonAnim == null && standSkin != null) {
+						summonAnim = standSkin.getStandAnimation(anims -> anims.getSummonAnim(SUMMON_ANIM.name(), summonVariant));
+					}
 					if (summonAnim != null && standTicks <= summonAnim.lengthInSeconds * 20) {
-						animVariables.animId = ActionAnimIdentifier.getOrCreate(SUMMON_ANIM.name(), summonVariant, false);
+						animVariables.animId = summonId;
 						animVariables.time = standTicks;
 					}
 					else {
@@ -292,7 +324,8 @@ public class PreFrameEntityAnimCalc {
 							}
 							fillGrabHoldPose(animVariables, idleTime);
 						}
-						else if (!fillGrabMissPose(animVariables, stand, standSkin, partialTick, newFrame)) {
+						else if (!fillGrabMissPose(animVariables, stand, standSkin, partialTick, newFrame)
+								&& !fillItemSwingPose(animVariables, stand, standSkin, partialTick, newFrame)) {
 							animVariables.animId = idleAnim;
 							animVariables.time = idleTime;
 						}
@@ -303,19 +336,7 @@ public class PreFrameEntityAnimCalc {
 					stand.nonIdlePoseTimeStamp = stand.tickCount;
 				}
 
-				boolean implicitPunchMirror = action instanceof StandEntityPunch punch
-						&& punch.usesHandedAnimation();
-				if (action != null && standSkin != null) {
-					animVariables.animId = userSideOfMirroredClip(standSkin, stand, animVariables.animId);
-					animVariables.animId = resolvePortedActionAnim(
-							standSkin, stand, action, animVariables.animId,
-							stand.isArmsOnlyMode(), implicitPunchMirror);
-					animVariables.animId = armorlessVariant(standSkin, idleAnim, animVariables.animId,
-							stand.isArmsOnlyMode(), implicitPunchMirror);
-				}
-				AnimWithId animPossiblyReplaced = getStandAnim(
-						standSkin, animVariables.animId, idleAnim,
-						stand.isArmsOnlyMode(), implicitPunchMirror);
+				AnimWithId animPossiblyReplaced = standClip(standSkin, stand, action, weaponClips, animVariables.animId, idleAnim);
 				anim = animPossiblyReplaced.anim;
 				animVariables.animId = animPossiblyReplaced.animId;
 			}
@@ -347,7 +368,13 @@ public class PreFrameEntityAnimCalc {
 				boolean zeroWindup = previousPunch != null && action instanceof StandEntityPunch
 						&& action.phasesLength.getFloat(ActionPhase.WINDUP) == 0;
 				AnimFramePose windupPose = zeroWindup ? null : previousPunch;
+				AnimFramePose cutWindupFirst = null;
+				if (windupPose != null && animVariables.cutWindupShare > 0) {
+					// before the frame's own pose: each pose leaves the clip's queries evaluated at its time
+					cutWindupFirst = cutWindupFirst(anim, molangVariables, windupPose, animVariables.cutWindupStart, headLookLimit);
+				}
 				pose = anim.calcAnimPose(molangVariables, windupPose, timeSeconds, 1);
+				pose.movesHeldItem = stand != null && VanillaItemUseAsAction.movesHeldItem(animVariables.animId);
 				if (action instanceof JojoPoseAction.PosingInstance) {
 					// pose clips are made on the official player rig; other clips may name a real part head_rot
 					OfficialRigPose.remap(pose);
@@ -359,8 +386,13 @@ public class PreFrameEntityAnimCalc {
 					float blend = ActionAnimationTiming.skippedWindupBlend(animVariables.actionPhase, animVariables.phaseTime);
 					if (blend < 1F) pose.blendToward(previousPunch, 1F - blend);
 				}
+				if (cutWindupFirst != null) {
+					// A windup cut to its tail would start away from where the previous punch left the bones (a jump of up to
+					// 108 degrees at attack speed 20): the tail plays as made, offset by that difference until the impact.
+					pose.addDifference(previousPunch, cutWindupFirst, animVariables.cutWindupShare);
+				}
 				if (animVariables.recoveryIdleBlend > 0) {
-					RotpAnimDefinition idle = stand != null ? getStandAnim(standSkin, idleAnim, idleAnim, stand.isArmsOnlyMode()).anim : null;
+					RotpAnimDefinition idle = stand != null ? standClip(standSkin, stand, null, weaponClips, idleAnim, idleAnim).anim : null;
 					if (idle != null) {
 						idle.calcAnimPose(molangVariables, null, 0, 1, RECOVERY_IDLE_POSE, RECOVERY_IDLE_TARGET);
 						if (headLookLimit != null) idle.limitHeadLook(RECOVERY_IDLE_POSE, molangVariables, headLookLimit, null, 0, 1);
@@ -420,6 +452,9 @@ public class PreFrameEntityAnimCalc {
 						}
 					}
 				}
+				if (stand != null && headChestLimit != null) {
+					StandHeadChestLimit.applyIfLimited(pose, headChestLimit);
+				}
 			}
 			else if (rebuffTail != null) {
 				actionComponent.clearClientRebuffTail();
@@ -437,6 +472,19 @@ public class PreFrameEntityAnimCalc {
 			}
 		}
 		return pose;
+	}
+
+	/**
+	 * A cut windup's first frame, posed as the frame's own pose is, its head look limit included: the offset carried from the
+	 * previous punch is then the bones' own jump, with nothing of the limit in it to snap the head.
+	 */
+	static AnimFramePose cutWindupFirst(RotpAnimDefinition anim, AnimMolangVariables molangVariables, AnimFramePose windupPose,
+			float start, @Nullable float[] headLookLimit) {
+		AnimFramePose first = anim.calcAnimPose(molangVariables, windupPose, start, 1, CUT_WINDUP_POSE, CUT_WINDUP_TARGET);
+		if (headLookLimit != null) {
+			anim.limitHeadLook(first, molangVariables, headLookLimit, windupPose, start, 1);
+		}
+		return first;
 	}
 
 	/**
@@ -469,8 +517,9 @@ public class PreFrameEntityAnimCalc {
 		if (actionComponent != null) {
 			actionComponent.clearClientRebuffTail();
 		}
+		StandSkin addonSkin = StandSkinsLoader.getInstance().getSkin(stand);
 		AnimFramePose pose = AddonStandOverride.pose(playable.anim(), AnimMolangVariables.extract(stand, partialTick),
-				playable.state().timeInTicks(), armsOnly);
+				playable.state().timeInTicks(), armsOnly, addonSkin != null ? addonSkin.getHeadChestLimit() : null);
 		AddonStandOverride.keepOutOfComboHistory((AnimatedEntity) stand);
 		if (newFrame) {
 			// the Stand's own poses start over once the add-on lets it go, as after any action
@@ -502,18 +551,60 @@ public class PreFrameEntityAnimCalc {
 			return null;
 		}
 		StandSkin standSkin = StandSkinsLoader.getInstance().getSkin(stand);
-		boolean implicitPunchMirror = performPose instanceof StandEntityPunch punch && punch.usesHandedAnimation();
-		if (standSkin != null) {
-			animVariables.animId = userSideOfMirroredClip(standSkin, stand, animVariables.animId);
-			animVariables.animId = resolvePortedActionAnim(
-					standSkin, stand, performPose, animVariables.animId,
-					stand.isArmsOnlyMode(), implicitPunchMirror);
-			animVariables.animId = armorlessVariant(standSkin, idleAnim, animVariables.animId,
-					stand.isArmsOnlyMode(), implicitPunchMirror);
-		}
-		RotpAnimDefinition anim = getStandAnim(standSkin, animVariables.animId, idleAnim, stand.isArmsOnlyMode(),
-				implicitPunchMirror).anim;
+		RotpAnimDefinition anim = standClip(standSkin, stand, performPose, StandWeaponClips.of(stand, standSkin),
+				animVariables.animId, idleAnim).anim;
 		return anim != null ? new AddonStandOverride.NativeClip(anim, anim.getAnimTime(animVariables)) : null;
+	}
+
+	/**
+	 * The clip a Stand shows for this request: its weapon's, else its own, else what stands in for a clip it lacks.
+	 *
+	 * @param action the action that asks; null for a pose the Stand takes by itself
+	 * @param weapon null when it holds no weapon with clips or hands of its own
+	 */
+	private static AnimWithId standClip(@Nullable StandSkin skin, StandEntity stand, @Nullable EntityActionInstance action,
+			@Nullable StandWeaponClips weapon, ActionAnimIdentifier request, ActionAnimIdentifier idleAnim) {
+		boolean armsOnly = stand.isArmsOnlyMode();
+		boolean implicitPunchMirror = action instanceof StandEntityPunch punch && punch.usesHandedAnimation();
+		ActionAnimIdentifier animId = request;
+		HumanoidArm arm = null;
+		if (weapon != null) {
+			HumanoidArm strikingArm = action != null ? action.getStrikingArm() : null;
+			RotpAnimDefinition variant = weapon.variant(request, strikingArm,
+					hasClip -> action != null ? portedClipName(stand, action, request.name(), hasClip) : null);
+			if (variant != null) {
+				return AnimWithId.with(request, variant);
+			}
+			arm = weapon.armOfUsualClip(action, strikingArm);
+			if (arm != null) {
+				implicitPunchMirror = false;
+				animId = StandWeaponClips.withoutSide(request);
+				ActionAnimIdentifier sided = new ActionAnimIdHandsided(animId).get(arm);
+				if (!weapon.twoBlades() && lookupStandAnim(skin, sided, armsOnly, false) != null) {
+					animId = sided;
+					arm = null;
+				}
+			}
+		}
+		if (action != null && skin != null) {
+			animId = userSideOfMirroredClip(skin, stand, animId);
+			animId = resolvePortedActionAnim(skin, stand, action, animId, armsOnly, implicitPunchMirror);
+			animId = armorlessVariant(skin, idleAnim, animId, armsOnly, implicitPunchMirror);
+		}
+		AnimWithId clip = getStandAnim(skin, animId, idleAnim, armsOnly, implicitPunchMirror);
+		if (weapon == null || clip.anim == null) {
+			return clip;
+		}
+		Supplier<RotpAnimDefinition> stance = () -> standClip(skin, stand, null, weapon, idleAnim, idleAnim).anim;
+		if (clip.animId.isIdle() && !request.isIdle()) {
+			// the Stand has no clip for the request and idles through it, with the weapon as at rest
+			RotpAnimDefinition idle = weapon.variant(idleAnim, null, hasClip -> null);
+			return AnimWithId.with(clip.animId, idle != null ? idle : weapon.usual(clip.anim, null, stance));
+		}
+		ActionAnimIdentifier shown = clip.animId;
+		RotpAnimDefinition usual = action instanceof StandEntityBarrage barrage
+				? weapon.usualBarrage(clip.anim, arm, barrage.strikesInTurn(), stance) : weapon.usual(clip.anim, arm, stance);
+		return AnimWithId.with(shown, usual);
 	}
 
 	// 1.16 StandEntity.getCurPose for TimeStop.ANIM: its PERFORM phase, timed from setStandPose at the Stand's own pace
@@ -602,11 +693,63 @@ public class PreFrameEntityAnimCalc {
 		animVariables.time = 35.0F + (master.tickCount + partialTick) * 0.5F;
 	}
 
+	/**
+	 * What a Stand plays for an item clip (AnimationSet.itemClipName). Null, which lets its idle run on, for a body that cannot
+	 * show it, and for a clip that does not mark its parts: it would shoot while it loads.
+	 */
+	@Nullable
+	private static ActionAnimIdentifier itemClip(StandEntity stand, @Nullable StandSkin skin, ActionAnimIdentifier request, boolean needsMarks) {
+		AnimationSet generic = defaultStandAnims();
+		if (skin == null || generic == null) {
+			return null;
+		}
+		boolean armsOnly = stand.isArmsOnlyMode();
+		String name = AnimationSet.itemClipName(request.name(),
+				own -> skin.getStandAnimation(anims -> anims.getNamedAnim(ActionAnimIdentifier.getOrCreate(own, false), armsOnly)) != null,
+				shared -> generic.getNamedAnim(ActionAnimIdentifier.getOrCreate(shared, false), armsOnly) != null, hasHands(stand));
+		if (name == null) {
+			return null;
+		}
+		ActionAnimIdentifier animId = ActionAnimIdentifier.getOrCreate(name, false);
+		return !needsMarks || lookupStandAnim(skin, animId, armsOnly, false).instructionTimelines.phases != null ? animId : null;
+	}
+
+	/*
+	 * Vanilla's swing for an item used at once (a placed block, a bucket, a tool) or dropped is all the clients hear of it, and no
+	 * action runs: the clip plays once from the swing's tick in place of the idle, and starts over with the next one.
+	 */
+	private static boolean fillItemSwingPose(LivingAnimState animVariables, StandEntity stand, @Nullable StandSkin skin,
+			float partialTick, boolean newFrame) {
+		ClientStandEntityStuff stuff = stand.clientStuff;
+		if (stuff == null || stuff.itemSwingTick < 0) {
+			return false;
+		}
+		ActionAnimIdentifier animId = itemClip(stand, skin, VanillaItemUseAsAction.reachClip(stand, stuff.itemSwingHand), false);
+		RotpAnimDefinition clip = animId != null ? lookupStandAnim(skin, animId, stand.isArmsOnlyMode(), false) : null;
+		float ticks = stand.tickCount - stuff.itemSwingTick + partialTick;
+		if (clip == null || clip.clock.elapsed(ticks) >= clip.lengthInSeconds) {
+			if (newFrame) {
+				stuff.itemSwingTick = -1;
+			}
+			return false;
+		}
+		animVariables.reset();
+		animVariables.animId = animId;
+		animVariables.time = ticks;
+		return true;
+	}
+
+	private static boolean hasHands(StandEntity stand) {
+		return Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(stand) instanceof StandEntityRenderer renderer
+				&& renderer.getEntityModel(stand) instanceof StandEntityModel<?, ?> model && model.hasHands();
+	}
+
 	private static ActionAnimIdentifier selectStandIdleAnim(StandEntity stand, ActionAnimIdentifier baseIdleAnim) {
 		if (!StandEntityRenderer.IDLE_ANIM.equals(baseIdleAnim)) {
 			return baseIdleAnim;
 		}
-		if (!stand.isSilverChariotRapierVisible()) {
+		// that idle's empty hands are for a Silver Chariot without any blade
+		if (!stand.isSilverChariotRapierVisible() && StandWeaponProfiles.held(stand) == null) {
 			return SC_NO_RAPIER_IDLE_ANIM;
 		}
 		if (!stand.isSilverChariotArmorVisible()) {
@@ -675,6 +818,10 @@ public class PreFrameEntityAnimCalc {
 		}
 		// 1.16 reset the whole Stand pose first, so body, torso and bend bones stay neutral
 		pose.clear();
+		// the renderer's model is shared by the players of its type: it holds the user's turns only if it was drawn last
+		if (UserBipedPoses.copy(user.getId(), pose)) {
+			return true;
+		}
 		copyRotation(pose, "head", userModel.head);
 		copyRotation(pose, "left_arm", userModel.leftArm);
 		copyRotation(pose, "right_arm", userModel.rightArm);
@@ -717,21 +864,29 @@ public class PreFrameEntityAnimCalc {
 			boolean armsOnly,
 			boolean implicitHandMirror) {
 		if (animId == null || animId.isIdle()
-				|| lookupStandAnim(skin, animId, armsOnly, implicitHandMirror) != null
-				|| !(action.ability instanceof Ability ability)) {
+				|| lookupStandAnim(skin, animId, armsOnly, implicitHandMirror) != null) {
 			return animId;
 		}
+		String clip = portedClipName(stand, action, animId.name(), candidate -> lookupStandAnim(skin,
+				ActionAnimIdentifier.getOrCreate(candidate, animId.index(), animId.isIdle()),
+				armsOnly, implicitHandMirror) != null);
+		return clip != null ? ActionAnimIdentifier.getOrCreate(clip, animId.index(), animId.isIdle()) : animId;
+	}
+
+	/** The first of the action's other names (AnimationSet.portedActionClipName) that passes the test, null for none. */
+	@Nullable
+	private static String portedClipName(StandEntity stand, EntityActionInstance action, String name, Predicate<String> hasClip) {
+		if (!(action.ability instanceof Ability ability)) {
+			return null;
+		}
 		ResourceLocation standType = stand.getStandType();
-		String clip = AnimationSet.portedActionClipName(
-				animId.name(),
+		return AnimationSet.portedActionClipName(
+				name,
 				standType != null ? standType.getPath() : null,
 				ability.abilityType != null && ability.abilityType.registryKey != null
 						? ability.abilityType.registryKey.getPath() : null,
 				ability.isStandFinisherOf != null,
-				candidate -> lookupStandAnim(skin,
-						ActionAnimIdentifier.getOrCreate(candidate, animId.index(), animId.isIdle()),
-						armsOnly, implicitHandMirror) != null);
-		return clip != null ? ActionAnimIdentifier.getOrCreate(clip, animId.index(), animId.isIdle()) : animId;
+				hasClip);
 	}
 
 	/** Generic humanoid clips for the core Stand actions (punch, barrage, heavy punches, block, grab...). */

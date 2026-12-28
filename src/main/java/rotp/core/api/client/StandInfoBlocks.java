@@ -10,6 +10,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Supplier;
 
 import rotp.core.core.JojoMod;
+import rotp.core.util.mod.LogOnce;
 
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -41,6 +42,11 @@ public final class StandInfoBlocks {
 	public static final int HEIGHT = 90;
 	/** Space between two blocks. */
 	public static final int GAP = 4;
+	/**
+	 * How far right of the place it is drawn from the Stand's model has its middle: SkinView.renderInStandInfo draws its two
+	 * figures at + 45 and + 60 and the icon in their place at + 52.
+	 */
+	public static final int MODEL_MIDDLE = 52;
 
 	public interface Block {
 		/** Whether it shows now: an add-on that the server does not run shows nothing. */
@@ -141,9 +147,19 @@ public final class StandInfoBlocks {
 			}
 			catch (RuntimeException failed) {
 				// one add-on's fault leaves the page and the others' blocks
+				LogOnce.warn(JojoMod.getLogger(), block.getClass(),
+						"Stand info block {} failed to say whether it shows; it is left out", block.getClass().getName(), failed);
 			}
 		}
 		return shown;
+	}
+
+	/**
+	 * Where the page draws the Stand's model from. With a block showing, the model keeps the page's left part and the blocks
+	 * the right; with none, the model takes the page's middle instead of leaving the area empty.
+	 */
+	public static int modelLeft(int pageX, int pageWidth, boolean blocksShown) {
+		return blocksShown ? pageX : pageX + pageWidth / 2 - MODEL_MIDDLE;
 	}
 
 	/** The top of each block, from the area's top, for blocks of these heights. */

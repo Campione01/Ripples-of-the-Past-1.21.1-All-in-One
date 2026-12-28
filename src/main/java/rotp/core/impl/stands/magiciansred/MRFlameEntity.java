@@ -1,17 +1,15 @@
 package rotp.core.impl.stands.magiciansred;
 
-import java.util.Collections;
-import java.util.Optional;
-
 import javax.annotation.Nullable;
 
+import rotp.core.api.interplay.Element;
+import rotp.core.api.interplay.ElementBlocks;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
 import rotp.core.init.ModBlocks;
 import rotp.core.init.ModEntityTypes;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
 import rotp.core.util.functions.DamageUtil;
 import rotp.core.util.functions.JojoModUtil;
-import rotp.core.impl.stands.crazydiamond.CrazyDRestoreTerrainAbility;
 import rotp.core.powersystem.standpower.StandSpecials;
 
 import net.minecraft.core.BlockPos;
@@ -20,11 +18,9 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.BaseFireBlock;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -107,7 +103,21 @@ public class MRFlameEntity extends ModdedProjectileEntity {
 
 	@Override
 	protected HitResult[] rayTrace() {
-		return new HitResult[] { ProjectileUtil.getHitResultOnMoveVector(this, this::canHitEntity, ClipContext.Block.OUTLINE) };
+		return rayTrace(ClipContext.Block.OUTLINE);
+	}
+
+	@Override
+	protected void onHitBlock(BlockHitResult hit) {
+		BlockPos pos = hit.getBlockPos();
+		if (!ElementBlocks.isFireTarget(level().getBlockState(pos))) {
+			super.onHitBlock(hit);
+			return;
+		}
+		// Handle the contact before vanilla ignition and ordinary projectile destruction, even on a veto.
+		if (!level().isClientSide() && isAlive()) {
+			ElementBlocks.apply(level(), pos, Element.FIRE, this, 0);
+		}
+		breakProjectile(TargetType.BLOCK, hit);
 	}
 
 	@Override
@@ -116,7 +126,7 @@ public class MRFlameEntity extends ModdedProjectileEntity {
 			Level level = level();
 			BlockPos blockPos = blockRayTraceResult.getBlockPos();
 			BlockState blockState = level.getBlockState(blockPos);
-			if (!meltIceAndSnow(level, blockState, blockPos) && !blockState.getCollisionShape(level, blockPos).isEmpty()) {
+			if (!blockState.getCollisionShape(level, blockPos).isEmpty()) {
 				BlockPos firePos = blockPos.relative(blockRayTraceResult.getDirection());
 				if (level.isEmptyBlock(firePos) && BaseFireBlock.canBePlacedAt(level, firePos, blockRayTraceResult.getDirection())) {
 					level.setBlockAndUpdate(firePos, ModBlocks.MAGICIANS_RED_FIRE.get().getStateForPlacement(level, firePos));
@@ -126,25 +136,7 @@ public class MRFlameEntity extends ModdedProjectileEntity {
 	}
 
 	public static boolean meltIceAndSnow(Level level, BlockState blockState, BlockPos blockPos) {
-		if (level.isClientSide()) {
-			return false;
-		}
-		if (blockState.is(Blocks.SNOW) || blockState.is(Blocks.SNOW_BLOCK)
-				|| blockState.is(Blocks.ICE) || blockState.is(Blocks.PACKED_ICE)
-				|| blockState.is(Blocks.BLUE_ICE) || blockState.is(Blocks.FROSTED_ICE)
-				|| blockState.is(Blocks.POWDER_SNOW)) {
-			if (level.dimensionType().ultraWarm() || !blockState.isCollisionShapeFullBlock(level, blockPos)) {
-				CrazyDRestoreTerrainAbility.rememberBrokenBlock(level, blockPos, blockState,
-						Optional.ofNullable(level.getBlockEntity(blockPos)), Collections.emptyList());
-				level.removeBlock(blockPos, false);
-			}
-			else {
-				level.setBlockAndUpdate(blockPos, Blocks.WATER.defaultBlockState());
-				level.neighborChanged(blockPos, Blocks.WATER, blockPos);
-			}
-			return true;
-		}
-		return false;
+		return ElementBlocks.meltIceAndSnow(level, blockState, blockPos);
 	}
 
 	@Override

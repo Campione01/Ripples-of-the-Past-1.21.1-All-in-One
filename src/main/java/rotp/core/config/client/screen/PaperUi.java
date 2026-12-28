@@ -2,7 +2,6 @@ package rotp.core.config.client.screen;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.stream.Collectors;
 
 import javax.annotation.Nullable;
 
@@ -14,13 +13,14 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
-import net.minecraft.network.chat.Style;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FastColor;
 import net.minecraft.util.FormattedCharSequence;
 import net.neoforged.fml.ModList;
 import rotp.core.client.ui.utils.BlitFloat;
+import rotp.core.client.ui.utils.CjkText;
 import rotp.core.config.editor.ConfigEntry;
+import rotp.core.config.editor.client.ConfigUnits;
 import rotp.core.config.editor.client.ConfigWidgetRules;
 import rotp.core.core.JojoMod;
 
@@ -98,8 +98,8 @@ final class PaperUi {
 			graphics.blit(SHADOW_TOP, left, top, width, SHADOW_HEIGHT, 0, 0, 230, SHADOW_HEIGHT, 256, 256);
 		}
 		if (below) {
-			// the second strip upside down: v runs from its bottom row to its top
-			graphics.blit(SHADOW_BOTTOM, left, bottom - SHADOW_HEIGHT, width, SHADOW_HEIGHT, 0, SHADOW_HEIGHT, 230, -SHADOW_HEIGHT, 256, 256);
+			// the second strip as it is: its own rows already darken towards the bottom
+			graphics.blit(SHADOW_BOTTOM, left, bottom - SHADOW_HEIGHT, width, SHADOW_HEIGHT, 0, 0, 230, SHADOW_HEIGHT, 256, 256);
 		}
 	}
 
@@ -145,19 +145,31 @@ final class PaperUi {
 		graphics.drawString(font, text, x, y, color, false);
 	}
 
-	/** One or two lines that fit: a label that needs more than two ends in dots, and the row's tooltip has the whole of it. */
+	/**
+	 * Up to {@code maxLines} lines that fit, broken where {@link CjkText} breaks Chinese text: a label that needs more ends its
+	 * last line in dots, and the row's tooltip has the whole of it.
+	 */
 	static List<FormattedCharSequence> fit(Font font, String text, int width, int maxLines) {
-		List<FormattedText> lines = font.getSplitter().splitLines(text, Math.max(8, width), Style.EMPTY);
+		List<String> lines = CjkText.split(font, FormattedText.of(text), Math.max(8, width)).stream().map(PaperUi::plain).toList();
 		List<FormattedCharSequence> fitted = new ArrayList<>();
 		for (int i = 0; i < lines.size() && i < maxLines; i++) {
-			String line = lines.get(i).getString();
+			String line = lines.get(i);
 			if (i == maxLines - 1 && lines.size() > maxLines) {
-				String rest = lines.subList(i, lines.size()).stream().map(FormattedText::getString).collect(Collectors.joining());
+				String rest = String.join("", lines.subList(i, lines.size()));
 				line = font.plainSubstrByWidth(rest, Math.max(8, width - font.width("..."))).stripTrailing() + "...";
 			}
 			fitted.add(Component.literal(line).getVisualOrderText());
 		}
 		return fitted;
+	}
+
+	private static String plain(FormattedCharSequence line) {
+		StringBuilder text = new StringBuilder();
+		line.accept((index, style, codePoint) -> {
+			text.appendCodePoint(codePoint);
+			return true;
+		});
+		return text.toString();
 	}
 
 	static String oneLine(Font font, String text, int width) {
@@ -199,6 +211,10 @@ final class PaperUi {
 	}
 
 	static Component optionText(ConfigEntry entry, String choice) {
+		// a file of the player's own goes by its own name
+		if (ConfigWidgetRules.isFileChoice(entry, choice)) {
+			return Component.literal(choice);
+		}
 		String fallback = ConfigWidgetRules.isAddon(entry) ? ConfigWidgetRules.fallbackChoice(choice) : ConfigWidgetRules.fallbackName(choice);
 		return Component.translatableWithFallback(ConfigWidgetRules.optionKey(entry, choice), fallback);
 	}
@@ -225,9 +241,12 @@ final class PaperUi {
 	}
 
 	static Component valueText(ConfigEntry entry, JsonElement value) {
+		if (ConfigNoLimit.reads(entry, value)) {
+			return Component.translatableWithFallback(ConfigNoLimit.TEXT, "No limit");
+		}
 		return switch (entry.kind()) {
 			case BOOLEAN -> Component.translatable(value.getAsBoolean() ? "options.on" : "options.off");
-			case INTEGER, DECIMAL -> Component.literal(ConfigWidgetRules.valueNumber(entry, value));
+			case INTEGER, DECIMAL -> Component.literal(withUnit(entry, ConfigWidgetRules.valueNumber(entry, value)));
 			case ENUM -> optionText(entry, ConfigWidgetRules.shownChoice(entry, value));
 			case STRING -> entry.choices().isEmpty() ? Component.literal(value.getAsString())
 					: optionText(entry, ConfigWidgetRules.shownChoice(entry, value));
@@ -252,8 +271,20 @@ final class PaperUi {
 		}
 		for (JsonElement item : value.getAsJsonArray()) {
 			boolean number = entry.elementKind() == ConfigEntry.Kind.INTEGER || entry.elementKind() == ConfigEntry.Kind.DECIMAL;
-			items.add(number ? ConfigWidgetRules.formatNumber(entry.elementKind(), item) : item.getAsString());
+			items.add(number ? withUnit(entry, ConfigWidgetRules.fieldNumber(entry, entry.elementKind(), item)) : item.getAsString());
 		}
 		return String.join(", ", items);
+	}
+
+	/** A number with its unit's word as the language writes it ("1.5 s"); a number of no unit as it is. */
+	static String withUnit(ConfigEntry entry, String number) {
+		ConfigUnits.Unit unit = ConfigUnits.of(entry);
+		String key = ConfigUnits.textKey(unit);
+		return key == null ? number : Component.translatableWithFallback(key, ConfigUnits.fallback(unit), number).getString();
+	}
+
+	/** The unit's word alone, after a text box: "s", "/s"; empty for none. */
+	static String unitWord(ConfigEntry entry) {
+		return ConfigUnits.of(entry) == ConfigUnits.Unit.NONE ? "" : withUnit(entry, "").trim();
 	}
 }

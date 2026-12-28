@@ -4,6 +4,13 @@ import rotp.core.client.ui.utils.CjkText;
 import java.util.List;
 
 import rotp.core.client.ClientTickHandler;
+import rotp.core.client.ui.UiLook;
+import rotp.core.client.ui.hamonkit.HamonLayout.Box;
+import rotp.core.client.ui.hamonkit.HamonThemes;
+import rotp.core.client.ui.hamonkit.HamonWindow;
+import rotp.core.client.ui.hud_power.AbilityBars;
+import rotp.core.client.ui.hud_power.BarLook;
+import rotp.core.client.ui.hud_power.BarSprites;
 import rotp.core.client.ui.hud_power.Bars;
 import rotp.core.client.ui.screen_jojomenu.PlaceholderScreen;
 import rotp.core.client.ui.screen_jojomenu.Tab;
@@ -30,14 +37,28 @@ public class HamonIntroScreen extends PlaceholderScreen {
 	private static final int CONTENT_WIDTH = 202;
 	private static final int CONTENT_HEIGHT = 168;
 	private static final int HAMON_COLOR = 0xFFFF00;
+	/** The paragraphs' left edge from the content's. */
+	private static final int TEXT_X = 3;
+	/** The new look's bar, its lamp on the paragraphs' left edge, and by how much it is higher than the classic one. */
+	private static final int BAR_X = TEXT_X + BarSprites.BIG_LEFT;
+	private static final int BAR_ROOM = BarSprites.BIG_ROWS - Bars.HORIZONTAL_WIDTH;
 
 	private final Scrolling scrolling = new Scrolling(CONTENT_HEIGHT, 0);
 	private final ScrollGrip grip = new ScrollGrip(scrolling, 12);
 	private boolean showStability;
 	private int stabilityToggleContentY = -1;
+	private final BarLook energyLook = new BarLook(BarSprites.Kind.HAMON);
 
 	public HamonIntroScreen(Component title, TabCategory category, Tab tab) {
 		super(title, category, tab, HAMON_WINDOW);
+	}
+
+	/** 1.16's tile under the page, moving with it (its HamonTabGui): before the frame, whose shadow falls on it. */
+	@Override
+	public void renderBackground(GuiGraphics gui, int mouseX, int mouseY, float partialTick) {
+		super.renderBackground(gui, mouseX, mouseY, partialTick);
+		HamonWindow.inside(gui, HamonThemes.neutral(),
+				new Box(getWindowX(this), getWindowY(this), getWindowWidth(), getWindowHeight()).inside(), scrolling.scrollOffset);
 	}
 
 	@Override
@@ -48,6 +69,7 @@ public class HamonIntroScreen extends PlaceholderScreen {
 		int x = windowX + CONTENT_X;
 		int top = windowY + CONTENT_Y;
 		int y = top;
+		int barRoom = UiLook.classic() ? 0 : BAR_ROOM;
 
 		gui.drawString(font, Component.translatable("hamon.intro.tab"), windowX + 16, windowY + 18, 0xFFFFFFFF, false);
 		scrolling.pushOffsetScissor(gui, top, x, x + CONTENT_WIDTH);
@@ -59,8 +81,13 @@ public class HamonIntroScreen extends PlaceholderScreen {
 		y = drawWrapped(gui, Component.translatable("hamon.intro.breath.text1",
 				Component.translatable("hamon.intro.breath.text1.underlined").withStyle(ChatFormatting.UNDERLINE)),
 				x + 3, y + 12, CONTENT_WIDTH - 6, 0xFFFFFFFF) + 4;
-		renderEnergyBar(gui, x, y, 0.0F, 1.0F);
-		y += 14;
+		if (UiLook.classic()) {
+			renderEnergyBar(gui, x, y, 0.0F, 1.0F);
+		}
+		else {
+			renderEnergyBar(gui, x, y, 0.7F, 0.95F);
+		}
+		y += 14 + barRoom;
 
 		y = drawWrapped(gui, Component.translatable("hamon.intro.breath.text2",
 				Component.translatable("hamon.intro.breath.text2.underlined").withStyle(ChatFormatting.UNDERLINE)),
@@ -74,7 +101,7 @@ public class HamonIntroScreen extends PlaceholderScreen {
 		float ticks = (ClientTickHandler.tickCount + partialTick) % 100.0F;
 		float energyFill = Mth.clamp((ticks - 20.0F) / 60.0F, 0.0F, 1.0F);
 		renderEnergyBar(gui, x, y, energyFill, 1.0F);
-		y += 16;
+		y += 16 + barRoom;
 
 		stabilityToggleContentY = y - top;
 		renderStabilityToggle(gui, x, y);
@@ -88,7 +115,7 @@ public class HamonIntroScreen extends PlaceholderScreen {
 			float stabilityFill = 0.4F + 0.6F * slowTicks / 720.0F;
 			float slowEnergyFill = Mth.clamp((slowTicks - 20.0F) / 60.0F, 0.0F, stabilityFill);
 			renderEnergyBar(gui, x, y, slowEnergyFill, stabilityFill);
-			y += 14;
+			y += 14 + barRoom;
 			y = drawWrapped(gui, Component.translatable("hamon.intro.breath.text5"),
 					x + 3, y, CONTENT_WIDTH - 6, 0xFFFFFFFF) + 6;
 		}
@@ -130,8 +157,12 @@ public class HamonIntroScreen extends PlaceholderScreen {
 
 	private void renderEnergyBar(GuiGraphics gui, int x, int y, float barFill, float translucentFill) {
 		prepareImmediateBlit();
-		Bars.renderHorizontalBarWithTranslucent(gui.pose(), x, y, barFill, translucentFill,
-				Bars.BAR_HORIZONTAL_FILL, HAMON_COLOR, 1.0F);
+		if (UiLook.classic()) {
+			Bars.renderHorizontalBarWithTranslucent(gui.pose(), x, y, barFill, translucentFill,
+					Bars.BAR_HORIZONTAL_FILL, HAMON_COLOR, 1.0F);
+			return;
+		}
+		AbilityBars.render(gui.pose(), x + BAR_X, y + BarSprites.BIG_RISE, BarSprites.Shaft.HAMON_PAGE, energyLook.fill(barFill).reserve(translucentFill));
 	}
 
 	private void renderStabilityToggle(GuiGraphics gui, int x, int y) {

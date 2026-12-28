@@ -3,6 +3,7 @@ package rotp.core.impl.stands.starplatinum;
 import javax.annotation.Nullable;
 
 import rotp.core.api.stand.StandSkillWalls;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.client.sound.sounds.EntityStoppableSoundInstance;
@@ -124,7 +125,7 @@ public class StarInhaleAbility extends StandEntityAbility {
         @Override
         public void onActionCleared(@Nullable EntityActionInstance newAction) {
             super.onActionCleared(newAction);
-            if (!cooldownSet && !level().isClientSide()) {
+            if (!canceledByAbsoluteStop && !cooldownSet && !level().isClientSide()) {
                 LivingEntity user = getPowerUser();
                 StandPower standPower = user != null ? StandPower.get(user) : null;
                 if (standPower != null && ability instanceof StarInhaleAbility inhaleAbility) {
@@ -156,15 +157,17 @@ public class StarInhaleAbility extends StandEntityAbility {
             Vec3 mouthPos = mouthPosition(standEntity);
 
             Vec3 spLookVec = standEntity.getLookAngle();
-            double range = StandSpecials.SP_INHALE_REACH.getFor(standEntity);
+            float size = StandUserSize.of(standEntity).moveSizeScale();
+            double range = StandSpecials.SP_INHALE_REACH.getFor(standEntity) * size;
             level.getEntities(standEntity, standEntity.getBoundingBox().inflate(range, range, range),
                     entity -> spLookVec.dot(entity.position().subtract(standEntity.position()).normalize()) > 0.886
                             && (!StandSkillWalls.wallsHideEntities(standEntity) || standEntity.hasLineOfSight(entity))
-                            && entity.distanceToSqr(standEntity) > 0.5
+                            && entity.distanceToSqr(standEntity) > 0.5 * size * size
                             && !entity.is(user)
                             && canInhaleAffectEntity(level, entity)
             ).forEach(entity -> {
-                double distance = entity.distanceTo(standEntity);
+                // in the Stand's own blocks: the pull's falloff, where it holds and the suffocation follow the area's size
+                double distance = entity.distanceTo(standEntity) / size;
 
                 double efficiency = standEntity.getStandEfficiency();
                 Vec3 suctionVec = mouthPos.subtract(entity.getBoundingBox().getCenter())
@@ -181,16 +184,16 @@ public class StarInhaleAbility extends StandEntityAbility {
 
             if (level.isClientSide()) {
                 for (int i = 0; i < MathUtil.fractionRandomInc(2.5); i++) {
-                    spawnAirStreamParticle(level, mouthPos, spLookVec, range);
+                    spawnAirStreamParticle(level, mouthPos, spLookVec, range, size);
                 }
             }
         }
 
-        private void spawnAirStreamParticle(Level level, Vec3 mouthPos, Vec3 lookVec, double range) {
+        private void spawnAirStreamParticle(Level level, Vec3 mouthPos, Vec3 lookVec, double range, float size) {
             Vec3 particlePos = mouthPos.add(lookVec.scale(range)
                     .xRot((float) ((Math.random() * 2 - 1) * Math.PI / 6))
                     .yRot((float) ((Math.random() * 2 - 1) * Math.PI / 6)));
-            Vec3 vecToStand = mouthPos.subtract(particlePos).normalize().scale(0.75);
+            Vec3 vecToStand = mouthPos.subtract(particlePos).normalize().scale(0.75 * size);
             level.addParticle(ModParticles.AIR_STREAM.get(), particlePos.x, particlePos.y, particlePos.z, vecToStand.x, vecToStand.y, vecToStand.z);
         }
 

@@ -1,10 +1,13 @@
 package rotp.core.impl.powers.vampirism.abilities;
 
+import rotp.core.api.entity.LivingRevivalBlockers;
+import rotp.core.api.entity.LivingRevivalKind;
 import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.power.PowerEffectImmunity.Intent;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
 import rotp.core.api.power.PowerEffectImmunity.Query;
 import rotp.core.api.power.PowerEffectImmunity.Verdict;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.powersystem.Power;
@@ -17,12 +20,13 @@ import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.HeldInput;
-import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.playerpower.PlayerPower;
+import rotp.core.subsystems.scale.EntityBodyScaleApplier;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
 import rotp.core.subsystems.target.ActionTargetRange;
+import rotp.core.subsystems.target.StandPrecisionRay;
 import rotp.core.util.functions.DamageUtil;
 import rotp.core.util.functions.JojoModUtil;
 import rotp.core.impl.powers.vampirism.VampirismData;
@@ -31,6 +35,7 @@ import rotp.core.impl.powers.vampirism.VampirismPowerType;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.Difficulty;
 import net.minecraft.util.Mth;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -40,6 +45,7 @@ public class VampirismBloodGiftAbility extends VampirismActionAbility {
 	private static final int HOLD_TO_FIRE_TICKS = 60;
 	private static final float HOLD_BLOOD_COST_PER_TICK = 5.0F;
 	private static final double MAX_RANGE_SQ_ENTITY_TARGET = 4.0D;
+	private static final float HEALTH_PRICE = 10.0F;
 
 	public VampirismBloodGiftAbility(AbilityType<?> abilityType, AbilityId abilityId) {
 		// No shared blood gate: the whole remaining charge is checked here, after the target.
@@ -96,7 +102,7 @@ public class VampirismBloodGiftAbility extends VampirismActionAbility {
 		Player target = getGiftTarget(user);
 		if (target == null) {
 			// 1.16 Action.checkRangeAndTarget checks the range before checkTarget asks for a player
-			return ConditionCheck.createNegative(ActionTargetRange.isEntityTargetOutOfRange(user, getAimTarget(user.level(), user), MAX_RANGE_SQ_ENTITY_TARGET)
+			return ConditionCheck.createNegative(ActionTargetRange.isEntityTargetOutOfRange(user, getAimTarget(user.level(), user), giftRangeSq(user))
 					? "target_too_far" : "player_target");
 		}
 		PlayerPower targetPower = PlayerPower.get(target);
@@ -121,10 +127,15 @@ public class VampirismBloodGiftAbility extends VampirismActionAbility {
 		if (user.level().getDifficulty() == Difficulty.PEACEFUL) {
 			return ConditionCheck.createNegative("peaceful");
 		}
-		if (user.getHealth() <= 10.0F) {
+		if (user.getHealth() <= healthPrice(user)) {
 			return ConditionCheck.createNegative("user_too_low_health");
 		}
 		return ConditionCheck.POSITIVE;
+	}
+
+	// a small body has less health to give and gives as much less of it
+	private static float healthPrice(LivingEntity user) {
+		return HEALTH_PRICE * Math.min(1.0F, StandUserSize.body(user).bodyHealthScale());
 	}
 
 	private boolean hasRemainingChargeBlood(Power<?> context, int heldTicks) {
@@ -197,17 +208,26 @@ public class VampirismBloodGiftAbility extends VampirismActionAbility {
 			if (targetPower == null || targetPower.hasPower() || target.getHealth() > 6.0F || refusesGift(user, target)) {
 				return;
 			}
+			// The recipient can die during the hold. Check before converting them or hurting the donor.
+			boolean wasDead = target.getHealth() <= 0.0F;
+			if (wasDead && LivingRevivalBlockers.isBlocked(target, LivingRevivalKind.VAMPIRE_BLOOD_GIFT)) {
+				return;
+			}
 			PowerEffectImmunity.runAfterPass(target, Kind.POWER,
 					() -> targetPower.setPowerType(ModPlayerPowers.VAMPIRISM.get()));
 			VampirismData targetData = PlayerPower.getPowerData(target, ModPlayerPowers.VAMPIRISM).orElse(null);
 			if (targetData != null) {
 				targetData.setVampireFullPower(false, target);
 			}
-			user.hurt(DamageUtil.make(level, ModDamageTypes.BLOOD_GIFT), 10.0F);
-			boolean wasDead = target.getHealth() <= 0.0F;
-			target.heal(target.getMaxHealth());
+			DamageSource gift = DamageUtil.make(level, ModDamageTypes.BLOOD_GIFT);
+			user.hurt(gift, healthPrice(user) / EntityBodyScaleApplier.bodyDamageTaken(user, gift));
 			if (wasDead) {
+				// Vanilla heal ignores a recipient at zero health.
+				target.setHealth(target.getMaxHealth());
 				JojoModUtil.onLivingResurrect(target);
+			}
+			else {
+				target.heal(target.getMaxHealth());
 			}
 			target.deathTime = 0;
 		}
@@ -223,7 +243,7 @@ public class VampirismBloodGiftAbility extends VampirismActionAbility {
 	private static boolean canContinueWindup(LivingEntity user) {
 		if (user.level().getDifficulty() == Difficulty.PEACEFUL
 				|| !user.getMainHandItem().isEmpty()
-				|| user.getHealth() <= 10.0F) {
+				|| user.getHealth() <= healthPrice(user)) {
 			return false;
 		}
 		Player target = getGiftTarget(user);
@@ -238,12 +258,16 @@ public class VampirismBloodGiftAbility extends VampirismActionAbility {
 		return targetPower != null && !targetPower.hasPower();
 	}
 
+	private static double giftRangeSq(LivingEntity user) {
+		return ActionTargetRange.scaledRangeSq(user, MAX_RANGE_SQ_ENTITY_TARGET);
+	}
+
 	private static Player getGiftTarget(LivingEntity user) {
 		ActionTarget target = getAimTarget(user.level(), user);
 		if (target.getType() == TargetType.ENTITY) {
 			Entity entity = target.getMainEntity();
 			if (entity instanceof Player player
-					&& ActionTargetRange.isEntityWithinRange(user, player, MAX_RANGE_SQ_ENTITY_TARGET)) {
+					&& ActionTargetRange.isEntityWithinRange(user, player, giftRangeSq(user))) {
 				return player;
 			}
 		}
@@ -251,6 +275,6 @@ public class VampirismBloodGiftAbility extends VampirismActionAbility {
 	}
 
 	private static ActionTarget getAimTarget(Level level, LivingEntity user) {
-		return LivingComponentAction.getAimTarget(user);
+		return StandPrecisionRay.powerPickBySize(user);
 	}
 }

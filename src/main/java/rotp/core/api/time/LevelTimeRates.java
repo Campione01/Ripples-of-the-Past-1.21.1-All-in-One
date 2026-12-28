@@ -22,7 +22,7 @@ import net.minecraft.world.level.Level;
  */
 public final class LevelTimeRates {
 	public static final float NO_RATE = Float.NaN;
-	/** The most extra block entity ticks a level runs in one server tick above rate 1; the rest tick once. */
+	/** The most extra block entity ticks a level runs in one server tick above rate 1; unserved steps remain owed. */
 	public static final int MAX_EXTRA_BLOCK_ENTITY_TICKS = 1024;
 
 	public enum Channel {
@@ -108,12 +108,30 @@ public final class LevelTimeRates {
 		return governing;
 	}
 
+	static float sample(Channel channel, TimeFields.Selection selected) {
+		float scoped = channel == Channel.TIME ? NO_RATE : TimeFlowFields.resolve(selected.level,
+				selected.chunk.x, selected.chunk.z, null, selected);
+		float rate = resolve(channel, selected.level, null, Float.isNaN(scoped) ? Float.POSITIVE_INFINITY : scoped, selected);
+		return channel == Channel.TIME ? rate : Math.min(rate, EntityTimeRates.MAX_RATE);
+	}
+
 	private static float resolve(Channel channel, Level level, @Nullable ResourceLocation excluded, float slowest) {
+		return resolve(channel, level, excluded, slowest, null);
+	}
+
+	private static float resolve(Channel channel, Level level, @Nullable ResourceLocation excluded, float slowest,
+			@Nullable TimeFields.Selection selected) {
 		Provider[] all = providers;
 		ResourceLocation[] keys = owners;
 		for (int i = 0; i < all.length && i < keys.length; i++) {
 			if (excluded == null || !excluded.equals(keys[i])) {
-				slowest = Math.min(slowest, ask(all[i], keys[i], level, channel));
+				float candidate = ask(all[i], keys[i], level, channel);
+				if (selected != null && candidate != Float.POSITIVE_INFINITY
+						&& (candidate < slowest || candidate == slowest && selected.fieldId != null)) {
+					selected.source = keys[i];
+					selected.fieldId = null;
+				}
+				slowest = Math.min(slowest, candidate);
 			}
 		}
 		return slowest == Float.POSITIVE_INFINITY ? 1.0F : slowest;

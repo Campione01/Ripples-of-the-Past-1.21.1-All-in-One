@@ -7,6 +7,10 @@ import org.jetbrains.annotations.ApiStatus;
 import com.mojang.serialization.Codec;
 
 import rotp.core.JojoModLivingVariables;
+import rotp.core.api.interplay.ElementFields;
+import rotp.core.api.interplay.Element;
+import rotp.core.api.interplay.ElementCharge;
+import rotp.core.api.interplay.MoisturePayload;
 import rotp.core.adventure.npc.PowerUserMobEntity;
 import rotp.core.api.entity.PlayerForms;
 import rotp.core.api.entity.PlayerVessels;
@@ -41,7 +45,11 @@ import rotp.core.subsystems.rollback.RollbackTransactionManager;
 import rotp.core.subsystems.entity_externalcontainer.PlayerExternalContainers;
 import rotp.core.subsystems.entity_grab.LivingComponentGrab;
 import rotp.core.subsystems.movement_input_sync.PlayerMovementInputData;
+import rotp.core.subsystems.playersteering.HeldPlayer;
+import rotp.core.subsystems.playersteering.HeldPlayerState;
+import rotp.core.subsystems.time.TimeFlowBudget;
 import rotp.core.subsystems.timestop.TimeStopState;
+import rotp.core.subsystems.timestop.TimeStopRedstoneHold;
 import rotp.core.subsystems.entity_possessionv2.LivingComponentPossession;
 import rotp.core.subsystems.entity_puppetcontrol.EntityComponentController;
 import rotp.core.impl.powers.vampirism.VampirismState;
@@ -75,7 +83,23 @@ public final class ModDataAttachmentTypes {
 	public static final DeferredRegister<AttachmentType<?>> ATTACHMENT_TYPES = DeferredRegister.create(NeoForgeRegistries.ATTACHMENT_TYPES, JojoMod.MOD_ID);
 	
 	
+	public static final Supplier<AttachmentType<ElementFields>> ELEMENT_FIELDS =
+			ATTACHMENT_TYPES.register("element_fields", () -> AttachmentType.builder(ElementFields::new).build());
+	public static final Supplier<AttachmentType<MoisturePayload>> LOCAL_MOISTURE =
+			ATTACHMENT_TYPES.register("local_moisture", () -> AttachmentType.builder(
+					() -> new MoisturePayload(net.minecraft.world.level.Level.OVERWORLD, java.util.List.of())).build());
+
 	// Entity
+
+	public static final Supplier<AttachmentType<java.util.Map<Element, ElementCharge>>> ELEMENT_CHARGES =
+			ATTACHMENT_TYPES.register("element_charges", () -> AttachmentType.builder(
+					() -> java.util.Map.<Element, ElementCharge>of()).sync(ElementCharge.SYNC).build());
+
+	// players saved by earlier builds carry it, and NeoForge logs an error for a type it no longer knows; never saved again
+	@ApiStatus.Internal
+	public static final Supplier<AttachmentType<CompoundTag>> INTERPLAY_SEEN =
+			ATTACHMENT_TYPES.register("interplay_seen",
+					() -> AttachmentType.builder(() -> new CompoundTag()).serialize(CompoundTag.CODEC, seen -> false).build());
 
 	@ApiStatus.Internal
 	public static final Supplier<AttachmentType<DataEventListeners>> DATA_EVENT_HELPER = ATTACHMENT_TYPES.register("event_listener", 
@@ -246,6 +270,16 @@ public final class ModDataAttachmentTypes {
 	public static final Supplier<AttachmentType<PlayerForms.State>> PLAYER_FORM = ATTACHMENT_TYPES.register("player_form",
 			() -> AttachmentType.serializable(PlayerForms.State::new).sync(PlayerForms.State.SYNC).build());
 
+	// the mind that has a player's body, and what the player's own client is told of it (PlayerSteering); never saved
+	@ApiStatus.Internal
+	public static final Supplier<AttachmentType<HeldPlayer>> HELD_PLAYER = ATTACHMENT_TYPES.register("held_player",
+			() -> AttachmentType.builder(() -> new HeldPlayer()).build());
+
+	@ApiStatus.Internal
+	public static final Supplier<AttachmentType<HeldPlayerState>> HELD_PLAYER_STATE = ATTACHMENT_TYPES.register("held_player_state",
+			() -> AttachmentType.<HeldPlayerState>builder(() -> null)
+					.sync((holder, recipient) -> holder == recipient, HeldPlayerState.STREAM_CODEC).build());
+
 	// Level
 	
 	public static final Supplier<AttachmentType<ServerBlockDestroyTracker>> BLOCK_DESTROY = ATTACHMENT_TYPES.register("block_destroy",
@@ -266,6 +300,14 @@ public final class ModDataAttachmentTypes {
 	
 	// Chunk
 	
+	@ApiStatus.Internal
+	public static final Supplier<AttachmentType<TimeFlowBudget.Clock<?>>> TIME_FLOW_CLOCK = ATTACHMENT_TYPES.register("time_flow_clock",
+			TimeFlowBudget::attachment);
+
+	@ApiStatus.Internal
+	public static final Supplier<AttachmentType<TimeStopRedstoneHold.Pending>> STOPPED_UPDATES = ATTACHMENT_TYPES.register("stopped_updates",
+			() -> AttachmentType.serializable(TimeStopRedstoneHold.Pending::new).build());
+
 	public static final Supplier<AttachmentType<TimeStopState>> TIME_STOP = ATTACHMENT_TYPES.register("time_stop",
 			() -> AttachmentType.builder(obj -> obj instanceof ServerLevel level ? new TimeStopState(level) : null).build());
 
@@ -277,6 +319,13 @@ public final class ModDataAttachmentTypes {
 	 * so a patch is never applied twice to the same saved chunk.
 	 */
 	public static final Supplier<AttachmentType<Long>> HISTORY_PATCH_SEQ = ATTACHMENT_TYPES.register("history_patch_seq",
+			() -> AttachmentType.builder(() -> 0L).serialize(Codec.LONG).build());
+
+	/**
+	 * The number of the last area write of the world-history service in a chunk. Saved with the chunk's blocks, so after
+	 * a crash it tells which writes the chunk was saved with.
+	 */
+	public static final Supplier<AttachmentType<Long>> HISTORY_AREA_SEQ = ATTACHMENT_TYPES.register("history_area_seq",
 			() -> AttachmentType.builder(() -> 0L).serialize(Codec.LONG).build());
 
 }

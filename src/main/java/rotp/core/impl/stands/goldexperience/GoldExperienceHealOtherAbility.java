@@ -4,6 +4,9 @@ import rotp.core.powersystem.standpower.StandInstance.StandPart;
 
 import rotp.core.api.healing.GoldExperienceExternalHealingTarget;
 import rotp.core.api.healing.GoldExperienceExternalHealingTargets;
+import rotp.core.api.healing.GoldExperienceHealKind;
+import rotp.core.api.healing.GoldExperienceLivingHealContext;
+import rotp.core.api.healing.GoldExperienceLivingHealExtensions;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
@@ -204,6 +207,8 @@ public class GoldExperienceHealOtherAbility extends NoPoseStandEntityAbility {
                     return;
                 }
                 GoldExperienceHealAbility.applyGoldExperienceHeal(target, standPower);
+                GoldExperienceLivingHealExtensions.afterLivingHeal(
+                        new GoldExperienceLivingHealContext(target, user, GoldExperienceHealKind.OTHER));
             }
             // 1.16 StandEntityTask paid after the heal and ignored the result: a short bar just drops to 0
             StandAbilityStamina.consume(ability, standPower, STAMINA_COST, false);
@@ -250,8 +255,8 @@ public class GoldExperienceHealOtherAbility extends NoPoseStandEntityAbility {
 
     // 1.16 Action.checkRangeAndTarget: from the Stand while it is out, less without a line of sight
     private static boolean isWithinHealRange(ActionTarget target, LivingEntity user, Level level) {
-        return ActionTargetRange.isTargetWithinRange(ActionTargetRange.standPerformer(user), target, level,
-                TARGET_REACH * TARGET_REACH, TARGET_REACH * TARGET_REACH);
+        double rangeSq = ActionTargetRange.scaledStandRangeSq(user, TARGET_REACH * TARGET_REACH);
+        return ActionTargetRange.isTargetWithinRange(ActionTargetRange.standPerformer(user), target, level, rangeSq, rangeSq);
     }
 
     private static boolean isSyncedHealTargetTooFar(LivingEntity user, Level level) {

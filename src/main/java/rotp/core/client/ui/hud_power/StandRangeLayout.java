@@ -1,11 +1,11 @@
 package rotp.core.client.ui.hud_power;
 
-record StandRangeLayout(int x, int y, int width, int height, boolean compact, boolean percentageOnly) {
+public record StandRangeLayout(int x, int y, int width, int height, boolean compact, boolean percentageOnly) {
     private static final int MARGIN = 4;
     static final int INLINE_GAP = 4;
     static final int LINE_STEP = 12;
 
-    static StandRangeLayout place(int preferredX, int preferredY, int viewportWidth, int lineHeight,
+    public static StandRangeLayout place(int preferredX, int preferredY, int viewportWidth, int lineHeight,
             int distanceWidth, int strengthWidth, int percentageWidth) {
         boolean hasStrength = strengthWidth >= 0;
         int normalWidth = Math.max(distanceWidth, strengthWidth);

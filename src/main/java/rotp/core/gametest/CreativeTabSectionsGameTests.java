@@ -35,20 +35,16 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public final class CreativeTabSectionsGameTests {
 	private static final String[] LOCALES = {
-		"en_us", "en_pt", "es_es", "es_ve", "it_it", "ja_jp", "lzh", "pt_br", "ru_ru", "uk_ua", "zh_cn", "zh_tw"
+		"en_us", "en_pt", "es_es", "es_ve", "it_it", "ja_jp", "lzh", "pt_br", "ru_ru", "uk_ua", "zh_cn", "zh_tw", "de_de", "fr_fr", "ko_kr"
 	};
 	private static final List<String> NEW_TEXT = List.of(
-			"jojo_ripples.menu.stand.toggles", "ripples_hud.stand_toggles", "ripples_hud.stand_toggles.desc",
+			"jojo_ripples.menu.stand.toggles", "ripples_hud.stand_toggles",
 			"jojo_ripples.creative_tab.stand_discs", "jojo_ripples.creative_tab.clothes",
-			"jojo_ripples.stand_toggles.break_blocks", "jojo_ripples.stand_toggles.break_blocks.tooltip",
-			"jojo_ripples.stand_toggles.pick_up_items", "jojo_ripples.stand_toggles.pick_up_items.tooltip",
-			"jojo_ripples.stand_toggles.beyond_effective_range", "jojo_ripples.stand_toggles.beyond_effective_range.tooltip",
-			"jojo_ripples.key.stand_cancel_action", "jojo_ripples.key.stand_cancel_action.desc",
-			"jojo_ripples.key.stand_item_toss", "jojo_ripples.key.stand_item_toss.desc",
-			"jojo_ripples.key.stand_item_swap_hands", "jojo_ripples.key.stand_item_swap_hands.desc",
-			"jojo_ripples.key.stand_toggle_break_blocks", "jojo_ripples.key.stand_toggle_break_blocks.desc",
-			"jojo_ripples.key.stand_toggle_pick_up_items", "jojo_ripples.key.stand_toggle_pick_up_items.desc",
-			"jojo_ripples.key.stand_toggle_beyond_effective_range", "jojo_ripples.key.stand_toggle_beyond_effective_range.desc");
+			"jojo_ripples.stand_toggles.break_blocks", "jojo_ripples.stand_toggles.pick_up_items",
+			"jojo_ripples.stand_toggles.beyond_effective_range",
+			"jojo_ripples.key.stand_cancel_action", "jojo_ripples.key.stand_item_toss", "jojo_ripples.key.stand_item_swap_hands",
+			"jojo_ripples.key.stand_toggle_break_blocks", "jojo_ripples.key.stand_toggle_pick_up_items",
+			"jojo_ripples.key.stand_toggle_beyond_effective_range");
 
 	private CreativeTabSectionsGameTests() {}
 
@@ -148,12 +144,15 @@ public final class CreativeTabSectionsGameTests {
 		for (String locale : LOCALES) {
 			JsonObject lang = readLang(locale);
 			for (String key : NEW_TEXT) {
+				if (SmallLocales.lacks(locale, lang, key)) {
+					continue;
+				}
 				JsonElement value = lang.get(key);
 				String text = value != null && value.isJsonPrimitive() ? value.getAsString() : null;
 				if (text == null || text.isBlank()) {
 					missing.add(locale + " " + key);
 				}
-				else if (!locale.startsWith("en_") && text.equals(english.get(key).getAsString())) {
+				else if (!locale.startsWith("en_") && !SmallLocales.is(locale) && text.equals(english.get(key).getAsString())) {
 					missing.add(locale + " " + key + " is the English text");
 				}
 				else if (text.contains("%s") != english.get(key).getAsString().contains("%s")) {

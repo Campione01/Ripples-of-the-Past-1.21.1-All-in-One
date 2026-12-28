@@ -11,6 +11,7 @@ import org.joml.Vector2ic;
 import org.joml.Vector3f;
 import org.lwjgl.glfw.GLFW;
 
+import rotp.core.client.ui.ClassicLook;
 import rotp.core.client.ui.screen_widgets.FilterList;
 import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.client.util.functions.ClientUtil;
@@ -31,6 +32,7 @@ import com.mojang.math.Axis;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipPositioner;
@@ -429,11 +431,15 @@ public class SewingMachineScreen extends AbstractContainerScreen<SewingMachineCo
 			if (character != null) {
 				int x = getWindowX() + 90;
 				int y = getWindowY() + 43;
+				boolean classic = ClassicLook.on();
 				for (Holder<ClothesSet> holder : allClothes) {
 					ClothesSet clothes = holder.value();
+					// the official screen (the classic look) credits a set's authors over its button, not in the item's hover
+					Tooltip credits = classic ? clothes.getAuthors().map(authors -> Tooltip.create(
+							Component.translatable("jojo_ripples.asset_credits", authors))).orElse(null) : null;
 					ClothesSetButton button = new ClothesSetButton(x, y, 134, 15, clothes.getName(), b -> {
 						character.setSelectedSet(holder);
-					}, clothes);
+					}, credits, clothes);
 					y += 17;
 					clothesSelection.put(clothes, button);
 					addWidget(button);

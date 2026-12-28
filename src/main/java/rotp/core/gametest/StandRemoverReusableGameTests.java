@@ -3,6 +3,7 @@ package rotp.core.gametest;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -19,15 +20,23 @@ import rotp.core.powersystem.standpower.type.StandType;
 import com.mojang.authlib.GameProfile;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.NonNullList;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.item.crafting.CraftingBookCategory;
+import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.item.crafting.ShapelessRecipe;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.util.FakePlayerFactory;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -132,6 +141,37 @@ public final class StandRemoverReusableGameTests {
 			u.close();
 		}
 		helper.succeed();
+	}
+
+	@GameTest(template = "empty")
+	public static void standEjectTooltipFollowsRecipes(GameTestHelper helper) {
+		var level = helper.getLevel();
+		var context = Item.TooltipContext.of(level);
+		var recipes = level.getRecipeManager();
+		var original = List.copyOf(recipes.getRecipes());
+		Item eject = ModItems.STAND_EJECT_ONE_TIME.get();
+		Item reusable = ModItems.STAND_EJECT.get();
+		var recipe = new ShapelessRecipe("", CraftingBookCategory.MISC, new ItemStack(eject),
+				NonNullList.of(Ingredient.EMPTY, Ingredient.of(reusable)));
+		try {
+			recipes.replaceRecipes(List.of(new RecipeHolder<>(JojoMod.resLoc("test_eject"), recipe)));
+			helper.assertFalse(showsCreativeOnly(eject, context), "Craftable Stand Eject still says creative only");
+			helper.assertTrue(showsCreativeOnly(reusable, context), "An ingredient is not a recipe output");
+			recipes.replaceRecipes(List.of());
+			helper.assertTrue(showsCreativeOnly(eject, context), "Removing the recipe did not restore the hint");
+			helper.assertFalse(showsCreativeOnly(eject, Item.TooltipContext.EMPTY), "No level to confirm creative only");
+		}
+		finally {
+			recipes.replaceRecipes(original);
+		}
+		helper.succeed();
+	}
+
+	private static boolean showsCreativeOnly(Item item, Item.TooltipContext context) {
+		List<Component> lines = new ArrayList<>();
+		item.appendHoverText(new ItemStack(item), context, lines, TooltipFlag.NORMAL);
+		return lines.stream().anyMatch(line -> line.getContents() instanceof TranslatableContents text
+				&& text.getKey().equals("item.jojo_ripples.creative_only_tooltip"));
 	}
 
 	private static String readAsset(String path) {

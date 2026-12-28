@@ -21,7 +21,7 @@ public class AtmosphericRiftParticle extends TextureSheetParticle {
 		this.rCol = f;
 		this.gCol = f;
 		this.bCol = f;
-		this.quadSize = 0.7F;
+		this.quadSize = 0.7F * (1.0F - (float)pQuadSizeMulitiplier * 0.5F);
 		this.sprites = pSprites;
 		this.setSpriteFromAge(pSprites);
 		alpha = 0.2F;

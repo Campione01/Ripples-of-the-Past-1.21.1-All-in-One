@@ -64,7 +64,7 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
  * while the soul ascended or was awaited, and let it open once the soul was gone (its respawn() call sat behind a condition
  * that never held). The server sends the soul, the camera on it and the kill in the tick the player dies, the player's
  * health of 0 only with its next tick; a client that dropped the soul, or started a new life, in the ticks between stayed
- * dead without a screen.
+ * dead without a screen. 1.16's skip by the jump key is gone (owner, 12-22).
  * <p>
  * ControllerSoul is a client class the gametest server cannot load: Client below makes its calls into the shared
  * SoulAscensionClientState, so a change to that wiring is not seen here.
@@ -96,141 +96,48 @@ public final class SoulAscensionClientGameTests {
 				client.tick();
 				check(helper, client.state.followsSoul() && client.cameraOnSoul,
 						"The camera left the ascending soul at tick " + i + run);
-				check(helper, client.state.showsSkipPrompt(true), "The skip prompt went away while the soul ascended" + run);
 			}
 			client.soulEnds();
 			check(helper, client.deathScreenOpens(),
 					"The vanilla death screen did not open once the soul was gone; 1.16 opened it" + run);
 			client.tick();
-			check(helper, !client.state.followsSoul() && !client.state.showsSkipPrompt(true) && !client.state.awaitsSoul(),
+			check(helper, !client.state.followsSoul() && !client.state.awaitsSoul(),
 					"The client still follows or awaits a soul that is gone" + run);
 		}
 		helper.succeed();
 	}
 
 	/**
-	 * The jump skips the soul in a client tick between the kill and the health of 0, and the server ends the soul before
-	 * that health reaches the client. Such a tick used to start a new life on the client: the next death screen waited
-	 * again, for a soul that was gone, and held every death screen back.
+	 * The world below takes a soul in its first tick, before the player's health of 0 has reached the client. Client
+	 * ticks in between start a new life there, whose death screen waits again: until the server says that no soul comes
+	 * any more, which it does at the end of the tick that took the soul.
 	 */
 	@GameTest(template = "empty", timeoutTicks = 20)
-	public static void soulSkippedBeforeTheHealthOfZeroOpensVanillaDeathScreen(GameTestHelper helper) {
-		for (boolean held : new boolean[] { false, true }) {
-			// client ticks between the soul's end and the health of 0
-			for (int ticksBeforeHealth = 0; ticksBeforeHealth <= 2; ticksBeforeHealth++) {
-				String run = " (jump " + (held ? "held" : "pressed once") + ", " + ticksBeforeHealth
-						+ " client ticks between the soul's end and the health of 0)";
-				Client client = new Client();
+	public static void soulGoneBeforeTheHealthOfZeroOpensVanillaDeathScreen(GameTestHelper helper) {
+		// client ticks between the soul's end and the health of 0
+		for (int ticksBeforeHealth = 0; ticksBeforeHealth <= 2; ticksBeforeHealth++) {
+			String run = " (" + ticksBeforeHealth + " client ticks between the soul's end and the health of 0)";
+			Client client = new Client();
+			client.tick();
+			client.soulSpawnsWithCamera();
+			check(helper, !client.deathScreenOpens(),
+					"Fixture: the kill's death screen opened although the soul spawned" + run);
+			client.tick();
+			client.soulEnds();
+			for (int i = 0; i < ticksBeforeHealth; i++) {
 				client.tick();
-				client.soulSpawnsWithCamera();
-				check(helper, !client.deathScreenOpens(), "Fixture: the kill's death screen opened although the soul spawned" + run);
-				client.jumpDown = true;
-				client.tick();
-				check(helper, client.soulSkipped, "Fixture: the jump did not skip the soul" + run);
-				client.jumpDown = held;
-				client.soulEnds();
-				for (int i = 0; i < ticksBeforeHealth; i++) {
-					client.tick();
-				}
-				client.playerDead = true;
-				check(helper, client.deathScreenOpens(), "The death screen was held back for a soul the player skipped before"
-						+ " the client saw it die; 1.16 opened the vanilla death screen" + run);
-				client.tick();
-				check(helper, !client.state.awaitsSoul() && !client.state.showsSkipPrompt(true),
-						"The client waits for, or prompts to skip, a soul that is gone" + run);
 			}
+			client.playerDead = true;
+			client.deathScreenOpens();
+			client.tick();
+			client.willSoulSpawn = false;
+			client.state.stopWaiting();
+			check(helper, client.deathScreenOpens(),
+					"The death screen was held back for a soul that was gone before the"
+					+ " client saw its player die" + run);
+			client.tick();
+			check(helper, !client.state.awaitsSoul(), "The client waits for a soul that is gone" + run);
 		}
-		helper.succeed();
-	}
-
-	@GameTest(template = "empty", timeoutTicks = 20)
-	public static void heldJumpSkipsLikeAPress(GameTestHelper helper) {
-		SoulAscensionClientState state = new SoulAscensionClientState();
-		// 1.16 InputHandler called skipAscension in every tick the jump key was down
-		boolean first = state.skipsAscension(true, true, false);
-		boolean second = state.skipsAscension(true, true, false);
-		check(helper, first && second, "A jump held on the soul skips in its first tick " + first + " and its second " + second
-				+ "; 1.16 read the key every tick");
-		check(helper, !state.skipsAscension(true, false, false) && !state.skipsAscension(true, true, true)
-				&& !state.skipsAscension(false, true, false),
-				"The ascension is skipped without the jump, behind a screen, or with neither a soul nor a wait for one");
-
-		// a jump held since before the death ends the wait for the soul in its first tick
-		Client awaiting = new Client();
-		awaiting.jumpDown = true;
-		awaiting.tick();
-		awaiting.playerDead = true;
-		check(helper, !awaiting.deathScreenOpens(), "Fixture: the death screen opened although a soul was awaited");
-		awaiting.tick();
-		check(helper, !awaiting.state.awaitsSoul() && awaiting.deathScreenOpens(),
-				"A held jump did not end the wait for the soul; 1.16 ended it in the next tick");
-		helper.succeed();
-	}
-
-	@GameTest(template = "empty", timeoutTicks = 20)
-	public static void skippedAscensionOpensVanillaDeathScreen(GameTestHelper helper) {
-		Client ascending = new Client();
-		ascending.tick();
-		ascending.soulSpawnsWithCamera();
-		ascending.deathScreenOpens();
-		ascending.tick();
-		ascending.playerDead = true;
-		ascending.deathScreenOpens();
-		ascending.tick();
-		check(helper, ascending.state.followsSoul(), "Fixture: the client does not follow its soul");
-		ascending.jumpDown = true;
-		ascending.tick();
-		check(helper, ascending.soulSkipped, "Fixture: the jump did not skip the soul");
-		// the server ends the soul on its next tick
-		ascending.soulEnds();
-		check(helper, ascending.deathScreenOpens(), "The vanilla death screen did not open after the ascension was skipped");
-
-		// the soul is awaited, as when time is stopped, and the jump gives up on it
-		Client awaiting = new Client();
-		awaiting.tick();
-		awaiting.playerDead = true;
-		check(helper, !awaiting.deathScreenOpens(), "The death screen opened although a soul was awaited");
-		awaiting.tick();
-		check(helper, awaiting.state.awaitsSoul() && awaiting.state.showsSkipPrompt(true),
-				"The awaited soul shows no skip prompt");
-		awaiting.jumpDown = true;
-		awaiting.tick();
-		check(helper, awaiting.deathScreenOpens(), "The vanilla death screen did not open after the awaited soul was skipped");
-		helper.succeed();
-	}
-
-	/** 1.16 took the skip prompt off the action bar in the tick the ascension was skipped. */
-	@GameTest(template = "empty", timeoutTicks = 20)
-	public static void skipTakesThePromptAtOnce(GameTestHelper helper) {
-		Client client = new Client();
-		client.tick();
-		client.soulSpawnsWithCamera();
-		client.deathScreenOpens();
-		client.playerDead = true;
-		client.deathScreenOpens();
-		client.tick();
-		check(helper, client.state.showsSkipPrompt(true), "Fixture: no skip prompt while the soul ascends");
-		client.jumpDown = true;
-		client.tick();
-		// the client has the soul until the server ends it
-		check(helper, client.soulSkipped && client.state.followsSoul() && !client.state.showsSkipPrompt(true),
-				"The skip prompt stayed on the soul the player skipped; 1.16 took it off at once");
-		client.jumpDown = false;
-		client.tick();
-		check(helper, !client.state.showsSkipPrompt(true), "The skip prompt came back on the skipped soul");
-		client.soulEnds();
-		client.tick();
-		check(helper, !client.state.showsSkipPrompt(true), "The skip prompt shows without a soul");
-
-		Client awaiting = new Client();
-		awaiting.tick();
-		awaiting.playerDead = true;
-		awaiting.deathScreenOpens();
-		awaiting.tick();
-		check(helper, awaiting.state.showsSkipPrompt(true), "Fixture: the awaited soul shows no skip prompt");
-		awaiting.jumpDown = true;
-		awaiting.tick();
-		check(helper, !awaiting.state.showsSkipPrompt(true), "The skip prompt stayed after the wait for the soul was skipped");
 		helper.succeed();
 	}
 
@@ -280,8 +187,7 @@ public final class SoulAscensionClientGameTests {
 		noStand.tick();
 		check(helper, noStand.deathScreenOpens(), "Without a soul to come the kill's death screen did not open");
 		noStand.tick();
-		check(helper, !noStand.state.showsSkipPrompt(false) && !noStand.state.showsSkipPrompt(true),
-				"Without a soul to come the skip prompt shows");
+		check(helper, !noStand.state.awaitsSoul(), "Without a soul to come the client waits for one");
 
 		// the server's no-soul answer arrives before the kill
 		Client failedSpawn = new Client();
@@ -322,7 +228,7 @@ public final class SoulAscensionClientGameTests {
 		client.tick();
 		client.soulSpawnsWithCamera();
 		client.tick();
-		check(helper, client.state.followsSoul() && !client.state.awaitsSoul() && client.state.showsSkipPrompt(true),
+		check(helper, client.state.followsSoul() && !client.state.awaitsSoul(),
 				"The client does not follow the next death's soul");
 
 		// revived while its soul ascends: the server ends the soul, and the next death waits for its own
@@ -342,7 +248,7 @@ public final class SoulAscensionClientGameTests {
 		check(helper, !revived.deathScreenOpens(), "The death after a revival did not wait for its soul");
 
 		// revived in the tick of its death (Gold Experience): the client never sees the health of 0, and the server ends
-		// the soul, which was not skipped, because its player lives on
+		// the soul, because its player lives on
 		Client revivedAtOnce = new Client();
 		revivedAtOnce.tick();
 		revivedAtOnce.soulSpawnsWithCamera();
@@ -375,8 +281,7 @@ public final class SoulAscensionClientGameTests {
 		check(helper, stalled.deathScreenOpens(), "The death screen was held back for a soul that came and went between two"
 				+ " client ticks; 1.16 opened the vanilla death screen once it was gone");
 		stalled.tick();
-		check(helper, !stalled.state.awaitsSoul() && !stalled.state.showsSkipPrompt(true),
-				"The stalled client still waits for, or prompts to skip, a soul that is gone");
+		check(helper, !stalled.state.awaitsSoul(), "The stalled client still waits for a soul that is gone");
 
 		Client revived = new Client();
 		revived.tick();
@@ -385,7 +290,7 @@ public final class SoulAscensionClientGameTests {
 		revived.soulEnds();
 		revived.tick();
 		revived.tick();
-		check(helper, !revived.state.awaitsSoul() && !revived.state.showsSkipPrompt(false),
+		check(helper, !revived.state.awaitsSoul(),
 				"The client of a player revived in the tick of its death, whose soul it never ticked with, still awaits it");
 		revived.playerDead = true;
 		check(helper, !revived.deathScreenOpens(), "The death after that revival did not wait for its soul");
@@ -462,7 +367,7 @@ public final class SoulAscensionClientGameTests {
 		check(helper, hidden.find(), "ControllerSoul.renderSoulTimer does not leave the soul's timer bar out while F1 hides"
 				+ " the HUD; 1.16 drew it with the HUD only");
 		int cancel = body.indexOf("setCanceled(");
-		int draw = body.indexOf("blit(");
+		int draw = body.indexOf("renderSoulBar(");
 		check(helper, cancel > hidden.end() && draw > hidden.end(),
 				"ControllerSoul.renderSoulTimer cancels or draws the experience bar before it asks whether F1 hides the HUD");
 		helper.succeed();
@@ -579,7 +484,7 @@ public final class SoulAscensionClientGameTests {
 	/**
 	 * A soul of the user still ascends when the user dies, at once or when a time stop that deferred the new soul ends:
 	 * no second soul spawns, and the client, which holds its death screen back for this death's soul, hears that none
-	 * comes, as from a failed spawn. It used to hear nothing and wait until the player gave up with a jump.
+	 * comes, as from a failed spawn. It used to hear nothing and wait.
 	 */
 	@GameTest(template = "empty", timeoutTicks = 40, batch = GameTestBatches.TIME_STOP)
 	public static void soulAlreadyAscendingTellsTheClientNoneComes(GameTestHelper helper) {
@@ -693,15 +598,14 @@ public final class SoulAscensionClientGameTests {
 		boolean soulAlive;
 		boolean cameraOnSoul;
 		boolean willSoulSpawn = true;
-		boolean jumpDown;
-		boolean soulSkipped;
+		int soulLife;
 		int deathTime;
 		boolean bodyRemoved;
 
 		void soulSpawnsWithCamera() {
 			soulAlive = true;
 			cameraOnSoul = true;
-			soulSkipped = false;
+			soulLife = ASCENSION_TICKS;
 		}
 
 		// the server puts the camera back on the player and removes the soul
@@ -718,16 +622,10 @@ public final class SoulAscensionClientGameTests {
 			}
 			if (soulAlive) {
 				deathTime = Math.min(deathTime, 18);
+				soulLife--;
 			}
-			state.tick(soulAlive && (cameraOnSoul || state.followsSoul()), playerDead, false);
+			state.tick(soulAlive && (cameraOnSoul || state.followsSoul()), soulLife, playerDead, false);
 			cameraOnSoul = state.followsSoul();
-			boolean soulCamera = cameraOnSoul && soulAlive;
-			if (state.skipsAscension(soulCamera, jumpDown, false)) {
-				if (soulCamera) {
-					soulSkipped = true;
-				}
-				state.skip();
-			}
 			deathTime = state.keptDeathTime(playerDead, deathTime);
 		}
 

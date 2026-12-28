@@ -82,11 +82,13 @@ public final class StandConfigEditorGameTests {
 			"durability", "durabilityMax", "precision", "precisionMax", "rangeEffective", "rangeMax", "damageVsPlayers",
 			"damageVsMobs", "cooldowns", "staminaCosts", "miningTier", "miningStrength");
 	private static final List<String> LOCALES = List.of("en_us", "en_pt", "es_es", "es_ve", "it_it", "ja_jp", "lzh", "pt_br",
-			"ru_ru", "uk_ua", "zh_cn", "zh_tw");
+			"ru_ru", "uk_ua", "zh_cn", "zh_tw", "de_de", "fr_fr", "ko_kr");
 	// the mod's own word "Stand" and a mineral keep their English spelling in these
 	private static final Set<String> SAME_AS_ENGLISH = Set.of("es_es jojo_ripples.config.screen.page.stands",
 			"es_ve jojo_ripples.config.screen.page.stands", "pt_br jojo_ripples.config.screen.page.stands",
-			"it_it jojo_ripples.config.screen.page.stands", "it_it jojo_ripples.config.option.miningTier.netherite");
+			"it_it jojo_ripples.config.screen.page.stands", "it_it jojo_ripples.config.option.miningTier.netherite",
+			"de_de jojo_ripples.config.screen.page.stands", "de_de jojo_ripples.config.screen.parts.short",
+			"fr_fr jojo_ripples.config.screen.page.stands", "fr_fr jojo_ripples.config.option.miningTier.netherite");
 
 	private StandConfigEditorGameTests() {}
 
@@ -119,14 +121,16 @@ public final class StandConfigEditorGameTests {
 		Set<String> texts = new HashSet<>();
 		for (ConfigEntry row : rows) {
 			texts.add(ConfigWidgetRules.labelKey(row));
-			texts.add(ConfigWidgetRules.tooltipKey(row));
+			if (english.has(ConfigWidgetRules.tooltipKey(row))) { // a description is optional
+				texts.add(ConfigWidgetRules.tooltipKey(row));
+			}
 			row.choices().forEach(choice -> texts.add(ConfigWidgetRules.optionKey(row, choice)));
 		}
-		for (String group : ConfigWidgetRules.STAND_GROUPS) {
+		for (String group : ConfigWidgetRules.CARD_GROUPS) {
 			texts.add(StandConfigCatalog.TEXT + "group." + group);
 		}
-		texts.addAll(List.of(StandConfigCatalog.TEXT + "group.addon", StandConfigCatalog.TEXT + "group.addon_shared",
-				StandConfigCatalog.TEXT + "no_match", "jojo_ripples.config.screen.page.stands", "jojo_ripples.config.screen.page.stands.desc",
+		texts.addAll(List.of(StandConfigCatalog.TEXT + "group.addon_shared",
+				StandConfigCatalog.TEXT + "no_match", "jojo_ripples.config.screen.page.stands",
 				"jojo_ripples.config.screen.search", "jojo_ripples.config.screen.search.hint", "jojo_ripples.config.screen.parts.all",
 				"jojo_ripples.config.screen.parts.none", "jojo_ripples.config.screen.parts.short"));
 		for (String locale : LOCALES) {
@@ -174,6 +178,10 @@ public final class StandConfigEditorGameTests {
 			helper.assertTrue(kept.equals(file), "the command sees the file the page wrote as the admin's and keeps it: " + kept);
 			helper.assertTrue(sp.getStandStats().getValue(StatWithValue.POWER) == wanted && strength(user) == wanted,
 					"the Stand and its user take the stat at once: " + strength(user));
+			// it looks at the folder again: a pack found there that is not in use is one the page may not write into
+			server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(), "datapack list");
+			helper.assertTrue(server.getPackRepository().getSelectedIds().contains(JojoConfigCommand.packId(server)),
+					"the pack the page made is in use: " + server.getPackRepository().getSelectedIds());
 
 			StandType addon = StandConfigTestKit.type(StandConfigTestKit.ADDON);
 			kit.set(StandConfigTestKit.ADDON, "speed", new JsonPrimitive(3.0));
@@ -230,6 +238,9 @@ public final class StandConfigEditorGameTests {
 					helper.assertTrue(speedMax.value().getAsDouble() == handEdit && sp.getStandStats().getValue(StatWithValue.SPEED_MAX) == handEdit,
 							"a hand edit a reload took is the page's value: " + speedMax.value());
 					stage[0] = 2;
+					Status refused = writeWhileThePackIsSwitchedOffAndGone(kit);
+					helper.assertTrue(refused == Status.UNAVAILABLE,
+							"a pack switched off and then deleted takes no write, for a reload would leave it out: " + refused);
 					kit.close();
 					helper.succeed();
 				}
@@ -239,6 +250,32 @@ public final class StandConfigEditorGameTests {
 				throw new GameTestAssertException(failure.toString());
 			}
 		});
+	}
+
+	/** An operator's way there and back; the pack's folder only lies elsewhere meanwhile. */
+	private static Status writeWhileThePackIsSwitchedOffAndGone(StandConfigTestKit kit) throws IOException {
+		Path pack = kit.packRoot();
+		Path aside = pack.getParent().resolveSibling("jojoconfig-aside");
+		String name = "\"" + JojoConfigCommand.packId(kit.server()) + "\"";
+		command(kit, "datapack disable " + name);
+		Files.move(pack, aside);
+		try {
+			command(kit, "datapack list");
+			Status answer = CommonConfigEditor.set(StandConfigTestKit.key(StandConfigTestKit.SP, "cooldowns"), new JsonPrimitive(50)).status();
+			return Files.exists(pack) ? Status.OK : answer;
+		}
+		finally {
+			if (!Files.exists(pack)) {
+				Files.move(aside, pack);
+			}
+			command(kit, "datapack list");
+			command(kit, "datapack enable " + name);
+		}
+	}
+
+	private static void command(StandConfigTestKit kit, String command) {
+		var server = kit.server();
+		server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(), command);
 	}
 
 	// what /reload does: the new pack is found and taken, then every data pack is read again

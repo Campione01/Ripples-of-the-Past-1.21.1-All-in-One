@@ -12,6 +12,7 @@ import org.jetbrains.annotations.ApiStatus;
 
 import rotp.core.core.JojoMod;
 import rotp.core.api.power.PowerAbilityScope;
+import rotp.core.api.timestop.TimeStopRestrictions;
 import rotp.core.subsystems.powerimmunity.PowerAbilitySources;
 import rotp.core.event.ModEventHooks;
 import rotp.core.event.RipplesAbilityKeyPressEvent;
@@ -89,6 +90,7 @@ public class AbilityInput {
 			return false;
 		}
 		Ability ability = abilityConditionCheck.ability;
+		if (user != null && TimeStopRestrictions.blocksAbility(user, ability)) return false;
 		ConditionCheck result = abilityConditionCheck.conditionCheck;
 		boolean canUse = result.isPositive() || inputMethod == InputMethod.HOLD && result.shouldContinueHold();
 		if (!canUse) {
@@ -133,6 +135,7 @@ public class AbilityInput {
 			BufferingState bufferingState,
 			AbilityId baseAbilityForBuffering) {
 		if (ability == null || user == null || !user.level().isClientSide() && !ZeroingSpectatorAccess.allowsInput(user, ability)) return null;
+		if (TimeStopRestrictions.blocksAbility(user, ability)) return null;
 		EntityActionInputState inputState = user.getData(
 				ModDataAttachmentTypes.ENTITY_ABILITY_INPUT.get());
 		if (inputState == null) {
@@ -156,7 +159,8 @@ public class AbilityInput {
 				throw new IllegalStateException(
 						"Ability key press event returned a null ability");
 			}
-			if (!level.isClientSide() && !ZeroingSpectatorAccess.allowsExecution(user, ability, inputMethod)) {
+			if (TimeStopRestrictions.blocksAbility(user, ability)
+					|| !level.isClientSide() && !ZeroingSpectatorAccess.allowsExecution(user, ability, inputMethod)) {
 				return null;
 			}
 			transaction.captureCooldown(ability);
@@ -204,6 +208,7 @@ public class AbilityInput {
 				heldInput = new HeldInputEntry(
 						keyId, inputGeneration,
 						ability.abilityId.powerClass(), action);
+				heldInput.ability = ability;
 				heldInput.abilitySource = PowerAbilitySources.id(ability.abilityId);
 				transaction.inputState.heldKeys.put(keyId, heldInput);
 			}
@@ -351,17 +356,35 @@ public class AbilityInput {
 				? ReleaseResult.STALE : ReleaseResult.IDEMPOTENT;
 	}
 
+	private static boolean canRelease(HeldInputEntry held, @Nullable LivingEntity user) {
+		// Buffered entries only drop the key. Entity actions cancel their phase without firing.
+		return held.action instanceof BufferedInputEntry || held.action instanceof EntityActionInstance
+				|| !TimeStopRestrictions.blocksAbility(user, held.ability);
+	}
+
+	// A personally frozen user lets go without effect, but a queued press is still dropped rather than replayed later.
+	private static boolean releaseTakesEffect(HeldInputEntry held, @Nullable LivingEntity user) {
+		return canRelease(held, user) && (held.action instanceof BufferedInputEntry
+				|| !rotp.core.api.time.EntityTimeRates.isPersonallyFrozen(user)
+				|| TimeStopRestrictions.blocksAbility(user, held.ability));
+	}
+
 	static boolean releaseHeldInput(
 			@Nullable HeldInputEntry heldAction,
 			@Nullable LivingEntity user,
 			Runnable releaseSync) {
 		RuntimeException failure = null;
 		try {
-			if (heldAction != null && heldAction.action != null && !rotp.core.api.time.EntityTimeRates.isPersonallyFrozen(user)) {
-				try (var stand = StandDamageContext.enter(StandDamageContext.of(heldAction.powerClass, user));
-						var use = StandAbilityFatigue.enterUse(user, heldAction.action);
-						var scope = PowerAbilityScope.open(user, heldAction.powerClass, heldAction.abilitySource, user)) {
-					heldAction.action.onKeyRelease(user);
+			if (heldAction != null && heldAction.action != null) {
+				if (releaseTakesEffect(heldAction, user)) {
+					try (var stand = StandDamageContext.enter(StandDamageContext.of(heldAction.powerClass, user));
+							var use = StandAbilityFatigue.enterUse(user, heldAction.action);
+							var scope = PowerAbilityScope.open(user, heldAction.powerClass, heldAction.abilitySource, user)) {
+						heldAction.action.onKeyRelease(user);
+					}
+				}
+				else {
+					heldAction.action.onKeyReleaseBlocked(user);
 				}
 			}
 		}
@@ -610,7 +633,8 @@ public class AbilityInput {
 			}
 			input.heldKeys.remove(entry.keyId);
 			try (var stand = StandDamageContext.enter(StandDamageContext.of(entry.powerClass, user));
-					var use = StandAbilityFatigue.enterUse(user, entry.action)) {
+					var use = StandAbilityFatigue.enterUse(user, entry.action);
+					var scope = PowerAbilityScope.open(user, entry.powerClass, entry.abilitySource, user)) {
 				entry.action.onKeyRelease(user);
 			}
 			catch (RuntimeException error) {
@@ -723,11 +747,15 @@ public class AbilityInput {
 			}
 			heldInputs.remove(entry.keyId);
 			try {
-				if (entry.action != null) {
+				if (entry.action != null && canRelease(entry, user)) {
 					try (var stand = StandDamageContext.enter(StandDamageContext.of(entry.powerClass, user));
-							var use = StandAbilityFatigue.enterUse(user, entry.action)) {
-						entry.action.onKeyRelease(user);
+							var use = StandAbilityFatigue.enterUse(user, entry.action);
+							var scope = PowerAbilityScope.open(user, entry.powerClass, entry.abilitySource, user)) {
+						entry.action.onKeyInterrupted(user);
 					}
+				}
+				else if (entry.action != null) {
+					entry.action.onKeyReleaseBlocked(user);
 				}
 			}
 			catch (RuntimeException error) {
@@ -745,16 +773,27 @@ public class AbilityInput {
 
 	@Nullable
 	public static HeldInputEntry keyPressMob(Ability ability, LivingEntity user, FriendlyByteBuf extraData, InputMethod inputMethod) {
+		forgetFinishedMobPresses(user);
 		PowerClass<?> powerClass = ability != null ? ability.abilityId.powerClass() : null;
 		Power<?> power = powerClass != null && user != null ? powerClass.get(user) : null;
 		if (power != null && AvailableAbilities.refusesRunningActionPressedAgain(power, ability)) {
 			return null;
 		}
-		short keyId = (short) pseudoKey.incrementAndGet();
+		// The user may be a player with keys of their own.
+		short keyId = InputKeyId.withoutKey(pseudoKey.incrementAndGet());
 		return keyPress(keyId, ability, user, extraData, inputMethod, 0, BufferingState.clickOnly(), null);
 	}
 	private static final AtomicInteger pseudoKey = new AtomicInteger();
-	
+
+	// Nobody lets go of a click made here: what it started would stay with its user, and its Stand with it, until the user unloads.
+	private static void forgetFinishedMobPresses(@Nullable LivingEntity user) {
+		if (user != null) {
+			user.getExistingData(ModDataAttachmentTypes.ENTITY_ABILITY_INPUT).ifPresent(input -> input.heldKeys.values()
+					.removeIf(held -> InputKeyId.isWithoutKey(held.keyId)
+							&& held.action instanceof EntityActionInstance action && action.isOver()));
+		}
+	}
+
 	public enum ReleaseResult {
 		RELEASED,
 		IDEMPOTENT,

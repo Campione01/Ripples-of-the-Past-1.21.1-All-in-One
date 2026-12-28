@@ -1,6 +1,7 @@
 package rotp.core.client.util.functions;
 
 import rotp.core.client.ClientTickHandler;
+import rotp.core.client.ClientTimeStopHandler;
 import rotp.core.client.ui.utils.BlitFloat;
 import com.mojang.blaze3d.vertex.PoseStack;
 
@@ -57,6 +58,13 @@ public class ClientUtil {
 	public static float partialTick(DeltaTracker deltaTracker, Entity entity) {
 		TickRateManager tickRateManager = Minecraft.getInstance().level.tickRateManager();
 		return deltaTracker.getGameTimeDeltaPartialTick(!tickRateManager.isEntityFrozen(entity));
+	}
+
+	/** The partial tick the entity is drawn with in the level, time stop included. */
+	public static float partialTick(Entity entity) {
+		Minecraft mc = Minecraft.getInstance();
+		boolean isEntityFrozen = entity.level().tickRateManager().isEntityFrozen(entity);
+		return ClientTimeStopHandler.getConstantEntityPartialTick(entity, mc.getTimer().getGameTimeDeltaPartialTick(!isEntityFrozen));
 	}
 	
 	public static float getTime(boolean worksInPauseToo) {

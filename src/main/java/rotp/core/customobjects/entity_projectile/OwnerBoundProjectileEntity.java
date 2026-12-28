@@ -7,6 +7,8 @@ import java.util.Optional;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.damage.LimitBreakingHits;
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.time.EntityTimeRates;
 import rotp.core.client.ClientProxy;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -58,7 +60,10 @@ public abstract class OwnerBoundProjectileEntity extends ModdedProjectileEntity 
 	public void tick() {
 		ownerTimeStep = nextOwnerTimeStep();
 		ownerTicks += ownerTimeStep;
-		Entity owner = getOwner();
+		LivingEntity owner = getOwner();
+		if (!level().isClientSide() && owner != null && owner.isAlive() && followsOwnerSize()) {
+			updateOwnerSize(owner);
+		}
 		if (owner != null && shouldFollowOwner()) {
 			Vec3 offset = ownerOffset();
 			setPos(owner.getX() + offset.x, owner.getY() + offset.y, owner.getZ() + offset.z);
@@ -183,6 +188,11 @@ public abstract class OwnerBoundProjectileEntity extends ModdedProjectileEntity 
 	 */
 	protected abstract boolean shouldFollowOwner();
 
+	/** Attached limbs and strings follow the owner even while their tip moves independently. */
+	protected boolean followsOwnerSize() {
+		return true;
+	}
+
 	/**
 	 * @return offset from the owner's position. Default zero (sticks to owner exactly).
 	 */
@@ -253,7 +263,7 @@ public abstract class OwnerBoundProjectileEntity extends ModdedProjectileEntity 
 		double minDistanceSqr = ray.lengthSqr();
 		double inflation = getBbWidth() / 2.0D;
 		List<EntityHitResult> hits = new ArrayList<>();
-		for (Entity target : level().getEntities(this, rayBox, this::canHitEntity)) {
+		for (Entity target : TargetContacts.candidates(level(), this, rayBox, this::canHitEntity)) {
 			AABB targetBox = target.getBoundingBox().inflate(target.getPickRadius() + inflation);
 			Optional<Vec3> clip = targetBox.clip(start, end);
 			if (targetBox.contains(start)) {
@@ -295,7 +305,8 @@ public abstract class OwnerBoundProjectileEntity extends ModdedProjectileEntity 
 	@Override
 	protected boolean hurtTarget(Entity target, DamageSource dmgSource, float dmgAmount) {
 		return shouldHurtThroughInvulTicks() ? super.hurtTarget(target, dmgSource, dmgAmount)
-				: DamageUtil.hurtRespectingCooldown(target, dmgSource, dmgAmount);
+				: LimitBreakingHits.withStandVisibility(dmgSource,
+						() -> DamageUtil.hurtRespectingCooldown(target, dmgSource, dmgAmount));
 	}
 
 	@Override

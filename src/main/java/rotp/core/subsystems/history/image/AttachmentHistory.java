@@ -24,6 +24,8 @@ import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import rotp.core.api.history.HistoryPreservation;
 import rotp.core.mixin.history.AttachmentHolderHistoryAccessor;
 import rotp.core.mixin.history.AttachmentTypeHistoryAccessor;
+import rotp.core.subsystems.history.copy.ForeignCode;
+import rotp.core.util.mod.LogOnce;
 
 /** Selective attachment capture and preservation for history. */
 public final class AttachmentHistory {
@@ -41,14 +43,11 @@ public final class AttachmentHistory {
 			if (key == null || keep.test(key.toString())) {
 				continue;
 			}
-			try {
-				Tag value = write(entry.getKey(), entry.getValue(), registries);
-				if (value != null) {
-					captured.put(key.toString(), value);
-				}
-			}
-			catch (Exception exception) {
-				LOGGER.warn("History could not sample attachment {}", key, exception);
+			Tag value = ForeignCode.get(() -> write(entry.getKey(), entry.getValue(), registries),
+					failure -> LogOnce.warn(LOGGER, entry.getKey(),
+							"World history: the attachment {} cannot be saved and is left out", key, failure));
+			if (value != null) {
+				captured.put(key.toString(), value);
 			}
 		}
 		return captured.isEmpty() ? null : captured;
@@ -111,10 +110,25 @@ public final class AttachmentHistory {
 				HistoryPreservation::isPlayerAttachmentKept);
 	}
 
+	/** Of these attachments, named by their IDs, the current values count, the absence of one included. */
+	public static void keepCurrent(CompoundTag historical, CompoundTag current, Set<String> ids) {
+		mergeKept(historical, current.getCompound(KEY), ids::contains);
+	}
+
 	/** Only kept values are written when an entity leaves memory. */
 	@Nullable
 	public static CompoundTag sampleKeptEntityData(Entity entity) {
 		return sample(entity, entity.registryAccess(), id -> !HistoryPreservation.isEntityAttachmentKept(id));
+	}
+
+	/**
+	 * The kept values in an entity's saved data, in the form {@link #keepEntityData} takes as the last observed ones; null
+	 * if there are none.
+	 */
+	@Nullable
+	public static TagBytes keptEntityData(CompoundTag saved) {
+		CompoundTag kept = omitKept(saved.getCompound(KEY).copy(), id -> !HistoryPreservation.isEntityAttachmentKept(id));
+		return kept != null ? TagBytes.of(kept) : null;
 	}
 
 	public static void keepEntityData(CompoundTag historical, @Nullable CompoundTag current,

@@ -47,9 +47,9 @@ public final class AnimationLoaderForeignFilesSmokeTest {
 
 	private static final String VALID_CLIP = """
 			{ "animation_length": 0.5, "bones": { "body": { "rotation": { "0.0": [0, 0, 0], "0.5": [10, 0, 0] } } } }""";
-	/** Bedrock's uniform scalar scale, which the Gecko keyframe parser does not read. */
+	/** A keyframe with no value, which neither Bedrock nor GeckoLib reads (a scalar scale was the example until R775 read it). */
 	private static final String UNREADABLE_CLIP = """
-			{ "animation_length": 0.5, "bones": { "body": { "scale": 1 } } }""";
+			{ "animation_length": 0.5, "bones": { "body": { "rotation": { "0.0": { "lerp_mode": "linear" } } } } }""";
 
 	public static void main(String[] args) {
 		KeyframesMolangEngine.init();

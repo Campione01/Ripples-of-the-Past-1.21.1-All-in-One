@@ -72,7 +72,7 @@ public final class StandMovesInStoppedTimeGameTests {
 		return entity instanceof StandEntity stand && stand.getUser() != null && stand.getUser().getTags().contains(FREE_STAND);
 	}
 
-	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	@GameTest(template = "empty", batch = GameTestBatches.ABSOLUTE_TIME_STOP)
 	public static void anAbsoluteStopHoldsTheUserOfAStandItLeavesFree(GameTestHelper helper) {
 		try (Scene scene = new Scene(helper)) {
 			Actor user = scene.actor(true);
@@ -91,7 +91,7 @@ public final class StandMovesInStoppedTimeGameTests {
 		helper.succeed();
 	}
 
-	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	@GameTest(template = "empty", batch = GameTestBatches.ABSOLUTE_TIME_STOP)
 	public static void aHeldUserSeesThroughAStandHeControlsThatMovesInTheStop(GameTestHelper helper) {
 		ModConfigSpec.ConfigValue<Boolean> allowView = viewConfig();
 		boolean previous = allowView.get();
@@ -135,7 +135,7 @@ public final class StandMovesInStoppedTimeGameTests {
 		helper.succeed();
 	}
 
-	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	@GameTest(template = "empty", batch = GameTestBatches.ABSOLUTE_TIME_STOP)
 	public static void aHeldUsersStandKeepsItsAbilitiesWhileItMovesInTheStop(GameTestHelper helper) {
 		try (Scene scene = new Scene(helper)) {
 			Actor user = scene.actor(true);
@@ -278,7 +278,7 @@ public final class StandMovesInStoppedTimeGameTests {
 			}
 			ArmorStand stopper = new ArmorStand(level, position.x, position.y, position.z);
 			stoppers.add(stopper);
-			return putStop(true, stopper.getId(), stopper.getId());
+			return putStop(absolute, stopper.getId(), stopper.getId());
 		}
 
 		private Instance putStop(boolean absolute, int id, int userId) {

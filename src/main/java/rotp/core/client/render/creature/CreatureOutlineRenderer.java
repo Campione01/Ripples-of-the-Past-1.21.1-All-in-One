@@ -13,6 +13,7 @@ import javax.annotation.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fStack;
 import org.joml.Vector4f;
+import org.lwjgl.system.MemoryStack;
 import org.slf4j.Logger;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
@@ -66,8 +67,8 @@ import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
  * <li>At AFTER_ENTITIES the world's camera matrices are kept.</li>
  * <li>In a GUI layer under all others, so after the world is finished (by an Iris shader pack too, which owns the
  * world's targets until then), the creatures of one colour are drawn again by their own renderers into a private target,
- * with those matrices and no depth test against the world, and every pixel within the outline's width of their
- * silhouette but outside it is painted on the main target by the creature_outline shader, inside their screen rectangle
+ * with those matrices and no depth test against the world, and the creature_outline shader paints around their
+ * silhouette on the main target the line the game itself draws around a glowing being, inside their screen rectangle
  * only; then the next colour.</li>
  * </ol>
  * The beings marked for the local player alone (ClientTargetMarks: what his scouts spotted) are outlined the same way, in
@@ -80,9 +81,8 @@ public final class CreatureOutlineRenderer {
 	private static final Logger LOGGER = LogUtils.getLogger();
 	private static final int BUFFER_BYTES = 262144;
 	private static final double MAX_DISTANCE = 96.0D;
-	private static final int OUTLINE_PIXELS_AT_1080 = 2;
-	private static final int MIN_OUTLINE_PIXELS = 1;
-	private static final int MAX_OUTLINE_PIXELS = 6;
+	/** How far outside the silhouette the line can reach: one pixel of edge and two of the game's blur. */
+	private static final int OUTLINE_REACH_PIXELS = 3;
 	private static final Matrix4f VIEW = new Matrix4f();
 	private static final Matrix4f PROJECTION = new Matrix4f();
 	private static final Map<RenderType, RenderType> REDIRECTS = new IdentityHashMap<>();
@@ -296,9 +296,7 @@ public final class CreatureOutlineRenderer {
 		RenderSystem.disableDepthTest();
 		RenderSystem.depthMask(false);
 		RenderSystem.disableCull();
-		int pixels = outlinePixels(main.height);
 		outline.safeGetUniform("TexelSize").set(1.0F / target.width, 1.0F / target.height);
-		outline.safeGetUniform("Radius").set((float) pixels);
 		outline.safeGetUniform("OutlineColor").set((rgb >> 16 & 0xFF) / 255.0F, (rgb >> 8 & 0xFF) / 255.0F,
 				(rgb & 0xFF) / 255.0F, 1.0F);
 		RenderSystem.setShader(() -> outline);
@@ -306,8 +304,8 @@ public final class CreatureOutlineRenderer {
 		modelView.identity();
 		RenderSystem.applyModelViewMatrix();
 		RenderSystem.setProjectionMatrix(new Matrix4f(), VertexSorting.ORTHOGRAPHIC_Z);
-		float padU = (pixels + 1.0F) / target.width;
-		float padV = (pixels + 1.0F) / target.height;
+		float padU = (OUTLINE_REACH_PIXELS + 1.0F) / target.width;
+		float padV = (OUTLINE_REACH_PIXELS + 1.0F) / target.height;
 		float minU = Mth.clamp(rect.minU - padU, 0.0F, 1.0F);
 		float minV = Mth.clamp(rect.minV - padV, 0.0F, 1.0F);
 		float maxU = Mth.clamp(rect.maxU + padU, 0.0F, 1.0F);
@@ -318,11 +316,6 @@ public final class CreatureOutlineRenderer {
 		builder.addVertex(maxU * 2.0F - 1.0F, maxV * 2.0F - 1.0F, 0.0F).setUv(maxU, maxV);
 		builder.addVertex(minU * 2.0F - 1.0F, maxV * 2.0F - 1.0F, 0.0F).setUv(minU, maxV);
 		BufferUploader.drawWithShader(builder.buildOrThrow());
-	}
-
-	static int outlinePixels(int framebufferHeight) {
-		int pixels = Math.round(OUTLINE_PIXELS_AT_1080 * Math.max(framebufferHeight, 1) / 1080.0F);
-		return Math.max(MIN_OUTLINE_PIXELS, Math.min(MAX_OUTLINE_PIXELS, pixels));
 	}
 
 	/** The screen rectangle, in framebuffer UV, the outlined creatures' boxes project to. */
@@ -420,6 +413,14 @@ public final class CreatureOutlineRenderer {
 		@Override
 		public VertexConsumer setNormal(float normalX, float normalY, float normalZ) {
 			return this;
+		}
+
+		// Sodium's VertexBufferWriter, which the core's mixin plugin adds to this class when Sodium is present; its raw
+		// writes are dropped as the vertex-by-vertex ones are (sodium$-prefixed in newer Sodium, plain in older).
+		public void sodium$push(MemoryStack stack, long pointer, int count, VertexFormat format) {
+		}
+
+		public void push(MemoryStack stack, long pointer, int count, VertexFormat format) {
 		}
 	}
 }

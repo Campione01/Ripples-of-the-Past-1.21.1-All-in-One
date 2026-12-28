@@ -21,12 +21,12 @@ import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
-import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
 import rotp.core.subsystems.target.ActionTargetRange;
+import rotp.core.subsystems.target.StandPrecisionRay;
 import rotp.core.impl.powers.vampirism.VampirismUtil;
 import rotp.core.impl.powers.vampirism.abilities.VampirismBloodDrainAbility;
 import rotp.core.impl.powers.vampirism.entity.HungryZombieEntity;
@@ -66,7 +66,7 @@ public class ZombieDevourAbility extends ZombieActionAbility {
 		LivingEntity target = getDevourTarget(user);
 		if (target == null) {
 			// 1.16 Action.checkRangeAndTarget; a running hold only pauses (actionTick)
-			return ActionTargetRange.isEntityTargetOutOfRange(user, getAimTarget(user.level(), user), MAX_RANGE_SQ_ENTITY_TARGET)
+			return ActionTargetRange.isEntityTargetOutOfRange(user, getAimTarget(user.level(), user), devourRangeSq(user))
 					? ConditionCheck.createNegative("target_too_far") : ConditionCheck.NEGATIVE;
 		}
 		if (!canDevour(target)) {
@@ -192,11 +192,15 @@ public class ZombieDevourAbility extends ZombieActionAbility {
 		return getDevourTarget(user, getAimTarget(user.level(), user));
 	}
 
+	private static double devourRangeSq(LivingEntity user) {
+		return ActionTargetRange.scaledRangeSq(user, MAX_RANGE_SQ_ENTITY_TARGET);
+	}
+
 	private static LivingEntity getDevourTarget(LivingEntity user, ActionTarget target) {
 		if (target.getType() == TargetType.ENTITY) {
 			Entity entity = target.getMainEntity();
 			if (entity instanceof LivingEntity livingTarget && livingTarget.isAlive()
-					&& ActionTargetRange.isEntityWithinRange(user, livingTarget, MAX_RANGE_SQ_ENTITY_TARGET)) {
+					&& ActionTargetRange.isEntityWithinRange(user, livingTarget, devourRangeSq(user))) {
 				return livingTarget;
 			}
 		}
@@ -204,7 +208,7 @@ public class ZombieDevourAbility extends ZombieActionAbility {
 	}
 
 	private static ActionTarget getAimTarget(Level level, LivingEntity user) {
-		return LivingComponentAction.getAimTarget(user);
+		return StandPrecisionRay.powerPickBySize(user);
 	}
 
 	private static void drainPerform(Level level, LivingEntity user, LivingEntity target) {

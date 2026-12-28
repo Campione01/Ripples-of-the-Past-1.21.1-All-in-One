@@ -8,6 +8,10 @@ import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
+import rotp.core.subsystems.timestop.TimeStopRedstoneHold;
+
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.neoforge.attachment.AttachmentType;
@@ -43,6 +47,9 @@ public final class AttachmentRestore {
 				sync(holder, toRead.getAllKeys());
 				changed = true;
 			}
+		}
+		if (changed && holder instanceof LevelChunk chunk && chunk.getLevel() instanceof ServerLevel level) {
+			TimeStopRedstoneHold.reindex(level, chunk);
 		}
 		return changed;
 	}

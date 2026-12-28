@@ -13,6 +13,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 import javax.annotation.Nullable;
@@ -24,6 +25,7 @@ import rotp.core.JojoModConfig;
 import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.stand.StandPowerTransitions.MutationQuery;
+import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.api.stand.StandUniquenessApi.FixedStandMobPolicy;
 import rotp.core.api.stand.StandUniquenessApi.MobRuleScope;
 import rotp.core.api.stand.StandUniquenessApi.MobStandSource;
@@ -37,7 +39,9 @@ import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.StandUtil.AwakeningRoll;
+import rotp.core.powersystem.standpower.slots.StandSlotHolder;
 import rotp.core.powersystem.standpower.type.StandType;
+import rotp.core.subsystems.ServerDuplicateCounter.StandHolders;
 import rotp.core.subsystems.uniqueness.PlayerStandRegistry.Holding;
 import rotp.core.subsystems.uniqueness.PlayerStandRegistry.Reservation;
 import rotp.core.subsystems.uniqueness.PlayerStandRegistry.Snapshot;
@@ -64,6 +68,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.attachment.AttachmentHolder;
+import net.neoforged.neoforge.attachment.AttachmentType;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.event.AddReloadListenerEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
@@ -99,6 +104,12 @@ public final class StandUniqueness {
 		};
 	}
 
+	/** Whether rule 2 lets only one player at a time have a Stand of this family, see {@link StandFamilies#identityOf}. */
+	public static boolean isOneAtATime(MinecraftServer server, ResourceLocation family) {
+		return config().uniquePlayerStands.get() && isMultiplayer(server) && StandFamilies.families().members()
+				.getOrDefault(family, List.of(family)).stream().noneMatch(StandFamilies::isExempt);
+	}
+
 	/** A player the rules count: a server player on the server's player list (by UUID, so a respawn's clone too), never a fake one. */
 	public static boolean isCounted(@Nullable Entity entity) {
 		return entity instanceof ServerPlayer player && !(entity instanceof FakePlayer)
@@ -108,11 +119,11 @@ public final class StandUniqueness {
 	/** Another player whose Stand of this family keeps it from others; null when there is none. */
 	@Nullable
 	public static UUID otherHolder(MinecraftServer server, ResourceLocation standId, @Nullable UUID except) {
-		return otherHolder(server, standId, except, false);
+		return otherHolder(server, standId, except != null ? Set.of(except) : Set.of(), false);
 	}
 
 	@Nullable
-	private static UUID otherHolder(MinecraftServer server, ResourceLocation standId, @Nullable UUID except, boolean exact) {
+	private static UUID otherHolder(MinecraftServer server, ResourceLocation standId, Set<UUID> except, boolean exact) {
 		if (StandFamilies.isExempt(standId)) {
 			return null;
 		}
@@ -121,7 +132,7 @@ public final class StandUniqueness {
 		boolean reservations = config().reservationsCountAsHeld.get();
 		long now = System.currentTimeMillis();
 		for (Map.Entry<UUID, Holding> entry : snapshot.holdings().entrySet()) {
-			if (entry.getKey().equals(except) || !blocks(entry.getKey(), entry.getValue(), snapshot, now)) {
+			if (except.contains(entry.getKey()) || !blocks(entry.getKey(), entry.getValue(), snapshot, now)) {
 				continue;
 			}
 			if (entry.getValue().heldIds(reservations).anyMatch(id -> !StandFamilies.isExempt(id)
@@ -168,7 +179,7 @@ public final class StandUniqueness {
 		if (!isMultiplayer(server) || (!exact && holdsFamily(server, player.getUUID(), standId))) {
 			return null;
 		}
-		return otherHolder(server, standId, player.getUUID(), exact);
+		return otherHolder(server, standId, Set.of(player.getUUID()), exact);
 	}
 
 	public static boolean canPlayerGain(ServerPlayer player, ResourceLocation standId) {
@@ -250,13 +261,17 @@ public final class StandUniqueness {
 		if (entity.getServer() == null) {
 			return chosen;
 		}
-		return (isFixedStandMob(entity) ? canFixedStandMobGain(entity.getServer(), chosen.getId(), MobStandSource.ARROW)
-				: canMobGain(entity.getServer(), chosen.getId(), MobStandSource.ARROW)) ? chosen : null;
+		if (isFixedStandMob(entity)) {
+			return canFixedStandMobGain(entity.getServer(), chosen.getId(), MobStandSource.ARROW) ? chosen : null;
+		}
+		return !StandUniquenessApi.isOnExcludedDisc(entity.getServer(), chosen.getId())
+				&& canMobGain(entity.getServer(), chosen.getId(), MobStandSource.ARROW) ? chosen : null;
 	}
 
-	/** Keeps the choice unless another player took it. The caller receives the fallback's actual outcome. */
+	/** Another player or a disc can take the chosen Stand while the virus runs. */
 	public static AwakeningRoll playerStandAtArrowGrant(Player player, @Nullable StandType chosen) {
-		if (chosen != null && (!(player instanceof ServerPlayer serverPlayer) || canPlayerGain(serverPlayer, chosen.getId()))) {
+		if (chosen != null && !StandUniquenessApi.isOnExcludedDisc(player.getServer(), chosen.getId())
+				&& (!(player instanceof ServerPlayer serverPlayer) || canPlayerGain(serverPlayer, chosen.getId()))) {
 			return new AwakeningRoll(Either.left(chosen), false, null);
 		}
 		return StandUtil.rollAwakening(player, player.getRandom());
@@ -379,10 +394,79 @@ public final class StandUniqueness {
 	 * yet. His name and his last-seen time stay.
 	 */
 	public static void syncOffline(MinecraftServer server, UUID player, CompoundTag saved) {
-		ResourceLocation attachment = NeoForgeRegistries.ATTACHMENT_TYPES.getKey(ModDataAttachmentTypes.STAND_POWER.get());
-		if (!HistoryPreservation.isPlayerAttachmentKept(String.valueOf(attachment))) {
+		if (!HistoryPreservation.isPlayerAttachmentKept(savedKey(ModDataAttachmentTypes.STAND_POWER.get()))) {
 			rederive(server, PlayerStandRegistry.get(server), player, saved, System.currentTimeMillis());
 		}
+	}
+
+	/**
+	 * Puts back the entry of an offline player whom a rewind of the whole world leaves as they are: it goes back with
+	 * the world's saved data, and what the player holds does not.
+	 *
+	 * @param before their entry right before the rewind; null for none
+	 */
+	public static void keepOffline(MinecraftServer server, UUID player, @Nullable Holding before) {
+		PlayerStandRegistry.get(server).replace(player, before);
+	}
+
+	/**
+	 * Takes Stands out of the saved data of a creature or a player.
+	 *
+	 * @param saved   the data, which is changed
+	 * @param present what they are now, as saved: a Stand they still have is not asked about. Null for one who is gone
+	 * @param which   asked with the id of each Stand
+	 * @return whether a Stand was taken out
+	 */
+	public static boolean takeStandsOut(CompoundTag saved, @Nullable CompoundTag present,
+			Predicate<ResourceLocation> which) {
+		Set<ResourceLocation> kept = present != null ? savedStands(present) : Set.of();
+		Predicate<CompoundTag> goes = power -> {
+			ResourceLocation standId = standId(power.getCompound("StandInstance"));
+			return standId != null && !kept.contains(standId) && which.test(standId);
+		};
+		CompoundTag power = savedAttachment(saved, ModDataAttachmentTypes.STAND_POWER.get());
+		boolean own = goes.test(power);
+		if (own) {
+			StandPower.takeStandOut(power);
+		}
+		boolean extra = StandSlotHolder.takeStandsOut(savedAttachment(saved, ModDataAttachmentTypes.STAND_SLOTS.get()), goes);
+		return own || extra;
+	}
+
+	/** The Stands in the saved data of a creature or a player, by id, those in extra slots too. */
+	public static Set<ResourceLocation> savedStands(CompoundTag saved) {
+		Set<ResourceLocation> stands = new LinkedHashSet<>();
+		List<CompoundTag> powers = new ArrayList<>(
+				StandSlotHolder.savedPowers(savedAttachment(saved, ModDataAttachmentTypes.STAND_SLOTS.get())));
+		powers.add(savedAttachment(saved, ModDataAttachmentTypes.STAND_POWER.get()));
+		for (CompoundTag power : powers) {
+			ResourceLocation standId = standId(power.getCompound("StandInstance"));
+			if (standId != null) {
+				stands.add(standId);
+			}
+		}
+		return stands;
+	}
+
+	private static CompoundTag savedAttachment(CompoundTag saved, AttachmentType<?> attachment) {
+		return saved.getCompound(AttachmentHolder.ATTACHMENTS_NBT_KEY).getCompound(savedKey(attachment));
+	}
+
+	private static String savedKey(AttachmentType<?> attachment) {
+		return String.valueOf(NeoForgeRegistries.ATTACHMENT_TYPES.getKey(attachment));
+	}
+
+	/**
+	 * Whether a disc or a player has this Stand or a form of it, so that nobody else can be given it again.
+	 *
+	 * @param leaving discs and players, by id, that do not count: they will have it no more once what the caller is about
+	 *                to do is done
+	 */
+	public static boolean isHeldElsewhere(MinecraftServer server, ResourceLocation standId, Set<UUID> leaving) {
+		ResourceLocation identity = StandFamilies.identityOf(standId);
+		return StandHolders.get(server).standsOnDiscs(leaving).stream()
+				.anyMatch(id -> StandFamilies.identityOf(id).equals(identity))
+				|| otherHolder(server, standId, leaving, false) != null;
 	}
 
 	/**
@@ -446,8 +530,8 @@ public final class StandUniqueness {
 
 	/** The Stands a saved player file holds, as sync reads them from a live power. */
 	private static void rederive(MinecraftServer server, PlayerStandRegistry registry, UUID player, CompoundTag saved, long fileTime) {
-		ResourceLocation attachment = NeoForgeRegistries.ATTACHMENT_TYPES.getKey(ModDataAttachmentTypes.STAND_POWER.get());
-		CompoundTag power = saved.getCompound(AttachmentHolder.ATTACHMENTS_NBT_KEY).getCompound(String.valueOf(attachment));
+		CompoundTag power = saved.getCompound(AttachmentHolder.ATTACHMENTS_NBT_KEY)
+				.getCompound(savedKey(ModDataAttachmentTypes.STAND_POWER.get()));
 		ResourceLocation equipped = standId(power.getCompound("StandInstance"));
 		ResourceLocation loanReserved = standId(power.getCompound("TemporaryStandLoan").getCompound("OriginalStand"));
 		// saved on the death screen with a Stand that does not stay: it is gone at the respawn

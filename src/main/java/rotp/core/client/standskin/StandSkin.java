@@ -27,6 +27,7 @@ import rotp.core.core.JojoRegistries;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.StoryPart;
 
+import net.minecraft.ChatFormatting;
 import net.minecraft.Util;
 import net.minecraft.client.model.Model;
 import net.minecraft.client.model.geom.builders.LayerDefinition;
@@ -48,6 +49,7 @@ public class StandSkin {
 	public final Optional<ResourceLocation> nonDefaultId;
 	protected final ResourcePathChecker standTexture;
 	protected final OptionalInt color;
+	protected OptionalInt textOnWhite = OptionalInt.empty();
 	protected final Optional<ResourceLocation> storyPart;
 	
 	protected Map<ResourceLocation, LayerDefinition> models = new HashMap<>();
@@ -61,6 +63,7 @@ public class StandSkin {
 	protected float[] renderScale;
 	private boolean surfaceTranslucency = true;
 	@Nullable private float[] headLookLimit;
+	@Nullable private Float headChestLimit;
 	@Nullable private Boolean drawsAura;
 	private List<String> authors = List.of();
 
@@ -171,6 +174,29 @@ public class StandSkin {
 		return null;
 	}
 
+	protected void withHeadChestLimit(@Nullable Float limit) {
+		this.headChestLimit = limit;
+	}
+
+	/** Degrees the head may turn away from the chest to either side, the rest turns the body; null for no limit. A skin without its own takes the default skin's. */
+	@Nullable
+	public Float getHeadChestLimit() {
+		if (headChestLimit != null) {
+			return headChestLimit;
+		}
+		return this != defaultSkin && defaultSkin != null ? defaultSkin.headChestLimit : null;
+	}
+
+	/** "head_chest_limit": 60 in skin.json, for a model whose clips already twist the head away from the chest. */
+	@Nullable
+	public static Float headChestLimitFrom(com.google.gson.JsonObject skinInfo) {
+		if (skinInfo.get("head_chest_limit") instanceof com.google.gson.JsonPrimitive limit && limit.isNumber()) {
+			float degrees = Math.abs(limit.getAsFloat());
+			return Float.isFinite(degrees) ? degrees : null;
+		}
+		return null;
+	}
+
 	protected void withAuthors(List<String> authors) {
 		this.authors = authors;
 	}
@@ -179,9 +205,16 @@ public class StandSkin {
 		return authors;
 	}
 
-	/** The optional "authors" of a skin.json, an array of names. Credit is no reason to refuse a skin: what is no name is left out. */
+	/**
+	 * The optional "authors" of a skin.json: an array of names, or one string as the official skins write it. Credit is no
+	 * reason to refuse a skin: what is no name is left out.
+	 */
 	public static List<String> authorsFrom(com.google.gson.JsonObject skinInfo) {
-		if (!(skinInfo.get("authors") instanceof com.google.gson.JsonArray names)) {
+		com.google.gson.JsonElement given = skinInfo.get("authors");
+		if (given != null && given.isJsonPrimitive() && given.getAsJsonPrimitive().isString()) {
+			return given.getAsString().isBlank() ? List.of() : List.of(given.getAsString().trim());
+		}
+		if (!(given instanceof com.google.gson.JsonArray names)) {
 			return List.of();
 		}
 		List<String> authors = new ArrayList<>(names.size());
@@ -230,6 +263,29 @@ public class StandSkin {
 			return defaultSkin.color.getAsInt();
 		}
 		return 0xffffff;
+	}
+
+	protected void withTextOnWhite(OptionalInt textOnWhite) {
+		this.textOnWhite = textOnWhite;
+	}
+
+	/** The skin's colour for its name on the classic skins tab's white paper, as the official skin.json gives it. */
+	public int textOnWhite() {
+		if (this.textOnWhite.isPresent()) {
+			return this.textOnWhite.getAsInt();
+		}
+		if (this != defaultSkin && defaultSkin != null && defaultSkin.textOnWhite.isPresent()) {
+			return defaultSkin.textOnWhite.getAsInt();
+		}
+		return StandSkinColors.NONE.textOnWhite();
+	}
+
+	/** The skin's own "stand_skin.desc" line (official skin language files), or null for a skin that has none. */
+	@Nullable
+	public Component description() {
+		String description = getOwnTranslation("stand_skin.desc");
+		return description != null && !description.isBlank()
+				? Component.literal(description).withStyle(ChatFormatting.DARK_GRAY) : null;
 	}
 	
 	@Nullable

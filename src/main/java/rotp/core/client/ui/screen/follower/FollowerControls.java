@@ -26,17 +26,18 @@ import rotp.core.api.creature.OrderView;
 import rotp.core.api.creature.Stance;
 import rotp.core.client.creature.ClientFollowerRoster;
 import rotp.core.client.ui.utils.HoverTip;
-import rotp.core.config.client.screen.PaperKit;
 import rotp.core.impl.stands.goldexperience.GoldExperienceOrders;
 import rotp.core.network.c2s.ClFollowerPanelPacket;
 import rotp.core.network.s2c.TrFollowerRosterPacket;
 import rotp.core.network.s2c.TrFollowerRosterPacket.Aimed;
 import rotp.core.powersystem.standpower.StandPower;
 
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.core.BlockPos;
 import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.locale.Language;
@@ -59,6 +60,8 @@ import net.neoforged.neoforge.network.PacketDistributor;
  */
 final class FollowerControls {
 	static final String TEXT = "jojo_ripples.followers.";
+	/** The buttons' height: vanilla's, as the Hamon windows' controls. */
+	static final int HEIGHT = 20;
 
 	private final Runnable changed;
 	private final Runnable ask;
@@ -448,15 +451,18 @@ final class FollowerControls {
 		return rows.stream().map(FollowerRow::id).limit(CreatureOrders.MAX_CREATURES_PER_ORDER).toList();
 	}
 
+	/** Asks the server for something the player pressed. */
 	static void send(ClFollowerPanelPacket packet) {
+		ClientFollowerRoster.dropNotice();
 		PacketDistributor.sendToServer(packet);
 	}
 
+	/** Vanilla's button, as the Hamon windows' controls. */
 	static AbstractWidget button(Font font, Component label, Runnable press) {
-		return new PaperKit.Action(0, 0, font.width(label) + 12, PaperKit.CONTROL_HEIGHT, label, press);
+		return Button.builder(label, pressed -> press.run()).bounds(0, 0, font.width(label) + 12, HEIGHT).build();
 	}
 
-	/** One of a set of choices: pressed in while it is in force. */
+	/** One of a set of choices: greyed while it is in force. */
 	static AbstractWidget choice(Font font, Component label, boolean chosen, Runnable press) {
 		return new FollowerChoiceButton(font.width(label) + 12, label, chosen, press);
 	}
@@ -480,7 +486,7 @@ final class FollowerControls {
 			widget.setWidth(Math.min(widget.getWidth(), right - x));
 			if (cursor + widget.getWidth() > right && cursor > x) {
 				cursor = x;
-				y += PaperKit.CONTROL_HEIGHT + 2;
+				y += HEIGHT + 2;
 			}
 			if (place) {
 				widget.setPosition(cursor, y);
@@ -488,7 +494,7 @@ final class FollowerControls {
 			}
 			cursor += widget.getWidth() + 3;
 		}
-		return y - top + PaperKit.CONTROL_HEIGHT;
+		return y - top + HEIGHT;
 	}
 
 	/** An order's name and its named mode, with the seconds left while it has a time (no countdown for an unlimited one). */
@@ -540,13 +546,13 @@ final class FollowerControls {
 		if (!isDefault) {
 			return description;
 		}
-		Component marker = Component.translatable(TEXT + "mode_default").withColor(PaperKit.INK_FAINT & 0xFFFFFF);
+		Component marker = Component.translatable(TEXT + "mode_default").withStyle(ChatFormatting.GRAY);
 		return description != null ? Component.empty().append(description).append("\n").append(marker) : marker;
 	}
 
-	/** A button's tooltip in the paper's ink (the panels draw their tooltips on paper: FollowerTooltips). */
+	/** A button's tooltip, vanilla's. */
 	static Tooltip tip(Component text) {
-		return Tooltip.create(FollowerTooltips.ink(text));
+		return Tooltip.create(text);
 	}
 
 	// what an order does goes in the hover box: the button is its own item

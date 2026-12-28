@@ -43,6 +43,7 @@ public final class HudIndicatorsGameTests {
 	private static final String HUD = "rotp/core/client/ui/hud_power/PowerHud";
 	private static final String STAND_UTIL = "rotp/core/powersystem/standpower/StandUtil.";
 	private static final String STAND_ENTITY = "rotp/core/powersystem/standpower/entity/StandEntity.";
+	private static final String BARS = "rotp/core/client/ui/hud_power/";
 	private static final String FILL = "net/minecraft/client/gui/GuiGraphics.fill(";
 
 	private HudIndicatorsGameTests() {}
@@ -138,10 +139,24 @@ public final class HudIndicatorsGameTests {
 				"The HUD tick no longer counts the stamina flash");
 		helper.assertTrue(calls(codeRefs(helper, HUD + "$Stamina", "tickDebuffHighlight"), STAND_UTIL + "showsStaminaDebuff("),
 				"The stamina flash no longer follows StandUtil.showsStaminaDebuff");
+		helper.assertTrue(calls(codeRefs(helper, HUD, "tickHamonNoEnergyFeedback"), HUD + "$AbilityHud.tickBarMotion("),
+				"The HUD tick no longer moves the bars' motion cues");
 		Set<String> render = codeRefs(helper, HUD + "$Stamina", "renderElement");
-		helper.assertTrue(render.contains(HUD + "$Stamina.debuffHighlightTicks:I"), "The stamina bar no longer reads the flash ticks");
-		helper.assertTrue(calls(render, "rotp/core/client/util/functions/ClientUtil.getHighlightAlpha(") && calls(render, FILL)
-				&& render.contains("#" + 0xFF0000), "The stamina bar no longer draws the pulsing red fill");
+		// R775 look: low stamina turns the bar's emblem red and cracks the fill, with no flash over it
+		helper.assertTrue(calls(render, BARS + "BarLook.low(") && calls(render, HUD + ".renderBar(")
+				&& calls(codeRefs(helper, HUD, "renderBar"), BARS + "AbilityBars.render("),
+				"The stamina bar no longer shows that it is low");
+		Set<String> hamon = codeRefs(helper, HUD + "$HamonEnergy", "renderElement");
+		helper.assertTrue(calls(hamon, BARS + "BarMotion.flashLit(") && calls(hamon, BARS + "BarLook.alert("),
+				"The Hamon bar no longer pulses when an ability lacks energy");
+		// the classic look keeps ROTP's pulse: a red box over the fill, under the scale
+		helper.assertTrue(calls(render, "rotp/core/client/ui/UiLook.classic(") && calls(render, HUD + "$Stamina.renderClassic("),
+				"The stamina bar no longer draws the classic look when it is chosen");
+		Set<String> classic = codeRefs(helper, HUD + "$Stamina", "renderClassic");
+		helper.assertTrue(classic.contains(HUD + "$Stamina.debuffHighlightTicks:I")
+				&& calls(classic, "rotp/core/client/util/functions/ClientUtil.getHighlightAlpha(") && calls(classic, FILL)
+				&& classic.contains("#" + 0xFF0000) && calls(classic, BARS + "Bars.renderHorizontalBar("),
+				"The classic stamina bar no longer draws the pulsing red fill");
 		helper.succeed();
 	}
 
@@ -194,7 +209,7 @@ public final class HudIndicatorsGameTests {
 		helper.succeed();
 	}
 
-	private static boolean calls(Set<String> refs, String prefix) {
+	static boolean calls(Set<String> refs, String prefix) {
 		for (String ref : refs) {
 			if (ref.startsWith(prefix)) {
 				return true;
@@ -214,7 +229,7 @@ public final class HudIndicatorsGameTests {
 	}
 
 	// refs in the code of every method with this name: owner.name+desc, fields owner.name:desc, ldc "text" and #int
-	private static Set<String> codeRefs(GameTestHelper helper, String className, String method) {
+	static Set<String> codeRefs(GameTestHelper helper, String className, String method) {
 		String path = className + ".class";
 		InputStream raw = HudIndicatorsGameTests.class.getResourceAsStream("/" + path);
 		if (raw == null) {

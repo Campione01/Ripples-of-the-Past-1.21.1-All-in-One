@@ -52,6 +52,7 @@ public final class StandAuraLayer<
         if (!settings.enabled
                 || EntityMaskPostEffect.isCapturePass()
                 || state == null
+                || state.drawsArmsAlone()
                 || state.alpha <= 0.0F
                 || state.isInvisibleToPlayer
                         && !state.visibleForSpectator) {
@@ -67,6 +68,7 @@ public final class StandAuraLayer<
         float alpha = state.visualContext != null
                 ? state.visualContext.effectiveAlpha()
                 : state.alpha;
+        alpha *= decision.strength();
         if (alpha <= 0.0F) {
             return;
         }
@@ -108,7 +110,7 @@ public final class StandAuraLayer<
         MultiBufferSource alphaBuffer =
                 AlphaMultiBufferSource.wrap(buffer, fallbackAlpha);
         VertexConsumer consumer = alphaBuffer.getBuffer(
-                ModRenderTypes.standTranslucent(texture));
+                ModRenderTypes.standTranslucent(texture, false));
         for (int pass = 0; pass < passes; pass++) {
             float shellScale = StandAuraShellStyle.scale(
                     pass, passes, width);

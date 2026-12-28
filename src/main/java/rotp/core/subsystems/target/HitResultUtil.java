@@ -2,12 +2,14 @@ package rotp.core.subsystems.target;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.perception.PerceptionBlockers;
 import rotp.core.api.stand.StandSkillWalls;
 import rotp.core.util.functions.AABBUtil;
@@ -95,17 +97,30 @@ public class HitResultUtil {
 	public static List<ActionTarget> clipMultipleEntities(Vec3 startingPos, Vec3 directionVec, double entityMaxRange, 
 			Level level, @Nullable Entity aiming, @Nullable Predicate<Entity> entityFilter, 
 			double rayTraceInflate, double standPrecision) {
+		return clipContacts(startingPos, directionVec, entityMaxRange, level, aiming, entityFilter,
+				rayTraceInflate, standPrecision, target -> true);
+	}
+
+	static List<ActionTarget> clipContacts(Vec3 startingPos, Vec3 directionVec, double entityMaxRange,
+			Level level, @Nullable Entity aiming, @Nullable Predicate<Entity> entityFilter,
+			double rayTraceInflate, double standPrecision, Predicate<ActionTarget> visible) {
 		if (directionVec.lengthSqr() < 1.0E-7) {
 			return List.of();
 		}
 		Vec3 rayVec = directionVec.normalize().scale(entityMaxRange);
-		Vec3 endPos = startingPos.add(rayVec);
+		Vec3 requested = startingPos.add(rayVec);
+		Vec3 endPos = loadedEnd(level, startingPos, requested);
+		if (endPos == startingPos) return List.of();
+		if (endPos != requested) {
+			rayVec = endPos.subtract(startingPos);
+			entityMaxRange = rayVec.length();
+		}
 		AABB boundingBox = aiming != null ? aiming.getBoundingBox().expandTowards(rayVec).inflate(1.0D) : 
 			new AABB(startingPos, endPos).inflate(1.0D);
 		double maxDistanceSqr = entityMaxRange * entityMaxRange;
 		List<EntityClip> clippedTargets = new ArrayList<>();
 		Predicate<Entity> perceived = PerceptionBlockers.perceivedBy(aiming, entityFilter, PerceptionBlockers.Sight.AIM);
-		for (Entity potentialTarget : level.getEntities(aiming, boundingBox, e -> !e.isSpectator() && e.isPickable() && 
+		for (Entity potentialTarget : TargetContacts.candidates(level, aiming, boundingBox, e -> !e.isSpectator() && e.isPickable() &&
 				(perceived == null || perceived.test(e)))) {
 			AABB targetAABB = potentialTarget.getBoundingBox().inflate(potentialTarget.getPickRadius() + rayTraceInflate);
 			AABB precisionAABB = standPrecisionTargetHitbox(targetAABB, standPrecision);
@@ -132,8 +147,12 @@ public class HitResultUtil {
 			}
 		}
 		clippedTargets.sort(Comparator.comparingDouble(EntityClip::distanceSqr));
+		// An occluded part must not consume its body's place in the result.
+		var seen = new HashSet<Entity>();
 		return clippedTargets.stream()
 				.map(EntityClip::target)
+				.filter(visible)
+				.filter(hit -> seen.add(hit.getMainEntity()))
 				.toList();
 	}
 
@@ -213,7 +232,10 @@ public class HitResultUtil {
 
 		// raytrace entities
 		
-		Vec3 endPosEntities = startingPos.add(directionVec.x * maxRange, directionVec.y * maxRange, directionVec.z * maxRange);
+		Vec3 requested = startingPos.add(directionVec.x * maxRange, directionVec.y * maxRange, directionVec.z * maxRange);
+		Vec3 endPosEntities = loadedEnd(level, startingPos, requested);
+		if (endPosEntities == startingPos) return ActionTarget.EMPTY;
+		if (endPosEntities != requested) maxRange = startingPos.distanceTo(endPosEntities);
 		AABB boundingBox = new AABB(startingPos, endPosEntities).inflate(1.0, 1.0, 1.0);
 
 		double closestEntityDistSqr = maxRange * maxRange;
@@ -221,7 +243,7 @@ public class HitResultUtil {
 		Vec3 closestEntityPos = null;
 		AABB entityHitAABB = null;
 
-		for (Entity potentialTarget : level.getEntities(aiming, boundingBox,
+		for (Entity potentialTarget : TargetContacts.candidates(level, aiming, boundingBox,
 				PerceptionBlockers.perceivedBy(aiming, entityFilter, PerceptionBlockers.Sight.AIM))) {
 			AABB targetAABB = potentialTarget.getBoundingBox().inflate(potentialTarget.getPickRadius() + entityInflate);
 			AABB precisionAABB = standPrecisionTargetHitbox(targetAABB, standPrecision);
@@ -311,9 +333,41 @@ public class HitResultUtil {
 		return aabb;
 	}
 	
+	// Entity picks can travel farther than the block ray, even through walls. Stop at the first missing column.
+	private static Vec3 loadedEnd(Level level, Vec3 from, Vec3 to) {
+		if (level.isClientSide()) return to;
+		int x = Mth.floor(from.x) >> 4, z = Mth.floor(from.z) >> 4;
+		if (x == (Mth.floor(to.x) >> 4) && z == (Mth.floor(to.z) >> 4)) {
+			return level.getChunkSource().getChunkNow(x, z) == null ? from : to;
+		}
+		return BlockGetter.traverseBlocks(new Vec3(from.x / 16, 0, from.z / 16), new Vec3(to.x / 16, 0, to.z / 16),
+				level.getChunkSource(), (chunks, column) -> chunks.getChunkNow(column.getX(), column.getZ()) != null
+						? null : beforeColumn(from, to, column.getX(), column.getZ()), chunks -> to);
+	}
+
+	@Nullable
+	private static Vec3 beforeColumn(Vec3 from, Vec3 to, int x, int z) {
+		double dx = to.x - from.x, dz = to.z - from.z;
+		double tx = dx == 0 ? Double.NEGATIVE_INFINITY : (16.0 * (dx > 0 ? x : x + 1) - from.x) / dx;
+		double tz = dz == 0 ? Double.NEGATIVE_INFINITY : (16.0 * (dz > 0 ? z : z + 1) - from.z) / dz;
+		double entry = Math.max(tx, tz);
+		// traverseBlocks probes a little behind the start, including when facing away from a border.
+		if (entry < 0 && (x != (Mth.floor(from.x) >> 4) || z != (Mth.floor(from.z) >> 4))) return null;
+		if (entry <= 0) return from;
+		if (entry > 1) return to;
+		return from.lerp(to, Math.max(0, entry - 1.0E-7 / Math.max(Math.abs(dx), Math.abs(dz))));
+	}
+
 	public static BlockHitResult clipBlocks(ClipContext blockClipCtx, Level level) {
 		return BlockGetter.traverseBlocks(blockClipCtx.getFrom(), blockClipCtx.getTo(), blockClipCtx, 
 				(ClipContext ctx, BlockPos blockPos) -> {
+					int x = blockPos.getX() >> 4, z = blockPos.getZ() >> 4;
+					if (!level.isClientSide() && level.getChunkSource().getChunkNow(x, z) == null) {
+						Vec3 end = beforeColumn(ctx.getFrom(), ctx.getTo(), x, z);
+						if (end == null) return null;
+						Vec3 back = ctx.getFrom().subtract(ctx.getTo());
+						return BlockHitResult.miss(end, Direction.getNearest(back.x, back.y, back.z), BlockPos.containing(end));
+					}
 					BlockState blockState = level.getBlockState(blockPos);
 					FluidState fluidState = level.getFluidState(blockPos);
 					Vec3 from = ctx.getFrom();

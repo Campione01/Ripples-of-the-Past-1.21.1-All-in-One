@@ -7,9 +7,17 @@ import java.util.Set;
 
 import com.mojang.datafixers.util.Pair;
 
-import rotp.core.powersystem.standpower.StandPower;
-import rotp.core.powersystem.standpower.type.StandType;
-import rotp.core.powersystem.standpower.type.SummonedStand;
+import rotp.core.api.history.EntityCopy;
+import rotp.core.api.history.HistoryPreservation;
+import rotp.core.api.history.ProofItems;
+import rotp.core.api.history.StandHands;
+import rotp.core.subsystems.history.apply.AttachmentRestore;
+import rotp.core.subsystems.history.apply.CopiedBeings;
+import rotp.core.subsystems.history.apply.StandLinks;
+import rotp.core.subsystems.history.copy.EntityCopies;
+import rotp.core.subsystems.history.copy.Leftovers;
+import rotp.core.subsystems.history.image.AttachmentHistory;
+import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.subsystems.timestop.TimeStopState;
 
 import net.minecraft.core.Holder;
@@ -27,20 +35,23 @@ import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.decoration.BlockAttachedEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 
 /**
  * A live entity's state taken and put back on the same live entity, with what the core keeps besides its saved data or
  * would lose in a plain load: for a rewind or a pull-back (Gold Experience Requiem's Return to Zero, King Crimson's
  * Epitaph). The entity stays in its level with its UUID. What the entity's saved data does not hold (a player's carried
- * stack, crafting grid, item cooldowns, an open menu, its vehicle) is the caller's. Server side.
+ * stack, crafting grid, item cooldowns, an open menu, its vehicle, what its Stand holds: {@link StandHands}) is the
+ * caller's. Server side.
  */
 public final class EntityStateRestore {
 
 	/**
-	 * @param tag the entity's saved data with its type id and without its passengers
-	 * @param frozen whether stopped time held it (its saved AI off may be the freeze's)
+	 * @param tag the entity's saved data with its type id and without its passengers; for a type that does not come back
+	 *            whole from that, also what can be seen from outside ({@code WorldCopies})
+	 * @param frozen whether stopped time held it (its saved AI off may be the freeze's; {@link #restore} knows that)
 	 * @param noPhysics the entity's noPhysics, which its saved data does not hold
 	 */
 	public record Snapshot(CompoundTag tag, boolean frozen, boolean noPhysics) {
@@ -51,73 +62,120 @@ public final class EntityStateRestore {
 
 	private EntityStateRestore() {}
 
+	/**
+	 * The entity as it is now. One that fails as it saves itself is taken as far as it goes, which is enough to restore it as
+	 * long as it lives. Whoever lets go of the entity and keeps the tag asks first whether one can be made of that alone:
+	 * {@link rotp.core.api.history.WorldCopies#canMake} with {@code EntityCopy.of(tag, null)}, and whether that is all
+	 * of it: {@code EntityCopy.of(tag, entity).way()} is not {@link rotp.core.api.history.CopyWay#OBJECT}.
+	 */
 	public static Snapshot capture(Entity entity) {
-		CompoundTag tag = entity.saveWithoutId(new CompoundTag());
-		ResourceLocation type = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
-		tag.putString("id", type.toString());
-		tag.remove("Passengers");
+		CompoundTag tag = entity instanceof Player ? null : EntityCopies.take(entity);
+		if (tag == null) {
+			tag = entity.saveWithoutId(new CompoundTag());
+			ResourceLocation type = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
+			tag.putString("id", type.toString());
+			tag.remove("Passengers");
+		}
 		return new Snapshot(tag, TimeStopState.shouldFreezeOnServer(entity), entity.noPhysics);
 	}
 
 	/**
-	 * Loads the snapshot onto the live entity: the effects it gained since are taken off (a load only adds effects), its
-	 * summoned Stand stays its user's (a load puts a new Stand power that would not know it; a Stand of another type is
-	 * unsummoned), a mob that stopped time holds now, or held then, keeps the AI off it has now, and stopped time holds
-	 * the entity where it now stands (TimeStopState#repinOrRelease). Then its trackers, and a player himself, are sent its
-	 * place, its effects (the removed ones too) and its equipment, and a player his inventory and selected slot.
+	 * Gives the live entity the snapshot's state. What it gained since goes, effects first of all (a load only adds them);
+	 * an entity that is no player gives up its attachments of since too, and a player keeps them. Its summoned Stand stays
+	 * its user's (a load puts a new Stand power that would not know it; a Stand of another type is unsummoned), and a mob
+	 * that stopped time holds now stays held, where it now stands (TimeStopState#repinOrRelease). Then its trackers, and a
+	 * player himself, are sent its place, its effects (the removed ones too) and its equipment, and a player his inventory
+	 * and selected slot. Items of the snapshot that no longer fit into the entity are laid at its place.
 	 */
 	public static void restore(Entity entity, Snapshot snapshot) {
+		ServerLevel level = levelOf(entity);
+		Set<Holder<MobEffect>> oldEffects = effectsOf(entity);
+		List<ItemStack> over = List.of();
+		if (entity instanceof Player player) {
+			load(player, dataOf(snapshot), oldEffects);
+		}
+		else {
+			over = EntityCopies.restore(entity, dataOf(snapshot), false).over();
+		}
+		finish(level, entity, snapshot, oldEffects);
+		Leftovers.lay(level, entity.position(), over);
+	}
+
+	/**
+	 * As {@link #restore(Entity, Snapshot)}, for an ability that undoes all that somebody did and may have to take that back:
+	 * a player, too, gives up the attachments of since, and nothing is laid down yet.
+	 *
+	 * @param proofItems with {@link ProofItems#STAY} the things proof against Stands stay with whoever has them now, and so
+	 *                   do the attachments that no rewind touches ({@link HistoryPreservation}). To take a step back, give
+	 *                   the snapshot of right before it with {@link ProofItems#GO_BACK}
+	 * @return the items of the snapshot that have no place in the entity any more; the caller gives them to the player or
+	 *         lays them down once nothing takes the step back
+	 */
+	public static List<ItemStack> restore(Entity entity, Snapshot snapshot, ProofItems proofItems) {
+		ServerLevel level = levelOf(entity);
+		Set<Holder<MobEffect>> oldEffects = effectsOf(entity);
+		CompoundTag tag = dataOf(snapshot);
+		boolean proofItemsStay = proofItems == ProofItems.STAY;
+		List<ItemStack> over = new ArrayList<>();
+		if (entity instanceof Player player) {
+			CompoundTag now = player.saveWithoutId(new CompoundTag());
+			if (proofItemsStay) {
+				StandProofHistory.turnBack(tag, now, player.registryAccess(), over);
+				AttachmentHistory.keepPlayerData(tag, now);
+			}
+			load(player, tag, oldEffects);
+			AttachmentRestore.removeAbsent(player, now.getCompound(Entity.ATTACHMENTS_NBT_KEY),
+					tag.getCompound(Entity.ATTACHMENTS_NBT_KEY));
+		}
+		else {
+			over.addAll(CopiedBeings.load(entity, EntityCopy.of(tag, null), proofItemsStay));
+		}
+		finish(level, entity, snapshot, oldEffects);
+		return over;
+	}
+
+	private static ServerLevel levelOf(Entity entity) {
 		if (!(entity.level() instanceof ServerLevel level)) {
 			throw new IllegalStateException("An entity state may only be restored on the server");
 		}
-		Set<Holder<MobEffect>> oldEffects = entity instanceof LivingEntity living
-				? Set.copyOf(living.getActiveEffectsMap().keySet()) : Set.of();
-		Boolean keptNoAi = entity instanceof Mob mob && (snapshot.frozen() || TimeStopState.shouldFreezeOnServer(mob))
-				? mob.isNoAi() : null;
+		return level;
+	}
+
+	private static Set<Holder<MobEffect>> effectsOf(Entity entity) {
+		return entity instanceof LivingEntity living ? Set.copyOf(living.getActiveEffectsMap().keySet()) : Set.of();
+	}
+
+	private static CompoundTag dataOf(Snapshot snapshot) {
 		CompoundTag tag = snapshot.tag().copy();
-		tag.remove("id");
 		tag.remove("Passengers");
-		tag.putUUID("UUID", entity.getUUID());
-		if (entity instanceof LivingEntity living) {
-			for (Holder<MobEffect> effect : oldEffects) {
-				living.removeEffect(effect);
-			}
-		}
-		loadKeepingSummonedStand(entity, tag);
+		return tag;
+	}
+
+	private static void finish(ServerLevel level, Entity entity, Snapshot snapshot, Set<Holder<MobEffect>> oldEffects) {
 		entity.noPhysics = snapshot.noPhysics();
-		if (keptNoAi != null && entity instanceof Mob mob) {
-			mob.setNoAi(keptNoAi);
-		}
 		TimeStopState.repinOrReleaseOnServer(entity);
 		sync(level, entity, oldEffects);
 	}
 
-	private static void loadKeepingSummonedStand(Entity entity, CompoundTag tag) {
-		LivingEntity user = entity instanceof LivingEntity living ? living : null;
-		StandPower previous = user != null ? StandPower.get(user) : null;
-		SummonedStand summoned = previous != null ? previous.getSummonedStand() : null;
-		StandType type = previous != null ? previous.getPowerType() : null;
-		try {
-			entity.load(tag);
-		}
-		finally {
-			StandPower restored = user != null ? StandPower.get(user) : null;
-			if (summoned != null && restored != previous) {
-				if (restored != null && restored.getPowerType() == type) {
-					restored.setSummonedStand(summoned);
-				}
-				else if (type != null) {
-					type.forceUnsummon(user, previous);
-				}
-			}
-		}
+	private static void load(Player player, CompoundTag tag, Set<Holder<MobEffect>> oldEffects) {
+		oldEffects.forEach(player::removeEffect);
+		tag.putUUID(Entity.UUID_TAG, player.getUUID());
+		tag.remove("id");
+		StandLinks.keepingOut(player, () -> {
+			player.load(tag);
+			return player;
+		});
+		EntityCopies.dropUnnamed(player, tag);
 	}
 
 	private static void sync(ServerLevel level, Entity entity, Set<Holder<MobEffect>> oldEffects) {
 		for (Holder<MobEffect> effect : oldEffects) {
 			level.getChunkSource().broadcastAndSend(entity, new ClientboundRemoveMobEffectPacket(entity.getId(), effect));
 		}
-		level.getChunkSource().broadcastAndSend(entity, new ClientboundTeleportEntityPacket(entity));
+		if (!(entity instanceof BlockAttachedEntity)) {
+			// what hangs on a block has not moved, and a client would take the place in this packet for that of its block
+			level.getChunkSource().broadcastAndSend(entity, new ClientboundTeleportEntityPacket(entity));
+		}
 		if (entity instanceof LivingEntity living) {
 			for (var effect : living.getActiveEffectsMap().values()) {
 				level.getChunkSource().broadcastAndSend(entity, new ClientboundUpdateMobEffectPacket(entity.getId(), effect, true));

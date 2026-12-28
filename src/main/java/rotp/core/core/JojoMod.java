@@ -41,6 +41,7 @@ import rotp.core.init.power.ModStands;
 import rotp.core.mechanics.CoreWeaknesses;
 import rotp.core.mechanics.TempleMapTradeHandler;
 import rotp.core.impl.powers.hamon.ModHamonSkills;
+import rotp.core.impl.stands.goldexperience.GETransformationEntity;
 import rotp.core.impl.stands.goldexperience.GoldExperienceOrders;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.history.HistorySettings;
@@ -80,6 +81,7 @@ public class JojoMod {
 		// a possession is a live link to its target: a rewind neither puts it back nor takes it from the player
 		HistoryPreservation.keepPlayerAttachments(resLoc("possession").toString());
 		modContainer.registerConfig(ModConfig.Type.COMMON, JojoModConfig.COMMON_SPEC);
+		modContainer.registerConfig(ModConfig.Type.SERVER, rotp.core.api.interplay.InterplayConfig.SPEC, "jojo-ripples-interplay.toml");
 		modContainer.registerConfig(ModConfig.Type.COMMON, LifeformBudgetConfig.SPEC, LifeformBudgetConfig.FILE_NAME);
 		modContainer.registerConfig(ModConfig.Type.COMMON, HistorySettings.SPEC, HistorySettings.FILE_NAME);
 		modEventBus.addListener(JojoModConfig::onConfigReloading);
@@ -102,7 +104,7 @@ public class JojoMod {
 		ModEntityDataSerializers.SERIALIZERS.register(modEventBus);
 		ModStatusEffects.STATUS_EFFECTS.register(modEventBus);
 		ModPotions.POTIONS.register(modEventBus);
-		ModLootModifiers.LOOT_MODIFIER_SERIALIZERS.register(modEventBus);
+		ModLootModifiers.register(modEventBus);
 		ModBlockEntities.BLOCK_ENTITY_TYPES.register(modEventBus);
 		ModContainers.CONTAINERS.register(modEventBus);
 		ModCriteriaTriggers.TRIGGER_TYPES.register(modEventBus);
@@ -127,6 +129,7 @@ public class JojoMod {
 	@SubscribeEvent
 	private void commonSetup(FMLCommonSetupEvent event) {
 		checkStandControlPolicies();
+		GETransformationEntity.nameShownItems();
 		event.enqueueWork(() -> {
 			ModGamerules.load();
 			TempleMapTradeHandler

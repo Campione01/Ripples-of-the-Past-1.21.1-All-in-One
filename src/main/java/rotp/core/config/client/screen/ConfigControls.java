@@ -165,7 +165,7 @@ final class ConfigControls {
 		}
 
 		private String text() {
-			return ConfigWidgetRules.sliderText(entry, shown);
+			return PaperUi.withUnit(entry, ConfigWidgetRules.sliderText(entry, shown));
 		}
 
 		@Override
@@ -184,6 +184,26 @@ final class ConfigControls {
 			shown = ConfigWidgetRules.sliderValue(entry, value);
 			unsent = true;
 			lastChange = Util.getMillis();
+		}
+
+		// vanilla moves the handle a pixel, which the slider's step rounded away again: an arrow key moves one step
+		@Override
+		public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+			boolean arrow = keyCode == GLFW.GLFW_KEY_LEFT || keyCode == GLFW.GLFW_KEY_RIGHT;
+			if (arrow && !active) {
+				return false;
+			}
+			JsonElement from = shown;
+			if (!super.keyPressed(keyCode, scanCode, modifiers)) {
+				return false;
+			}
+			if (arrow) {
+				shown = ConfigWidgetRules.sliderStepped(entry, from, keyCode == GLFW.GLFW_KEY_RIGHT);
+				value = ConfigWidgetRules.sliderFraction(entry, shown);
+				unsent = true;
+				lastChange = Util.getMillis();
+			}
+			return true;
 		}
 
 		@Override
@@ -247,8 +267,9 @@ final class ConfigControls {
 		protected boolean valid = true;
 		protected boolean waiting;
 		protected boolean editable = true;
-		private final Font font;
+		protected final Font font;
 		private @Nullable Component hint;
+		private @Nullable String keptText;
 
 		PaperField(Font font, Component name, Kind kind) {
 			super(font, 0, 0, 72, 9, name);
@@ -277,6 +298,23 @@ final class ConfigControls {
 
 		public int leftEdge() {
 			return getX() - PAD_X;
+		}
+
+		/** The text it opens with is from the last time: selected as a whole, also by the first click, so that what is typed replaces it. */
+		void selectKeptText() {
+			keptText = getValue();
+			moveCursorToEnd(false);
+			setHighlightPos(0);
+		}
+
+		@Override
+		public void onClick(double mouseX, double mouseY) {
+			boolean stillKept = !isFocused() && getValue().equals(keptText);
+			super.onClick(mouseX, mouseY);
+			if (stillKept) {
+				selectKeptText();
+			}
+			keptText = null;
 		}
 
 		void showValid(boolean shown) {
@@ -316,16 +354,22 @@ final class ConfigControls {
 	}
 
 	static final class FieldControl extends PaperField implements Control {
+		// the UI lane's text for a value that stands for no limit; English until the language files have it
+		private static final Component NO_LIMIT_HINT = Component.translatableWithFallback("jojo_ripples.config.screen.no_limit", "No limit")
+				.withColor(PaperUi.INK_FAINT & 0xFFFFFF);
 		private final ConfigStore store;
 		private final Consumer<ConfigEntry> typedWrong;
 		private ConfigEntry entry;
 		private String syncedText = "";
+		private boolean noLimit;
 
 		// a colour's swatch before its #RRGGBB box: it shows the colour and opens the palette
 		private static final int SWATCH_ROOM = PaperUi.CONTROL_HEIGHT + 4;
 		private final @Nullable Runnable openPalette;
 		private int swatchX;
 		private int swatchY;
+		// a number typed in seconds says so after its box
+		private final String unitWord;
 
 		FieldControl(ConfigEntry entry, ConfigStore store, Font font, Consumer<ConfigEntry> typedWrong) {
 			this(entry, store, font, typedWrong, null);
@@ -336,6 +380,7 @@ final class ConfigControls {
 			this.entry = entry;
 			this.store = store;
 			this.typedWrong = typedWrong;
+			this.unitWord = PaperUi.unitWord(entry);
 			this.openPalette = ConfigWidgetRules.isColor(entry) ? openPalette : null;
 			if (this.openPalette != null) {
 				setFilter(text -> text.matches("#?[0-9a-fA-F]{0,6}"));
@@ -353,20 +398,24 @@ final class ConfigControls {
 		}
 
 		private @Nullable JsonElement parse(String typed) {
-			return isColor() ? ConfigWidgetRules.parseColor(typed) : ConfigWidgetRules.parseScalar(entry.kind(), entry.bounds(), typed);
+			if (isColor()) {
+				return ConfigWidgetRules.parseColor(typed);
+			}
+			return entry.kind() == Kind.STRING ? ConfigWidgetRules.parseScalar(Kind.STRING, entry.bounds(), typed)
+					: ConfigWidgetRules.parseNumber(entry, entry.kind(), typed);
 		}
 
 		private String format(JsonElement value) {
 			if (isColor()) {
 				return ConfigWidgetRules.formatColor(value);
 			}
-			return entry.kind() == Kind.STRING ? value.getAsString() : ConfigWidgetRules.formatNumber(entry.kind(), value);
+			return entry.kind() == Kind.STRING ? value.getAsString() : ConfigWidgetRules.boxNumber(entry, entry.kind(), value);
 		}
 
 		@Override
 		public void place(int x, int y, int width, int height) {
 			if (!isColor()) {
-				super.place(x, y, width, height);
+				super.place(x, y, unitWord.isEmpty() ? width : Math.max(30, width - font.width(unitWord) - 4), height);
 				return;
 			}
 			swatchX = x;
@@ -413,6 +462,10 @@ final class ConfigControls {
 				graphics.fill(swatchX + 3, swatchY + 3, swatchX + size - 3, swatchY + size - 3, 0xFF000000 | color);
 			}
 			super.renderWidget(graphics, mouseX, mouseY, partialTick);
+			// "No limit s" would read wrong: the unit waits for a number
+			if (!unitWord.isEmpty() && !(noLimit && getValue().isEmpty())) {
+				PaperUi.text(graphics, font, Component.literal(unitWord), getRight() + 4 + 4, getY(), editable ? PaperUi.INK_SOFT : PaperUi.INK_FAINT);
+			}
 		}
 
 		@Override
@@ -422,7 +475,10 @@ final class ConfigControls {
 			editable = canEdit && !waiting;
 			active = canEdit || waiting;
 			setEditable(editable);
-			String text = format(pending != null ? pending : fresh.value());
+			JsonElement shown = pending != null ? pending : fresh.value();
+			noLimit = ConfigWidgetRules.noLimitValue(fresh, shown);
+			setHint(noLimit ? NO_LIMIT_HINT : null);
+			String text = format(shown);
 			if (!isFocused() && !text.equals(getValue())) {
 				syncedText = text;
 				setValue(text);
@@ -469,6 +525,10 @@ final class ConfigControls {
 		@Override
 		public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
 			if (canConsumeInput() && (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER)) {
+				// an unchanged box sends nothing: an empty one that stands for no limit keeps it
+				if (getValue().trim().equals(syncedText)) {
+					return true;
+				}
 				// a wrong value stays in the box, red, for the player to correct
 				if (parse(getValue()) == null) {
 					typedWrong.accept(entry);

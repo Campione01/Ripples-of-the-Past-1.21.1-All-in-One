@@ -26,6 +26,7 @@ import org.jetbrains.annotations.ApiStatus;
 
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import rotp.core.JojoModConfig;
+import rotp.core.api.time.TimeFlowFields;
 import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.api.temporal.TemporalSuspension;
 import rotp.core.api.temporal.TemporalSuspension.Action;
@@ -37,6 +38,8 @@ import rotp.core.api.timestop.TimeStopAudioDecision;
 import rotp.core.api.timestop.TimeStopBehaviorPolicies;
 import rotp.core.api.stand.WorldStateExemptions;
 import rotp.core.api.timestop.TimeStopEntityMovementAuthorizers;
+import rotp.core.api.timestop.TimeStopRestrictions;
+import rotp.core.powersystem.entityaction.EntityActionInputState;
 import rotp.core.api.timestop.TimeStopLifecycleEvent;
 import rotp.core.api.timestop.TimeStopAwarenessProviders;
 import rotp.core.api.timestop.TimeStopLifecycleEvent.RemovalReason;
@@ -157,13 +160,11 @@ public class TimeStopState {
     private final Set<UUID> playersVisionFrozen = new HashSet<>();
     private final IntOpenHashSet dirtyEntityData = new IntOpenHashSet();
     private final Map<UUID, Map<Integer, Map<Integer, SynchedEntityData.DataValue<?>>>> delayedEntityData = new HashMap<>();
-    private final TimeStopRedstoneHold redstoneHold;
-    private final TimeStopScheduledTickHold scheduledTickHold;
+    final TimeStopRedstoneHold redstoneHold;
 
     public TimeStopState(ServerLevel level) {
         this.level = level;
         this.redstoneHold = new TimeStopRedstoneHold(level);
-        this.scheduledTickHold = new TimeStopScheduledTickHold(level);
     }
 
     public Collection<Instance> getInstances() {
@@ -276,6 +277,9 @@ public class TimeStopState {
             return false;
         }
         Instance instance = event.getInstance();
+        if (startingAbility != null && TimeStopRestrictions.isHeldByAbsoluteStop(getLivingEntityById(instance.userId()))) {
+            return false;
+        }
         SuspensibleStop existing = suspensions.get(instance.userId());
         Instance running = instances.get(instance.id());
         if ((running != null && running.absolute()) || (existing != null && !event.isSwiftReentry())) {
@@ -334,10 +338,12 @@ public class TimeStopState {
     private void publishSuspension(SuspensibleStop stop) {
         var snapshot = suspensionSnapshot(stop);
         stop.publishedPhase = snapshot.phase();
+        if (snapshot.phase() != Phase.SUSPENDED) stop.holdPaused = false;
         TrTemporalSuspensionPacket.send(stop.owner, stop.ability.abilityId, snapshot);
     }
 
     public boolean handleSuspensionInput(ServerPlayer player, TimeStopAbility ability, Action action) {
+        if (TimeStopRestrictions.isHeldByAbsoluteStop(player)) return false;
         SuspensibleStop stop = suspensions.get(player.getId());
         if (stop == null || stop.owner != player || stop.ability != ability || !player.isAlive()) {
             return false;
@@ -398,7 +404,7 @@ public class TimeStopState {
             }
             return false;
         }
-        if (suspensions.get(id) != stop || !stop.flow.resume(now)) {
+        if (suspensions.get(id) != stop || TimeStopRestrictions.isHeldByAbsoluteStop(player) || !stop.flow.resume(now)) {
             return false;
         }
         Instance resumed = event.getInstance().withTiming(remaining, remaining)
@@ -422,16 +428,23 @@ public class TimeStopState {
     private void tickSuspensions() {
         for (SuspensibleStop stop : List.copyOf(suspensions.values())) {
             long now = level.getGameTime();
-            if (!stop.owner.isAlive() || stop.owner.level() != level
+            if (!stop.owner.isAlive() || stop.owner.isRemoved() || stop.owner.level() != level
                     || stop.power.getAbility(stop.ability.name()) != stop.ability || !stop.ability.isAbilityUnlocked(stop.power)) {
                 endSuspension(stop.owner);
+                continue;
             }
-            else if (stop.flow.expired(now)) {
+            Phase phase = stop.flow.phase(now);
+            boolean paused = phase == Phase.SUSPENDED && TimeStopRestrictions.isHeldByAbsoluteStop(stop.owner);
+            if (!paused && stop.flow.expired(now)) {
                 finishSuspension(stop, null);
+                continue;
             }
-            else if (stop.publishedPhase != stop.flow.phase(now)) {
+            if (stop.publishedPhase != phase || stop.holdPaused != paused) {
+                stop.holdPaused = paused;
                 publishSuspension(stop);
             }
+            // LevelTickEvent.Pre runs before the clock advances. Publish the current balance before offsetting that tick.
+            if (paused) stop.flow.holdPausedTick();
         }
     }
 
@@ -500,6 +513,7 @@ public class TimeStopState {
             freezeTimeStopGamerulesIfNeeded();
         }
         Instance replaced = instances.put(instance.id(), instance);
+        TimeStopScheduledTickHold.refresh(level, true);
         // a running stop put again (extended or cut by an add-on) keeps its first start
         if (replaced == null || !replaced.isActive() || !timeStopStartTimes.containsKey(instance.id())) {
             timeStopStartTimes.put(instance.id(), level.getGameTime());
@@ -579,12 +593,21 @@ public class TimeStopState {
         return isTargetReleased(player) ? Awareness.FREE : awarenessWithoutTargetRelease(player);
     }
 
+    @ApiStatus.Internal
+    public Awareness canPlayerSeeAndMoveAt(ServerPlayer player, ChunkPos chunk) {
+        return isTargetReleased(player, chunk) ? Awareness.FREE : awarenessWithoutTargetRelease(player, chunk);
+    }
+
     private Awareness awarenessWithoutTargetRelease(ServerPlayer player) {
-        if (!isTimeStopped(player)) {
+        return awarenessWithoutTargetRelease(player, player.chunkPosition());
+    }
+
+    private Awareness awarenessWithoutTargetRelease(ServerPlayer player, ChunkPos chunk) {
+        if (!isTimeStopped(chunk)) {
             return Awareness.FREE;
         }
         boolean legacyMove = canPlayerMoveInStoppedTime(player);
-        Boolean absoluteMove = absoluteMovement(player, player.chunkPosition(), instances.values());
+        Boolean absoluteMove = absoluteMovement(player, chunk, instances.values());
         boolean canMove = absoluteMove != null ? absoluteMove : legacyMove;
         boolean canSee = canMove || canPlayerSeeInStoppedTime(player, legacyMove);
         return new Awareness(canSee, canMove);
@@ -701,6 +724,19 @@ public class TimeStopState {
         return !isTargetReleased(entity) && shouldFreezeWithoutTargetRelease(entity);
     }
 
+    /** Project only this body's coverage. A linked owner still stands in its real chunk. */
+    @ApiStatus.Internal
+    public boolean shouldFreezeAt(Entity entity, ChunkPos chunk) {
+        if (chunk.equals(entity.chunkPosition())) return shouldFreeze(entity);
+        if (entity.isRemoved() || isTargetReleased(entity, chunk)) return false;
+        Boolean absolute = absoluteMovement(entity, chunk, instances.values());
+        if (absolute != null) return !absolute;
+        if (entity instanceof LivingEntity living && living.hasEffect(ModStatusEffects.TIME_STOP)) return false;
+        LivingEntity boundOwner = ownerBoundTo(entity);
+        return boundOwner != null ? shouldFreezeWithoutTargetRelease(boundOwner)
+                : isTimeStopped(chunk) && !canMoveUnderOrdinaryStop(entity);
+    }
+
     boolean shouldFreezeWithoutTargetRelease(Entity entity) {
         if (entity.isRemoved()) {
             return false;
@@ -719,7 +755,8 @@ public class TimeStopState {
         return isTimeStopped(entity) && !canEntityMoveInStoppedTime(entity);
     }
 
-    @Nullable Boolean absoluteServerMovement(Entity entity) {
+    @ApiStatus.Internal
+    public @Nullable Boolean absoluteServerMovement(Entity entity) {
         return absoluteMovement(entity, entity.chunkPosition(), instances.values());
     }
 
@@ -873,8 +910,12 @@ public class TimeStopState {
     }
 
     private boolean isTargetReleased(Entity entity) {
+        return isTargetReleased(entity, entity.chunkPosition());
+    }
+
+    private boolean isTargetReleased(Entity entity, ChunkPos chunk) {
         Set<Long> released = targetReleases.get(entity);
-        return released != null && releasedFromCoveringStops(entity.chunkPosition(), instances.values(), released,
+        return released != null && releasedFromCoveringStops(chunk, instances.values(), released,
                 this::getMovementSegmentToken);
     }
 
@@ -1343,6 +1384,7 @@ public class TimeStopState {
         endMovementSegment(id);
         heldWithoutUser.remove(id);
         if (removed != null) {
+            TimeStopScheduledTickHold.refresh(level, true);
             if (reason == RemovalReason.SUSPENDED) {
                 timeStopStarters.remove(id);
                 timeStopStartCharges.remove(id);
@@ -1377,6 +1419,7 @@ public class TimeStopState {
         }
         List<Instance> removedInstances = new ArrayList<>(instances.values());
         instances.clear();
+        TimeStopScheduledTickHold.refresh(level, true);
         movementSegments.clear();
         targetReleases.clear();
         overtimeStops.clear();
@@ -1417,6 +1460,7 @@ public class TimeStopState {
      */
     /** Requests a manual resume from this stop's owner in their own level. */
     public boolean requestManualResume(LivingEntity user) {
+        if (TimeStopRestrictions.isHeldByAbsoluteStop(user)) return false;
         Instance instance = instances.get(user.getId());
         return user.level() == level && instance != null && instance.userId() == user.getId()
                 && requestManualResume(instance);
@@ -1425,7 +1469,9 @@ public class TimeStopState {
     /** Legacy resume by ID. Absolute stops require the owner overload. */
     public boolean requestManualResume(int id) {
         Instance instance = instances.get(id);
-        return instance != null && !instance.absolute() && requestManualResume(instance);
+        return instance != null && !instance.absolute()
+                && !TimeStopRestrictions.isHeldByAbsoluteStop(getLivingEntityById(instance.userId()))
+                && requestManualResume(instance);
     }
 
     private boolean requestManualResume(Instance instance) {
@@ -1445,6 +1491,7 @@ public class TimeStopState {
             playResumeSound(updated, true);
         }
         instances.put(id, updated);
+        if (!updated.isActive()) TimeStopScheduledTickHold.refresh(level, true);
         syncInstanceToAll(updated);
         SuspensibleStop stop = suspensions.get(id);
         if (stop != null && stop.flow.beginEnding()) {
@@ -1508,6 +1555,7 @@ public class TimeStopState {
             syncExtensionForecast(check);
         }
         if (!pendingRemovals.isEmpty()) {
+            TimeStopScheduledTickHold.refresh(level, true);
             applyTimeStopCooldowns(pendingRemovals.stream()
                     .map(PendingRemoval::instance)
                     .toList());
@@ -1654,6 +1702,10 @@ public class TimeStopState {
     }
 
     public static boolean applyTimeStopFloat(Player player, boolean inputHeld) {
+        if (TimeStopRestrictions.isHeldByAbsoluteStop(player)) {
+            clearTimeStopFloat(player);
+            return false;
+        }
         PlayerMovementInputData input = PlayerMovementInputData.get(player);
         if (input == null) {
             return false;
@@ -1906,6 +1958,10 @@ public class TimeStopState {
     private void reconcileEntitiesForInstance(Instance instance) {
         for (Entity entity : UtilFunctions.getEntities(level)) {
             if (instance.covers(new ChunkPos(entity.blockPosition()))) {
+                if (instance.absolute() && TimeStopRestrictions.isHeldByAbsoluteStop(entity)) {
+                    entity.getExistingData(ModDataAttachmentTypes.ENTITY_ABILITY_INPUT.get())
+                            .ifPresent(EntityActionInputState::discardBlockedBuffers);
+                }
                 reconcileFrozenEntity(entity);
             }
         }
@@ -2391,6 +2447,7 @@ public class TimeStopState {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onLevelTick(LevelTickEvent.Pre event) {
         if (event.getLevel() instanceof ServerLevel level) {
+            TimeStopScheduledTickHold.refresh(level, false);
             var attachmentType = ModDataAttachmentTypes.TIME_STOP.get();
             if (level.hasData(attachmentType)) {
                 TimeStopState state = level.getData(attachmentType);
@@ -2419,37 +2476,19 @@ public class TimeStopState {
 
     // Every way a stop ends leaves the level here within a tick, ahead of that tick's block ticks and block events.
     private void drainRedstoneIfTimeResumed() {
-        if (redstoneHold.hasWork() && !hasActiveStop()) {
-            redstoneHold.drain();
-        }
-        if (scheduledTickHold.hasWork() && !hasActiveStop()) {
-            scheduledTickHold.drain();
-        }
+        redstoneHold.drain();
     }
 
-    /** A block or fluid tick scheduled into a stopped chunk: its delay counts from the stop's end (TimeStopScheduledTickHold). */
+    /** Legacy hook. The actual queue now owns the delay, priority and order together. */
     @ApiStatus.Internal
     public static void noteScheduledTick(ServerLevel tickLevel, BlockPos pos, Object type, boolean fluid, long triggerTick) {
-        var attachmentType = ModDataAttachmentTypes.TIME_STOP.get();
-        if (tickLevel.hasData(attachmentType)) {
-            TimeStopState state = tickLevel.getData(attachmentType);
-            if (!state.instances.isEmpty() && state.isTimeStopped(new ChunkPos(pos))) {
-                state.scheduledTickHold.noteScheduled(pos, type, fluid, triggerTick);
-            }
-        }
+        TimeStopScheduledTickHold.refreshAt(tickLevel, pos, fluid);
     }
 
-    /** A block or fluid tick come due in a stopped chunk keeps the delay it had left when time stopped there. */
+    /** Legacy callback for a tick already collected when a stop began. */
     @ApiStatus.Internal
     public void noteFrozenTickDue(BlockPos pos, Object type, boolean fluid) {
-        ChunkPos chunkPos = new ChunkPos(pos);
-        long stopStart = instances.values().stream()
-                .filter(Instance::isActive)
-                .filter(instance -> instance.covers(chunkPos))
-                .mapToLong(this::getStartGameTime)
-                .min()
-                .orElse(level.getGameTime());
-        scheduledTickHold.noteDue(pos, type, fluid, stopStart);
+        TimeStopScheduledTickHold.refreshAt(level, pos, fluid);
     }
 
     boolean hasActiveStop() {
@@ -2464,11 +2503,12 @@ public class TimeStopState {
             return false;
         }
         var attachmentType = ModDataAttachmentTypes.TIME_STOP.get();
-        if (!serverLevel.hasData(attachmentType)) {
-            return false;
-        }
+        if (!serverLevel.hasData(attachmentType) && !TimeFlowFields.hasFields(serverLevel.getServer())) return false;
+        ChunkPos chunk = new ChunkPos(pos);
+        boolean still = TimeFlowFields.isStill(serverLevel, chunk);
+        if (!still && !serverLevel.hasData(attachmentType)) return false;
         TimeStopState state = serverLevel.getData(attachmentType);
-        return !state.instances.isEmpty() && state.isTimeStopped(new ChunkPos(pos))
+        return (still || !state.instances.isEmpty() && state.isTimeStopped(chunk))
                 && state.redstoneHold.hold(receiver, pos, source, sourcePos, movedByPiston);
     }
 
@@ -2919,6 +2959,10 @@ public class TimeStopState {
         if (!isTimeStopped(entity)) {
             return true;
         }
+        return canMoveUnderOrdinaryStop(entity);
+    }
+
+    private boolean canMoveUnderOrdinaryStop(Entity entity) {
         if (TimeStopEntityMovementAuthorizers.canMoveInStoppedTime(entity)
                 || TimeStopVehicles.canMoveOnServer(this, entity)) {
             return true;
@@ -3023,6 +3067,7 @@ public class TimeStopState {
         Instance lastSegment;
         long lastStartedAt;
         Phase publishedPhase;
+        boolean holdPaused;
         long segmentToken = SEGMENT_TOKENS.incrementAndGet();
         boolean resumeSoundPlayed;
 

@@ -14,10 +14,15 @@ import com.mojang.authlib.GameProfile;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.Vec3;
@@ -96,6 +101,50 @@ public final class HamonLiquidWalkingGameTests {
 		finally {
 			user.discard();
 		}
+	}
+
+	@NoGameTestChunkMargin
+	@GameTest(template = "empty", batch = "hamon_liquid_walking_edge")
+	public static void waterSupportsAFootOverAnUnloadedChunkWithoutLoadingIt(GameTestHelper helper) {
+		ServerChunkCache chunks = helper.getLevel().getChunkSource();
+		BlockPos origin = helper.absolutePos(BlockPos.ZERO);
+		ChunkPos home = new ChunkPos(origin);
+		int direction = home.x < 0 ? -1 : 1;
+		int coldX = home.x;
+		while (Math.abs(coldX - home.x) < 40 && chunks.getChunkNow(coldX, home.z) != null) {
+			coldX += direction;
+		}
+		ChunkPos loaded = new ChunkPos(coldX - direction, home.z);
+		LevelChunk chunk = chunks.getChunkNow(loaded.x, loaded.z);
+		helper.assertTrue(chunk != null && chunks.getChunkNow(coldX, home.z) == null,
+				"Could not find a loaded chunk beside an unavailable one");
+		BlockPos water = new BlockPos(direction > 0 ? loaded.getMaxBlockX() : loaded.getMinBlockX(),
+				origin.getY() + 32, loaded.getMiddleBlockZ());
+		int x = water.getX() & 15;
+		int y = water.getY() & 15;
+		int z = water.getZ() & 15;
+		LevelChunkSection section = chunk.getSection(chunk.getSectionIndex(water.getY()));
+		Player user = GameTestPlayers.makeServerMockPlayer(helper, GameType.SURVIVAL);
+		BlockState original = section.setBlockState(x, y, z, Blocks.WATER.defaultBlockState());
+		try {
+			addUser(helper, user);
+			HamonData hamon = grantHamon(helper, user, true);
+			user.setPos(water.getX() + 0.5D, surfaceY(helper, water) + 0.25D, water.getZ() + 0.5D);
+			user.setOnGround(false);
+			helper.assertTrue(chunks.getChunkNow(coldX, home.z) == null, "Setup loaded the neighboring chunk");
+			user.move(MoverType.SELF, new Vec3(direction * 0.4D, -0.5D, 0.0D));
+			double overhang = direction > 0 ? user.getBoundingBox().maxX : user.getBoundingBox().minX;
+			helper.assertTrue((BlockPos.containing(overhang, user.getY(), user.getZ()).getX() >> 4) == coldX,
+					"The player's bounding box did not cross the chunk edge");
+			helper.assertTrue(chunks.getChunkNow(coldX, home.z) == null, "Liquid walking loaded the neighboring chunk");
+			assertSupported(helper, user, water);
+			assertClose(helper, hamon.getEnergy(), 450.0D, "The loaded water did not charge exactly one contact");
+		}
+		finally {
+			section.setBlockState(x, y, z, original);
+			user.discard();
+		}
+		helper.succeed();
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 80)

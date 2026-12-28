@@ -1,5 +1,6 @@
 package rotp.core.subsystems.target;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
@@ -21,6 +22,22 @@ public final class ActionTargetRange {
 	public static final double DEFAULT_BLOCK_RANGE_SQ = 100.0D;
 
 	private ActionTargetRange() {}
+
+	public static double scaledRangeSq(LivingEntity user, double baseSq) {
+		double scale = StandUserSize.power(user).reachScale();
+		return baseSq * scale * scale;
+	}
+
+	/** For a Stand's own move, whose performer is the Stand while it is out and its user otherwise. */
+	public static double scaledStandRangeSq(LivingEntity performer, double baseSq) {
+		double scale = StandUserSize.stand(performer).reachScale();
+		return baseSq * scale * scale;
+	}
+
+	public static double scaledLongRangeSq(LivingEntity user, double baseSq) {
+		double scale = StandUserSize.power(user).rangeScale();
+		return baseSq * scale * scale;
+	}
 
 	/** 1.16 StandAction.getPerformer: the Stand while it is out, its user otherwise. */
 	public static LivingEntity standPerformer(LivingEntity user) {
@@ -60,9 +77,13 @@ public final class ActionTargetRange {
 
 	/**
 	 * 1.16 Action.checkRangeAndTarget for a block target: the distance to the bounds of the block's shape, with no
-	 * line of sight rule. A block without a shape is out of range.
+	 * line of sight rule. A block without a shape is out of range, and so is one in a chunk the level has not loaded,
+	 * which is not read: a client's aim can name any block, and reading it would load its chunk.
 	 */
 	public static boolean isBlockWithinRange(LivingEntity performer, Level level, BlockPos pos, double maxRangeSq) {
+		if (!level.hasChunkAt(pos)) {
+			return false;
+		}
 		VoxelShape shape = level.getBlockState(pos).getShape(level, pos);
 		if (shape.isEmpty()) {
 			return false;
@@ -73,6 +94,12 @@ public final class ActionTargetRange {
 
 	public static boolean isTargetWithinRange(LivingEntity performer, ActionTarget target, Level level) {
 		return isTargetWithinRange(performer, target, level, DEFAULT_ENTITY_RANGE_SQ, DEFAULT_BLOCK_RANGE_SQ);
+	}
+
+	/** The default ranges of a Stand's own move, which grow and shrink with its user. */
+	public static boolean isStandTargetWithinRange(LivingEntity performer, ActionTarget target, Level level) {
+		return isTargetWithinRange(performer, target, level,
+				scaledStandRangeSq(performer, DEFAULT_ENTITY_RANGE_SQ), scaledStandRangeSq(performer, DEFAULT_BLOCK_RANGE_SQ));
 	}
 
 	/** 1.16 Action.checkRangeAndTarget for the target under the crosshair; nothing is in range of an empty one. */
@@ -96,7 +123,7 @@ public final class ActionTargetRange {
 		if (target == null || target.getType() != ActionTarget.TargetType.ENTITY) {
 			return false;
 		}
-		Entity entity = target.getMainEntity();
+		Entity entity = target.getEntity();
 		return entity != null && !isEntityWithinRange(performer, entity, maxRangeSq);
 	}
 }

@@ -23,6 +23,7 @@ import rotp.core.api.entity.LifeClassifier;
 import rotp.core.api.entity.LifeClassifier.Verdict;
 import rotp.core.core.JojoMod;
 import rotp.core.customobjects.EntityStandVisibility;
+import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformVariants.Selection;
 import rotp.core.init.ModEntityTypes;
 import rotp.core.init.power.ModStandAbilities;
 import rotp.core.init.power.ModStands;
@@ -37,6 +38,7 @@ import rotp.core.util.mc.entitysubtype.EntitySubtype;
 import rotp.core.util.mc.entitysubtype.EntityTypeToInstance;
 import rotp.core.util.mc.entitysubtype.SubtypeResourceLocation;
 
+import net.minecraft.ResourceLocationException;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.core.BlockPos;
@@ -134,7 +136,7 @@ public final class GoldExperienceLifeforms {
             return Optional.<EntitySubtype<?>>ofNullable(EntitySubtype.getSubtype(key))
                     .filter(subtype -> subtype.getId().equals(key));
         }
-        catch (RuntimeException e) {
+        catch (ResourceLocationException e) {
             return Optional.empty();
         }
     }
@@ -273,19 +275,24 @@ public final class GoldExperienceLifeforms {
 
     @Nullable
     public static Entity createEntity(EntitySubtype<?> type, Level level, LivingEntity user) {
+        return createEntity(type, level, user, Selection.DEFAULT);
+    }
+
+    @Nullable
+    static Entity createEntity(EntitySubtype<?> type, Level level, LivingEntity user, Selection variant) {
         if (!(level instanceof ServerLevel server) || !creatable(type, server, StandPower.get(user)).isPositive()) {
             return null;
         }
-        return createMob(type, server, user, false);
+        return createMob(type, server, user, false, variant);
     }
 
     @Nullable
     static Mob createCopyBody(EntitySubtype<?> type, ServerLevel level, LivingEntity user) {
-        return createMob(type, level, user, true);
+        return createMob(type, level, user, true, Selection.DEFAULT);
     }
 
     @Nullable
-    private static Mob createMob(EntitySubtype<?> type, ServerLevel level, LivingEntity user, boolean copy) {
+    private static Mob createMob(EntitySubtype<?> type, ServerLevel level, LivingEntity user, boolean copy, Selection variant) {
         Entity lifeFormCreated;
         try {
             lifeFormCreated = type.create(level);
@@ -328,9 +335,14 @@ public final class GoldExperienceLifeforms {
         for (EquipmentSlot slot : EquipmentSlot.values()) mob.setItemSlot(slot, ItemStack.EMPTY);
 
         if (!copy) {
+            // Spawn randomizes appearances. Apply the validated choice before charging the age cooldown.
+            if (!GoldExperienceLifeformVariants.apply(mob, variant)) {
+                mob.discard();
+                return null;
+            }
             if (mob instanceof AgeableMob ageable) {
                 int ageCooldown = GoldExperienceLifeformState.get(user).addAnimalAgeCooldown(3000);
-                ageable.setAge(Math.max(ageCooldown - 3000, 0));
+                if (!variant.baby()) ageable.setAge(Math.max(ageCooldown - 3000, 0));
                 if (mob instanceof AbstractHorse horse) {
                     horse.setTemper(0);
                 }

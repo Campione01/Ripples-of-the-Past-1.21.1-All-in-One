@@ -7,6 +7,8 @@ import java.util.function.Consumer;
 import javax.annotation.Nullable;
 
 import rotp.core.client.ClientProxy;
+import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.entity_externalcontainer._stand.StandHandsContainerMenu;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -16,11 +18,18 @@ import net.minecraft.world.Container;
 import net.minecraft.world.MenuProvider;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.inventory.NonInteractiveResultSlot;
 import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.util.FriendlyByteBufUtil;
 import net.neoforged.neoforge.event.entity.player.PlayerContainerEvent;
@@ -89,6 +98,45 @@ public class OpenContainerAsNonPlayer {
 		}
 	}
 	
+	/**
+	 * Who opened this menu in the place of the player who has it before them: a Stand, or somebody else's hands. That
+	 * player only looks on, so nothing gets from it into their bag or out of there. Null for a menu a player opened.
+	 * Either side; a client that does not see the opener knows of none.
+	 */
+	@Nullable
+	public static Entity openerOf(AbstractContainerMenu menu) {
+		Entity opener = ((ContainerOpenedAsNonPlayer) menu).jojo_ripples$getActualEntity();
+		return opener instanceof Player ? null : opener;
+	}
+
+	/** Whether this click would carry something between such a menu, or the hands of the Stand beside it, and the player's bag. */
+	public static boolean reachesIntoTheirBag(AbstractContainerMenu menu, ClickType click, Player player) {
+		return (click == ClickType.SWAP || click == ClickType.QUICK_MOVE) && (openerOf(menu) != null
+				|| menu instanceof StandHandsContainerMenu && openerOf(player.containerMenu) != null);
+	}
+
+	/**
+	 * Whether the one who opened what a block keeps is still there and near enough to it, asked of them as vanilla asks it
+	 * of the player who has the menu before them. Server side.
+	 */
+	public static boolean stillReaches(Entity opener, BlockEntity block) {
+		Level level = block.getLevel();
+		if (opener.isRemoved() || level == null || level.getBlockEntity(block.getBlockPos()) != block) {
+			return false;
+		}
+		double rangeBlocks = Attributes.BLOCK_INTERACTION_RANGE.value().getDefaultValue() + 4;
+		return new AABB(block.getBlockPos()).distanceToSqr(opener.getEyePosition()) < rangeBlocks * rangeBlocks;
+	}
+
+	/** Lets a stack fall where the opener is, or was last. Null for an empty stack, and on a client. */
+	@Nullable
+	public static ItemEntity dropAt(Entity opener, ItemStack stack) {
+		if (stack.isEmpty() || opener.level().isClientSide()) {
+			return null;
+		}
+		return opener instanceof StandEntity stand ? stand.drop(stack, null) : opener.spawnAtLocation(stack);
+	}
+
 	public static void onSetActualEntity(AbstractContainerMenu container, Entity entity) {
 		Container otherPlayerInventory = null;
 		boolean makeSlotNonInteractive = false;

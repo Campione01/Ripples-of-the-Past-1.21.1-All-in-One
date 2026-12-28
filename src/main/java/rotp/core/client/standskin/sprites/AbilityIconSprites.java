@@ -298,23 +298,45 @@ public class AbilityIconSprites implements AutoCloseable {
 	}
 
 	private TextureAtlasSprite getAbilityIconExact(ResourceLocation abilitySpriteId, @Nullable StandSkin curStandSkin) {
-		Map<ResourceLocation, TextureAtlasSprite> texturesByName = textureAtlas.texturesByName;
-		ResourceLocation spritePath;
+		return exactIcon(abilitySpriteId, curStandSkin != null
+				? skinLevels(curStandSkin.skinId, curStandSkin.standTypeId, curStandSkin.isDefault) : List.of(),
+				this::atlasSprite, textureAtlas.missingSprite);
+	}
 
-		if (curStandSkin != null) {
-			spritePath = skinSpritePath(curStandSkin.skinId, abilitySpriteId.getPath());
-			if (texturesByName.containsKey(spritePath)) return texturesByName.get(spritePath);
-			
-			if (!curStandSkin.isDefault) {
-				spritePath = skinSpritePath(curStandSkin.standTypeId, abilitySpriteId.getPath());
-				if (texturesByName.containsKey(spritePath)) return texturesByName.get(spritePath);
+	private TextureAtlasSprite atlasSprite(ResourceLocation path) {
+		return textureAtlas.texturesByName.getOrDefault(path, textureAtlas.missingSprite);
+	}
+
+	/** The sprite of the name on each skin in turn ({@link #skinLevels}), else the ability's own in its namespace. */
+	static <S> S exactIcon(ResourceLocation abilitySpriteId, List<ResourceLocation> skinLevels,
+			Function<ResourceLocation, S> sprites, S missing) {
+		for (ResourceLocation skin : skinLevels) {
+			S sprite = sprites.apply(skinSpritePath(skin, abilitySpriteId.getPath()));
+			if (sprite != missing) {
+				return sprite;
 			}
 		}
+		return sprites.apply(defaultSpritePath(abilitySpriteId));
+	}
 
-		spritePath = defaultSpritePath(abilitySpriteId);
-		if (texturesByName.containsKey(spritePath)) return texturesByName.get(spritePath);
-		
-		return textureAtlas.missingSprite;
+	/**
+	 * The icon a screen shows for the ability of this name of the Stand that opened it, found as the HUD finds that
+	 * ability's icon on its user's skin; where that Stand ships none, the one {@code fallbackStand}'s default skin ships.
+	 * Gold Experience's lifeform screen opened by Gold Experience Requiem shows Requiem's gene icon.
+	 */
+	public TextureAtlasSprite getStandAbilityIcon(String name, @Nullable Power<?> power, @Nullable StandSkin curStandSkin,
+			ResourceLocation fallbackStand) {
+		Moveset moveset = power != null && power.hasPower() ? power.getMoveset() : null;
+		Ability ability = moveset != null ? moveset.getAbility(name) : null;
+		TextureAtlasSprite own = ability != null ? getAbilityIcon(ability, power, curStandSkin) : textureAtlas.missingSprite;
+		return ownOrStands(own, name, fallbackStand, this::atlasSprite, textureAtlas.missingSprite);
+	}
+
+	/** {@code own} where it was found, else {@code fallbackStand}'s default skin's sprite of the name, else its own. */
+	static <S> S ownOrStands(S own, String name, ResourceLocation fallbackStand, Function<ResourceLocation, S> sprites,
+			S missing) {
+		return own != missing ? own : exactIcon(ResourceLocation.fromNamespaceAndPath(fallbackStand.getNamespace(), name),
+				List.of(fallbackStand), sprites, missing);
 	}
 
 	protected static ResourceLocation skinSpritePath(ResourceLocation skinId, String abilityName) {

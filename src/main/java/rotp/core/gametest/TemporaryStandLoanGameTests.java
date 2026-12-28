@@ -49,9 +49,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.ModConfigSpec;
-import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.util.FakePlayer;
-import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -361,7 +359,7 @@ public final class TemporaryStandLoanGameTests {
 			drop.set(true);
 			f.player.moveTo(at.x, at.y, at.z);
 			UUID token = f.begin();
-			NeoForge.EVENT_BUS.post(new LivingDeathEvent(f.player, f.player.damageSources().generic()));
+			GameTestDeaths.die(f.player, f.player.damageSources().generic());
 			FakePlayer clone = new FakePlayer(helper.getLevel(), f.player.getGameProfile());
 			FakePlayer noLoan = new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), "TemporaryStandNoLoan"));
 			try {
@@ -374,7 +372,7 @@ public final class TemporaryStandLoanGameTests {
 				noLoan.moveTo(at.x, at.y, at.z);
 				helper.assertTrue(StandPowerTransitions.insert(PowerClass.STAND.attachGet(noLoan), new StandInstance(f.borrowed)).applied(),
 						"Could not give the Stand with no loan");
-				NeoForge.EVENT_BUS.post(new LivingDeathEvent(noLoan, noLoan.damageSources().generic()));
+				GameTestDeaths.die(noLoan, noLoan.damageSources().generic());
 				helper.assertTrue(discsIn(helper, area) == 1, "A death with no loan must still drop the Stand's disc");
 			}
 			finally {
@@ -386,7 +384,8 @@ public final class TemporaryStandLoanGameTests {
 		finally {
 			keep.set(previousKeep);
 			drop.set(previousDrop);
-			helper.getLevel().getEntitiesOfClass(ItemEntity.class, area).forEach(ItemEntity::discard);
+			helper.getLevel().getEntitiesOfClass(ItemEntity.class, area,
+					item -> item.getItem().getItem() instanceof StandDiscItem).forEach(ItemEntity::kill);
 		}
 		helper.succeed();
 	}

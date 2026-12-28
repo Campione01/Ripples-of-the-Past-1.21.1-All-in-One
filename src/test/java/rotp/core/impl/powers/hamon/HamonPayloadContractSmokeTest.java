@@ -6,9 +6,11 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 import rotp.core.JojoModConfig;
+import rotp.core.command.commands.HamonStatCommand;
 import rotp.core.impl.powers.hamon.abilities.HamonOverdriveChargeReleaseSmokeTest;
 
 public final class HamonPayloadContractSmokeTest {
@@ -22,6 +24,7 @@ public final class HamonPayloadContractSmokeTest {
 		testSyncedConfigAndUiContracts();
 		testTeacherInteractionUiContract();
 		testDeathTransferLifecycleContract();
+		testNumbersInAnyLocale();
 
 		Set<String> known = HamonTeachersSkillsPacket.knownTeacherSkills(
 				Set.of("overdrive", "not_a_registered_hamon_skill"),
@@ -377,7 +380,6 @@ public final class HamonPayloadContractSmokeTest {
 				"hamon.strength_stat.desc",
 				"hamon.control_stat.desc",
 				"hamon.breathing_stat.desc",
-				"jojo_ripples.hamon.training.average.desc",
 				"hamon.exercise.all.day_end_increase",
 				"hamon.stat_limited",
 				"mouseAtMeditationBar",
@@ -391,14 +393,21 @@ public final class HamonPayloadContractSmokeTest {
 		String render = section(
 				screenSource,
 				"public void render(GuiGraphics gui",
-				"private void renderTiledBackground(");
+				"public void renderBackground(GuiGraphics gui");
 		int hideWidgets = render.indexOf("setAllButtonsVisible(false);");
-		int paper = render.indexOf("super.render(gui");
-		int background = render.indexOf("renderTiledBackground(gui");
+		int inheritedDraw = render.indexOf("super.render(gui");
 		int contentsDraw = screenSource.indexOf("renderScrollableContents(gui");
 		int abandonDraw = screenSource.indexOf("abandonButton.render(gui", contentsDraw);
-		check(hideWidgets >= 0 && paper > hideWidgets && background > paper,
+		check(hideWidgets >= 0 && inheritedDraw > hideWidgets,
 				"Hamon background pass must suppress the inherited widget draw");
+		String backgroundPass = section(
+				screenSource,
+				"public void renderBackground(GuiGraphics gui",
+				"private void renderTiledBackground(");
+		int world = backgroundPass.indexOf("super.renderBackground(gui");
+		int tile = backgroundPass.indexOf("renderTiledBackground(gui");
+		check(world >= 0 && tile > world && !render.contains("renderTiledBackground("),
+				"Hamon's tile must cover the world and lie under the window's frame, which render() draws");
 		check(contentsDraw >= 0 && abandonDraw > contentsDraw,
 				"scrolling Hamon abandon control must render after the contents");
 		String meditationClick = section(
@@ -461,6 +470,26 @@ public final class HamonPayloadContractSmokeTest {
 			throw new AssertionError(message, actual);
 		}
 		throw new AssertionError(message);
+	}
+
+	// R775 UI review: the numbers the server writes into Hamon's exercise feedback and /hamon replies are in ASCII digits and
+	// a point whatever the server's locale (Persian or Bengali digits, a German comma), as every player reads them
+	private static void testNumbersInAnyLocale() {
+		Locale format = Locale.getDefault(Locale.Category.FORMAT);
+		try {
+			for (String tag : List.of("fa-IR", "de-DE", "bn-BD")) {
+				Locale.setDefault(Locale.Category.FORMAT, Locale.forLanguageTag(tag));
+				String increase = HamonExercisesPacket.breathingIncreaseText(0.25);
+				check(increase.equals("0.25"), tag + ": the breathing increase reads " + increase);
+				String level = HamonStatCommand.statText(3.5F);
+				check(level.equals("3.5"), tag + ": a Hamon level reads " + level);
+			}
+			Locale.setDefault(Locale.Category.FORMAT, Locale.forLanguageTag("de-DE"));
+			check(new java.text.DecimalFormat("#.##").format(0.25).equals("0,25"), "the German locale writes a comma");
+		}
+		finally {
+			Locale.setDefault(Locale.Category.FORMAT, format);
+		}
 	}
 
 	private static void check(boolean condition, String message) {

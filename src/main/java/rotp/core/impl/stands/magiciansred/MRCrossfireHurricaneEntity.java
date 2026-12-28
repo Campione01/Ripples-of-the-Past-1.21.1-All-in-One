@@ -1,12 +1,19 @@
 package rotp.core.impl.stands.magiciansred;
 
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.stand.StandBlockBreaking;
+import rotp.core.api.interplay.Element;
+import rotp.core.api.interplay.ElementBlocks;
+import rotp.core.api.interplay.ElementTags;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
 import rotp.core.customobjects.explosion.CustomExplosion;
 import rotp.core.init.ModBlocks;
@@ -17,6 +24,8 @@ import rotp.core.mechanics.resolve.ResolveCounter;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.scale.BodyScaleMath;
+import rotp.core.subsystems.target.ActionTarget.TargetType;
 import rotp.core.util.functions.DamageUtil;
 import rotp.core.util.functions.JojoModUtil;
 import rotp.core.impl.stands.crazydiamond.CrazyDRestoreTerrainAbility;
@@ -50,14 +59,19 @@ public class MRCrossfireHurricaneEntity extends ModdedProjectileEntity {
 	private boolean special;
 	private float scale = 1F;
 	private Vec3 targetPos;
+	private final Set<BlockPos> partialBurns = new HashSet<>();
 
 	public MRCrossfireHurricaneEntity(boolean special, LivingEntity shooter, Level level) {
 		super(special ? ModEntityTypes.MR_CROSSFIRE_HURRICANE_SPECIAL.get() : ModEntityTypes.MR_CROSSFIRE_HURRICANE.get(), shooter, level);
 		this.special = special;
+		// The initial size update in the base constructor precedes this projectile's own scale initializer.
+		if (getSizeScale() != 1.0F) {
+			refreshDimensions();
+		}
 	}
 
 	public MRCrossfireHurricaneEntity(LivingEntity shooter, Level level) {
-		super(ModEntityTypes.MR_CROSSFIRE_HURRICANE.get(), shooter, level);
+		this(false, shooter, level);
 	}
 
 	public MRCrossfireHurricaneEntity(EntityType<? extends MRCrossfireHurricaneEntity> type, Level level) {
@@ -150,6 +164,7 @@ public class MRCrossfireHurricaneEntity extends ModdedProjectileEntity {
 		else {
 			burnBlocksTick();
 			super.tick();
+			partialBurns.clear();
 		}
 	}
 
@@ -191,7 +206,7 @@ public class MRCrossfireHurricaneEntity extends ModdedProjectileEntity {
 			return;
 		}
 
-		AABB fireAABB = getBoundingBox().move(getDeltaMovement()).inflate(0.5);
+		AABB fireAABB = getBoundingBox().move(getDeltaMovement()).inflate(0.5 * getSizeScale());
 		BlockPos pos1 = BlockPos.containing(fireAABB.minX, fireAABB.minY, fireAABB.minZ);
 		BlockPos pos2 = BlockPos.containing(fireAABB.maxX, fireAABB.maxY, fireAABB.maxZ);
 
@@ -200,9 +215,18 @@ public class MRCrossfireHurricaneEntity extends ModdedProjectileEntity {
 				for (int z = pos1.getZ(); z <= pos2.getZ(); z++) {
 					BlockPos blockPos = new BlockPos(x, y, z);
 					BlockState blockState = level.getBlockState(blockPos);
+					if (ElementBlocks.isFireTarget(blockState)) {
+						// The ray and blast can meet this cell again in the same tick.
+						partialBurns.add(blockPos);
+						ElementBlocks.apply(level, blockPos, Element.FIRE, this, 0);
+						continue;
+					}
 					if (JojoModUtil.canEntityDestroy(world, blockPos, blockState, owner)
-							&& !MRFlameEntity.meltIceAndSnow(level, blockState, blockPos)
 							&& blockState.isFlammable(level, blockPos, Direction.UP)) {
+						if (!StandBlockBreaking.hit(level, blockPos, owner)) {
+							partialBurns.add(blockPos);
+							continue;
+						}
 						blockState.onCaughtFire(level, blockPos, Direction.UP, getOwner());
 						CrazyDRestoreTerrainAbility.rememberBrokenBlock(level, blockPos, blockState,
 								Optional.ofNullable(level.getBlockEntity(blockPos)), Collections.emptyList());
@@ -225,7 +249,7 @@ public class MRCrossfireHurricaneEntity extends ModdedProjectileEntity {
 			for (int y = y1; y <= y2; y++) {
 				for (int z = z1; z <= z2; z++) {
 					BlockPos blockPos = new BlockPos(x, y, z);
-					if (level().isEmptyBlock(blockPos)) {
+					if (!partialBurns.contains(blockPos) && level().isEmptyBlock(blockPos)) {
 						LivingEntity user = StandUtil.getStandUser(getOwner());
 						if (user != null && user.getBoundingBox().intersects(new AABB(blockPos))) {
 							return;
@@ -239,6 +263,30 @@ public class MRCrossfireHurricaneEntity extends ModdedProjectileEntity {
 				}
 			}
 		}
+	}
+
+	@Override
+	protected void onHitBlock(BlockHitResult hit) {
+		BlockPos pos = hit.getBlockPos();
+		BlockState state = level().getBlockState(pos);
+		if (!ElementBlocks.isFireTarget(state)) {
+			super.onHitBlock(hit);
+			return;
+		}
+		if (!level().isClientSide() && isAlive()) {
+			// The special shot has no melting pass.
+			if ((!special || !state.is(ElementTags.MELTS_BY_FIRE)) && partialBurns.add(pos)) {
+				ElementBlocks.apply(level(), pos, Element.FIRE, this, 0);
+			}
+			afterBlockHit(hit, false);
+		}
+		breakProjectile(TargetType.BLOCK, hit);
+	}
+
+	@Override
+	protected boolean destroyBlock(BlockHitResult hit) {
+		// The contact ray can hit a block the flame already damaged this tick.
+		return !partialBurns.contains(hit.getBlockPos()) && super.destroyBlock(hit);
 	}
 
 	@Override
@@ -257,7 +305,7 @@ public class MRCrossfireHurricaneEntity extends ModdedProjectileEntity {
 			CrossfireHurricaneExplosion explosion = new CrossfireHurricaneExplosion(level(), this,
 					damageSource,
 					getX(), getY(), getZ(),
-					(special ? 1.0F : 3.0F) * getScale(), true, Explosion.BlockInteraction.KEEP);
+					(special ? 1.0F : 3.0F) * getScale() * getSizeScale(), true, Explosion.BlockInteraction.KEEP);
 			CustomExplosion.explode(explosion);
 		}
 	}
@@ -292,7 +340,7 @@ public class MRCrossfireHurricaneEntity extends ModdedProjectileEntity {
 				}
 				Iterator<Entity> it = entities.iterator();
 				while (it.hasNext()) {
-					Entity entity = it.next();
+					Entity entity = TargetContacts.owner(it.next());
 					if (entity.is(owner) || (!canAffectStandUser && standUser != null && entity.is(standUser))) {
 						it.remove();
 					}
@@ -301,7 +349,8 @@ public class MRCrossfireHurricaneEntity extends ModdedProjectileEntity {
 		}
 
 		@Override
-		protected void hurtEntity(Entity entity, float damage, Vec3 knockbackVec) {
+		protected void hurtEntity(Entity contact, float damage, Vec3 knockbackVec) {
+			Entity entity = TargetContacts.owner(contact);
 			// 1.16: the small blast's source bypassed the hurt cooldown in LivingAttackEvent through hurtThroughInvulTicks,
 			// so a target already in its cooldown keeps it and its last hit
 			if (sourceProjectile != null && sourceProjectile.special && entity.invulnerableTime > 0) {
@@ -309,14 +358,18 @@ public class MRCrossfireHurricaneEntity extends ModdedProjectileEntity {
 				LivingEntity living = entity instanceof LivingEntity livingEntity ? livingEntity : null;
 				float lastHurt = living != null ? living.lastHurt : 0;
 				entity.invulnerableTime = 0;
-				super.hurtEntity(entity, damage, knockbackVec);
-				entity.invulnerableTime = invulTime;
-				if (living != null) {
-					living.lastHurt = lastHurt;
+				try {
+					super.hurtEntity(contact, damage, knockbackVec);
+				}
+				finally {
+					entity.invulnerableTime = invulTime;
+					if (living != null) {
+						living.lastHurt = lastHurt;
+					}
 				}
 			}
 			else {
-				super.hurtEntity(entity, damage, knockbackVec);
+				super.hurtEntity(contact, damage, knockbackVec);
 			}
 
 			LivingEntity magiciansRed = sourceProjectile != null ? sourceProjectile.getOwner() : null;
@@ -342,12 +395,15 @@ public class MRCrossfireHurricaneEntity extends ModdedProjectileEntity {
 			LivingEntity magiciansRed = sourceProjectile != null ? sourceProjectile.getOwner() : null;
 			if (magiciansRed == null || EventHooks.canEntityGrief(level, magiciansRed)) {
 				for (BlockPos pos : getToBlow()) {
+					if (sourceProjectile != null && sourceProjectile.partialBurns.contains(pos)) continue;
 					if (level.isEmptyBlock(pos)) {
 						level.setBlockAndUpdate(pos, ModBlocks.MAGICIANS_RED_FIRE.get().getStateForPlacement(level, pos));
 					}
-					else if (sourceProjectile == null || !sourceProjectile.special) {
-						BlockState blockState = level.getBlockState(pos);
-						MRFlameEntity.meltIceAndSnow(level, blockState, pos);
+					else if (sourceProjectile == null) {
+						MRFlameEntity.meltIceAndSnow(level, level.getBlockState(pos), pos);
+					}
+					else if (!sourceProjectile.special && ElementBlocks.isFireTarget(level.getBlockState(pos))) {
+						ElementBlocks.apply(level, pos, Element.FIRE, sourceProjectile, 0);
 					}
 				}
 			}
@@ -402,10 +458,7 @@ public class MRCrossfireHurricaneEntity extends ModdedProjectileEntity {
 	protected void readAdditionalSaveData(CompoundTag nbt) {
 		super.readAdditionalSaveData(nbt);
 		special = nbt.getBoolean("Special");
-		scale = nbt.getFloat("Scale");
-		if (scale <= 0) {
-			scale = 1F;
-		}
+		scale = BodyScaleMath.readScale(nbt.getFloat("Scale"));
 		if (nbt.contains("TargetX") && nbt.contains("TargetY") && nbt.contains("TargetZ")) {
 			targetPos = new Vec3(nbt.getDouble("TargetX"), nbt.getDouble("TargetY"), nbt.getDouble("TargetZ"));
 		}

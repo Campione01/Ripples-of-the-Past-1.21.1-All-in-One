@@ -39,6 +39,10 @@ public class JojoModLivingVariables implements INBTSerializable<CompoundTag>, Ti
 			JojoMod.resLoc("dying_body_swimming_speed"), -0.5, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
 	
 	public boolean isDyingBody = false;
+	// Body modifiers are transient. Save the fraction so a reload cannot apply the same health change twice.
+	public float bodyScaleMaximum;
+	public float loadedBodyHealthFraction = -1;
+	public long nextSmallBodyBreakHintMillis;
 	private int dyingBodyTimer = -1;
 	private int dyingBodyDuration = 1;
 	public Vec3 bleedingParticlesPos = null;
@@ -76,7 +80,8 @@ public class JojoModLivingVariables implements INBTSerializable<CompoundTag>, Ti
 
 	public boolean tryHurtFromSendoOverdrive(HamonSendoOverdriveEntity overdrive, int otherWavesImmuneTicks) {
 		boolean canBeHurt = hurtFromSendoOverdrive == null || hurtFromSendoOverdrive == overdrive;
-		if (canBeHurt) {
+		// no immunity to give: the tick that clears the wave would never come
+		if (canBeHurt && otherWavesImmuneTicks > 0) {
 			hurtFromSendoOverdrive = overdrive;
 			sendoOverdriveWaveTicks = otherWavesImmuneTicks;
 		}
@@ -144,6 +149,10 @@ public class JojoModLivingVariables implements INBTSerializable<CompoundTag>, Ti
 	}
 
 	private static void updateAttributeModifier(LivingEntity entity, Holder<Attribute> attribute, AttributeModifier modifier, float multiplier) {
+		// with nothing to take off or put on, asking for the instance would create one, and every later save would carry it
+		if (multiplier == 0.0F && !entity.getAttributes().hasModifier(attribute, modifier.id())) {
+			return;
+		}
 		AttributeInstance instance = entity.getAttribute(attribute);
 		if (instance == null) {
 			return;
@@ -190,6 +199,9 @@ public class JojoModLivingVariables implements INBTSerializable<CompoundTag>, Ti
 		nbt.putBoolean("FoundArrow", foundAnArrow);
 		nbt.putInt("FindMoreArrowsTimer", findMoreArrowsTimer);
 		nbt.putInt("ArrowsInStreak", arrowsInStreak);
+		// a fraction loaded but not applied yet (the entity has not ticked since) is saved as it came
+		if (loadedBodyHealthFraction >= 0) nbt.putFloat("BodyHealthFraction", loadedBodyHealthFraction);
+		else if (bodyScaleMaximum > 0) nbt.putFloat("BodyHealthFraction", entity.getHealth() / bodyScaleMaximum);
 		return nbt;
 	}
 
@@ -198,9 +210,12 @@ public class JojoModLivingVariables implements INBTSerializable<CompoundTag>, Ti
 		dyingBodyTimer = nbt.contains("DeadBody") ? nbt.getInt("DeadBody") : nbt.getBoolean("DyingBody") ? 0 : -1;
 		dyingBodyDuration = Math.max(nbt.getInt("DeadBodyDuration"), 1);
 		updateDyingBodyFlag();
+		// the penalties are transient modifiers, and the tick leaves them alone once the timer is out
+		updateDyingBodyDebuffs();
 		foundAnArrow = nbt.getBoolean("FoundArrow");
 		findMoreArrowsTimer = nbt.getInt("FindMoreArrowsTimer");
 		arrowsInStreak = nbt.getInt("ArrowsInStreak");
+		loadedBodyHealthFraction = nbt.contains("BodyHealthFraction") ? nbt.getFloat("BodyHealthFraction") : -1;
 	}
 	
 	

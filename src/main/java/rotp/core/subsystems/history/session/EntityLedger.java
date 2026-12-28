@@ -6,10 +6,16 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import javax.annotation.Nullable;
+
+import rotp.core.subsystems.history.copy.EntityCopies;
 import rotp.core.subsystems.history.image.EntityImage;
 import rotp.core.subsystems.history.image.TagBytes;
 
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
 
 /**
@@ -28,6 +34,54 @@ public final class EntityLedger {
 	/** A chunk of a level. */
 	public record Place(ResourceKey<Level> dimension, long chunk) {}
 
+	/** Beside an image whose data is not enough to bring its entity back: the entity itself. */
+	public static final class Living {
+		private Entity object;
+		private final boolean needed;
+		private final boolean neverSaved;
+		private boolean killed;
+
+		public Living(Entity object, CompoundTag copy) {
+			this.object = object;
+			this.needed = EntityCopies.needsObject(copy);
+			this.neverSaved = EntityCopies.isNeverSaved(copy);
+		}
+
+		/** The same entity came back as another object: from its chunk, from another level, or made by a rewind. */
+		public void isNow(Entity joined) {
+			object = joined;
+		}
+
+		/** @param byDeath and not because its maker or itself ended it */
+		void left(boolean byDeath) {
+			killed = byDeath;
+		}
+
+		/**
+		 * The object to put back when the entity was destroyed since; null where a new one does better, and for an entity
+		 * the game never saves that was not killed: whoever made it took it away.
+		 */
+		@Nullable
+		public Entity destroyedObject(ResourceKey<Level> dimension) {
+			Entity.RemovalReason reason = object.getRemovalReason();
+			return needed && (!neverSaved || killed) && reason != null && reason.shouldDestroy()
+					&& object.level().dimension().equals(dimension) ? object : null;
+		}
+
+		/**
+		 * Whether the entity, still in memory, takes the image's state back itself. A dying one does so only if there is
+		 * no other way: what its type keeps of the dying is in no data.
+		 */
+		public boolean takesBackItself(Entity now, ResourceKey<Level> dimension) {
+			return now.level().dimension().equals(dimension)
+					&& (needed || !(now instanceof LivingEntity creature) || !creature.isDeadOrDying());
+		}
+
+		public boolean isNeverSaved() {
+			return neverSaved;
+		}
+	}
+
 	public final Map<UUID, EntityImage> marked = new HashMap<>();
 	/** Created after the mark and not destroyed since: in a level, or stored with an unloaded chunk. */
 	public final Set<UUID> created = new HashSet<>();
@@ -35,7 +89,7 @@ public final class EntityLedger {
 	public final Set<UUID> destroyed = new HashSet<>();
 	/**
 	 * In {@link #marked} and gone out of sight with an unloaded chunk. Keep its stored copy if it matched
-	 * the mark or contains a protected item.
+	 * the mark or is an item proof against Stands itself.
 	 */
 	public final Set<UUID> storedAsMarked = new HashSet<>();
 	/**
@@ -46,6 +100,10 @@ public final class EntityLedger {
 	public final Map<UUID, Place> lastPlace = new HashMap<>();
 	/** Current values of kept attachments for marked entities that are no longer in memory. */
 	public final Map<UUID, TagBytes> keptAttachments = new HashMap<>();
+	/** Only for the entities in {@link #marked} whose saved data is not enough. In memory alone. */
+	public final Map<UUID, Living> living = new HashMap<>();
+	/** In no other set here, and has left a level for another one that it joins next. Kept only by a session of a square. */
+	final Set<UUID> betweenLevels = new HashSet<>();
 
 	public void clear() {
 		marked.clear();
@@ -54,5 +112,7 @@ public final class EntityLedger {
 		storedAsMarked.clear();
 		lastPlace.clear();
 		keptAttachments.clear();
+		living.clear();
+		betweenLevels.clear();
 	}
 }

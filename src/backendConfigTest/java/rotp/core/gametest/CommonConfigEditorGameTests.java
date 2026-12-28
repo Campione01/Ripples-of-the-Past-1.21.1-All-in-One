@@ -52,14 +52,16 @@ public final class CommonConfigEditorGameTests {
 					"fireworks", "spawn_eggs", "projectiles", "spells");
 			long historyValues = Arrays.stream(HistorySettings.class.getDeclaredFields())
 					.filter(field -> ModConfigSpec.ConfigValue.class.isAssignableFrom(field.getType())).count();
-			long expected = Arrays.stream(JojoModConfig.Common.class.getFields())
-					.filter(field -> field.getType() == JojoModConfig.ConfigValue.class).count() + returnCategories.size()
-					+ historyValues;
+			// and the lifeform budget file's one row, its undead switch
+			long expected = Arrays.stream(JojoModConfig.Common.class.getFields()).mapToLong(field -> values(field.getType())).sum()
+					+ returnCategories.size() + historyValues + 1;
 			helper.assertTrue(entries.size() == expected && entries.stream().map(ConfigEntry::key).distinct().count() == expected,
 					"catalog must include each real COMMON entry once: " + entries.size() + " / " + expected);
 			helper.assertTrue(entries.stream().anyMatch(entry -> entry.key().equals("Whole-world rewind.wholeWorldEnabled"))
 							&& entries.stream().anyMatch(entry -> entry.key().equals("Fate ledger.fateModDataDenyList")),
 					"the world history's settings must be in the catalog");
+			helper.assertTrue(entry(entries, "goldExperience.lifeformAllowUndead").kind() == ConfigEntry.Kind.BOOLEAN,
+					"Gold Experience's undead lifeform switch must be in the catalog");
 			for (String category : returnCategories) {
 				var toggle = entry(entries, "lifeformReturn." + category);
 				helper.assertTrue(toggle.kind() == ConfigEntry.Kind.BOOLEAN && toggle.defaultValue().getAsBoolean()
@@ -85,7 +87,8 @@ public final class CommonConfigEditorGameTests {
 			helper.assertTrue(entry(entries, "Stand settings.Time Stop.timeStopChargeSeconds").synced(),
 					"timeStopChargeSeconds is in SyncedValues, so its row must say so");
 			long syncedFields = Arrays.stream(JojoModConfig.Common.SyncedValues.class.getDeclaredFields())
-					.filter(field -> !java.lang.reflect.Modifier.isStatic(field.getModifiers())).count();
+					.filter(field -> !java.lang.reflect.Modifier.isStatic(field.getModifiers()))
+					.mapToLong(field -> Math.max(1, values(field.getType()))).sum();
 			helper.assertTrue(entries.stream().filter(ConfigEntry::synced).count() == syncedFields,
 					"the sync flags must cover SyncedValues: " + entries.stream().filter(ConfigEntry::synced).count() + " / " + syncedFields);
 			helper.assertTrue(Arrays.equals(before, Files.readAllBytes(path)), "reading the catalog must not write the TOML");
@@ -195,8 +198,42 @@ public final class CommonConfigEditorGameTests {
 		}
 	}
 
+	/**
+	 * A list of decimals written by hand with whole numbers ("resolveLvlPoints = [10, 20]") passes its check, and reads as
+	 * decimals: the Resolve levels, the blood per difficulty and the copy synced at login threw ClassCastException on it.
+	 */
+	@GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 30)
+	public static void wholeNumbersInADecimalListReadAsDecimals(GameTestHelper helper) {
+		ModConfigSpec.ConfigValue<List<?>> points = raw("Stand settings.Stand Progression.resolveLvlPoints");
+		ModConfigSpec.ConfigValue<List<?>> blood = raw("Stand settings.maxBloodMultiplier");
+		List<?> pointsBefore = points.get();
+		List<?> bloodBefore = blood.get();
+		try {
+			points.set(List.of(10, 20));
+			blood.set(List.of(1, 2, 3, 4));
+			JojoModConfig.Common common = JojoModConfig.getCommonConfigInstance(false);
+			helper.assertTrue(JojoModConfig.getResolveLevelMax(false, 1) == 20.0F, "the second Resolve level's maximum");
+			helper.assertTrue(common.maxBloodMultiplier.get().get(2) == 3.0D, "the blood multiplier on Normal");
+			helper.assertTrue(new JojoModConfig.Common.SyncedValues(common) != null, "the copy synced at login");
+			helper.assertTrue(common.bloodTickDown.get() == common.bloodTickDown.get(),
+					"a list read every tick is converted once, not on each read");
+		}
+		finally {
+			points.set(pointsBefore);
+			blood.set(bloodBefore);
+		}
+		helper.succeed();
+	}
+
 	private static ConfigEntry entry(List<ConfigEntry> entries, String key) {
 		return entries.stream().filter(entry -> entry.key().equals(key)).findFirst().orElseThrow();
+	}
+
+	// the real entries a field of this type holds: a value is one, a section of its own (JojoModConfig.BodyScale) each of its values
+	private static long values(Class<?> type) {
+		if (type == JojoModConfig.ConfigValue.class) return 1;
+		if (type.getEnclosingClass() != JojoModConfig.class) return 0;
+		return Arrays.stream(type.getFields()).filter(field -> field.getType() == JojoModConfig.ConfigValue.class).count();
 	}
 
 	private static Path configPath() {

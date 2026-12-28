@@ -30,6 +30,7 @@ import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.AimingEntity;
 import rotp.core.impl.stands._entitybase.StandEntityBarrageAbility;
 import rotp.core.impl.stands._entitybase.StandEntityBarrageAbility.StandEntityBarrage;
+import rotp.core.impl.stands._entitybase.StandEntityManualControlToggle;
 import rotp.core.impl.stands._entitybase.StandEntityPunchAbility;
 import rotp.core.impl.stands.silverchariot.SilverChariotState;
 import com.mojang.authlib.GameProfile;
@@ -37,6 +38,7 @@ import com.mojang.authlib.GameProfile;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
@@ -54,6 +56,59 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public final class DirectionalBarrageGameTests {
 	private DirectionalBarrageGameTests() {}
+
+	@GameTest(template = "empty", timeoutTicks = 80)
+	public static void performingBarragesFollowTheCurrentLook(GameTestHelper helper) {
+		List<String> errors = new ArrayList<>();
+		List<String> stands = new ArrayList<>(List.of("crazy_diamond", "star_platinum", "the_world", "gold_experience", "silver_chariot"));
+		String crimson = "rotp_kingcrimson:kingcrimson";
+		if (JojoRegistries.DEFAULT_STANDS_REG.containsKey(ResourceLocation.parse(crimson))) stands.add(crimson);
+		for (String id : stands) {
+			try (Fixture f = new Fixture(helper, "look_" + id, true, id)) {
+				f.stand.summonLockTicks = 0;
+				f.lookAt(f.user.getEyePosition().add(0, 0, 3));
+				EntityActionInstance action = f.start(id.equals("silver_chariot") ? "melee_barrage" : "barrage");
+				action.setPhaseStart(ActionPhase.PERFORM);
+				f.stand.updatePosition(f.user);
+				// Turn an already running barrage. The torso carries both fists, even on a miss.
+				f.user.setXRot(-40);
+				f.user.setYRot(30);
+				f.user.setYHeadRot(30);
+				f.stand.updatePosition(f.user);
+				action.actionTick();
+				helper.assertTrue(action.getPhase() == ActionPhase.PERFORM, id + " left PERFORM");
+				if (Math.abs(f.stand.getXRot() + 40) > 0.5F || Math.abs(f.stand.getYRot() - 30) > 0.5F
+						|| Math.abs(f.stand.yBodyRot - 30) > 0.5F || Math.abs(f.stand.getYHeadRot() - 30) > 0.5F) {
+					errors.add(id + " pitch/yaw/body/head " + f.stand.getXRot() + "/" + f.stand.getYRot()
+							+ "/" + f.stand.yBodyRot + "/" + f.stand.getYHeadRot());
+				}
+			}
+		}
+		helper.assertTrue(errors.isEmpty(), "Expected -40/30/30/30: " + errors);
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 80)
+	public static void parkedBarrageKeepsItsHeadingOnAMiss(GameTestHelper helper) {
+		try (Fixture f = new Fixture(helper, "park", true, "crazy_diamond")) {
+			f.stand.summonLockTicks = 0;
+			StandEntityManualControlToggle.on(helper.getLevel(), f.stand);
+			helper.assertTrue(f.stand.isManuallyControlled(), "Expected remote control");
+			f.stand.moveTo(f.origin.x + 3, f.origin.y, f.origin.z, 0, 0);
+			StandEntityManualControlToggle.off(helper.getLevel(), f.stand, true);
+			f.lookAt(f.user.getEyePosition().add(0, 0, 3));
+			EntityActionInstance action = f.start("barrage");
+			f.tickStandAndAction(2);
+			f.lookAt(f.user.getEyePosition().add(Vec3.directionFromRotation(-40, 60)));
+			f.tickStandAndAction(2);
+			helper.assertTrue(!f.stand.followingUserIsEnabled() && !f.stand.isManuallyControlled()
+					&& action.getPhase() == ActionPhase.PERFORM && f.clip(action).isEmpty(helper.getLevel()),
+					"Expected a parked Stand barraging air");
+			helper.assertTrue(Math.abs(f.stand.getYRot()) < 0.01 && Math.abs(f.stand.getXRot()) < 0.01,
+					"Moving the user's view turned the parked Stand to " + f.stand.getYRot() + "/" + f.stand.getXRot());
+			helper.succeed();
+		}
+	}
 
 	// the owner's 2026-10-14 rule: the default barrage ends at the 1.16 hold maximum; a miss still does not end it
 	@GameTest(template = "empty", timeoutTicks = 200)
@@ -349,6 +404,46 @@ public final class DirectionalBarrageGameTests {
 		}
 	}
 
+	@GameTest(template = "empty", timeoutTicks = 80)
+	public static void barrageInterruptsAnAlmostPrimedCreeper(GameTestHelper helper) {
+		try (Fixture f = new Fixture(helper, "fuse", true)) {
+			var creeper = helper.spawn(EntityType.CREEPER, new Vec3(2.5, 2.5, 4.5));
+			try {
+				creeper.setNoAi(true);
+				creeper.setNoGravity(true);
+				creeper.setPersistenceRequired();
+				creeper.ignite();
+				// A lit fuse keeps trying to resume, even with AI off.
+				for (int i = 0; i < 21; i++) {
+					creeper.tickCount++;
+					creeper.tick();
+				}
+				helper.assertTrue(creeper.getSwelling(1.0F) >= 20.0F / 28, "Fixture failed to prime the creeper");
+				f.settings.standAimAssist = false;
+				f.lookAt(creeper.getBoundingBox().getCenter());
+				f.start("barrage");
+				float health = creeper.getHealth();
+				for (int tick = 0; tick < 12 && creeper.getHealth() >= health; tick++) {
+					f.tick(1);
+				}
+				helper.assertTrue(creeper.getHealth() < health && creeper.isAlive(), "Barrage did not land a nonfatal hit");
+				for (int tick = 1; tick <= 20; tick++) {
+					creeper.tickCount++;
+					creeper.tick();
+					helper.assertTrue(creeper.isAlive() && creeper.getSwelling(1.0F) < 0.05F,
+							"A lit fuse advanced during barrage daze on tick " + tick);
+				}
+				creeper.tickCount++;
+				creeper.tick();
+				helper.assertTrue(creeper.getSwelling(1.0F) > 0.05F, "The creeper's lit fuse never resumed");
+			}
+			finally {
+				creeper.discard();
+			}
+		}
+		helper.succeed();
+	}
+
 	private static final class Fixture implements AutoCloseable {
 		private final GameTestHelper helper;
 		private final Player user;
@@ -377,7 +472,8 @@ public final class DirectionalBarrageGameTests {
 			power = PowerClass.STAND.attachGet(user);
 			settings = user.getData(ModDataAttachmentTypes.PLAYER_BROADCASTED_SETTINGS.get());
 			settings.standAttackTargetLock = false;
-			standType = JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc(standId));
+			standType = JojoRegistries.DEFAULT_STANDS_REG.get(standId.contains(":")
+					? ResourceLocation.parse(standId) : JojoMod.resLoc(standId));
 			helper.assertTrue(standType != null, "Missing Stand type " + standId);
 			helper.assertTrue(StandPowerTransitions.insert(power, new StandInstance(standType)).status()
 					== StandPowerTransitions.Status.APPLIED, "Could not grant directional-barrage Stand");
@@ -439,6 +535,15 @@ public final class DirectionalBarrageGameTests {
 		private void tick(int count) {
 			for (int i = 0; i < count; i++) {
 				stand.tickCount++;
+				component.tick();
+				power.tick();
+			}
+		}
+
+		private void tickStandAndAction(int count) {
+			for (int tick = 0; tick < count; tick++) {
+				stand.tickCount++;
+				stand.tick();
 				component.tick();
 				power.tick();
 			}

@@ -18,6 +18,7 @@ import rotp.core.api.client.render.ClientStarFieldsSmokeTest;
 import rotp.core.api.client.render.EntityMaskPostEffectSmokeTest;
 import rotp.core.api.client.render.EntityPostRenderExtensionsSmokeTest;
 import rotp.core.api.client.render.ItemMaterialTintPoliciesSmokeTest;
+import rotp.core.api.client.render.OpaqueSceneSmokeTest;
 import rotp.core.api.client.render.FirstPersonStandRenderPoliciesSmokeTest;
 import rotp.core.api.client.render.LivingEntityBaseModelTintsSmokeTest;
 import rotp.core.api.client.render.LivingEntityMaterialTintPoliciesSmokeTest;
@@ -33,6 +34,7 @@ import rotp.core.api.control.LivingSwingDurationModifiersSmokeTest;
 import rotp.core.api.control.ControlledEntityCombatLeasesSmokeTest;
 import rotp.core.api.control.ControlledMobBehaviorLeasesSmokeTest;
 import rotp.core.api.control.PlayerOperationPoliciesSmokeTest;
+import rotp.core.api.control.PlayerSteeringSmokeTest;
 import rotp.core.api.healing.CrazyDiamondRestoreExtensionsSmokeTest;
 import rotp.core.api.healing.GoldExperienceExternalHealingTargetsSmokeTest;
 import rotp.core.api.client.vampirism.HungryZombiePoseProvidersSmokeTest;
@@ -44,7 +46,10 @@ import rotp.core.api.playerpower.PlayerPowerDelegationsSmokeTest;
 import rotp.core.api.playerpower.PlayerPowerTransitionsSmokeTest;
 import rotp.core.api.power.PowerSkillUnlocksSmokeTest;
 import rotp.core.api.rps.RpsCheatRegistrationsSmokeTest;
+import rotp.core.api.soul.SoulAscensionSuppressionProvidersSmokeTest;
 import rotp.core.api.soul.SoulResolveEligibilityProvidersSmokeTest;
+import rotp.core.api.stand.MeleeReachProfile;
+import rotp.core.api.stand.StandMeleeReachQuery;
 import rotp.core.api.stand.StandArrowPoolOverridesSmokeTest;
 import rotp.core.api.stand.StandDamageAuthorizersSmokeTest;
 import rotp.core.api.stand.AutomatedStandGrantVetoesSmokeTest;
@@ -67,12 +72,18 @@ import rotp.core.api.client.render.ScopedPlayerModelPoseSmokeTest;
 import rotp.core.api.client.animation.AddonPlayerAnimationsSmokeTest;
 import rotp.core.api.client.animation.AddonStandAnimationsSmokeTest;
 import rotp.core.api.client.render.StandSkinOverridesSmokeTest;
+import rotp.core.client.standskin.OfficialStandModelsSmokeTest;
+import rotp.core.client.standskin.HeadChestLimitSmokeTest;
 import rotp.core.client.standskin.StandSkinIndexSmokeTest;
+import rotp.core.client.sound.EmptySoundGuardSmokeTest;
+import rotp.core.powersystem.standpower.datapack.TitleScreenStandsSmokeTest;
 import rotp.core.client.sound.barrage.StandCryQueueSmokeTest;
 import rotp.core.client.entityanim.AddonStandOverrideSmokeTest;
 import rotp.core.client.entityanim.AnimPoseThreadIsolationSmokeTest;
-import rotp.core.client.entityrender.stand.HeldBlockViewClearanceSmokeTest;
+import rotp.core.client.input.HamonConductorAimSmokeTest;
 import rotp.core.client.input.KeyPairsToldApartSmokeTest;
+import rotp.core.client.input.LeapChoiceSmokeTest;
+import rotp.core.client.ui.WheelFramesSmokeTest;
 import rotp.core.api.client.input.PowerKeyConflictContextsSmokeTest;
 import rotp.core.api.client.render.HeldItemButtonClaimsSmokeTest;
 import rotp.core.client.standskin.StandSkinNamesSmokeTest;
@@ -86,6 +97,7 @@ import rotp.core.client.entityanim.HeadLookLimitSmokeTest;
 import rotp.core.client.entityanim.HandedClipSmokeTest;
 import rotp.core.client.entityanim.MolangQueryThreadIsolationSmokeTest;
 import rotp.core.client.entityrender.parsemodel.generic.GenericModelFormatSmokeTest;
+import rotp.core.client.input.controlscheme.AbilityHotbarVisibilitySmokeTest;
 import rotp.core.client.input.controlscheme.HotbarSelectionRulesSmokeTest;
 import rotp.core.client.input.controlscheme.HotbarShiftFallbackSmokeTest;
 import rotp.core.client.input.VariationInputRoutingSmokeTest;
@@ -138,6 +150,7 @@ import rotp.core.subsystems.directional_gravity.DirectionalGravityFrameSmokeTest
 import rotp.core.subsystems.entity_puppetcontrol.client.ClientEntityControllerCameraSmokeTest;
 import rotp.core.subsystems.entity_puppetcontrol.client.ClientEntityControllerHeldPlayerInputSmokeTest;
 import rotp.core.subsystems.entity_puppetcontrol.client.ClientEntityControllerPickSourceSmokeTest;
+import rotp.core.subsystems.entity_puppetcontrol.client.ControlHudKeysSmokeTest;
 import rotp.core.subsystems.timestop.TimeStopBlinkInputSmokeTest;
 import rotp.core.impl.stands.theworld.TimeStopPunchTuningSmokeTest;
 import rotp.core.powersystem.ability.AbilityShoutSmokeTest;
@@ -355,9 +368,19 @@ public final class RotpAddonApiSmokeTest {
 						.FEATURE_SOUL_RESOLVE_ELIGIBILITY_PROVIDERS_V1),
 				"soul Resolve eligibility providers feature missing");
 		check(RotpAddonApi.supportsFeature(
+				RotpAddonApi.FEATURE_SOUL_ASCENSION_SUPPRESSION_V1),
+				"soul ascension suppression feature missing");
+		check(RotpAddonApi.supportsFeature(
+				RotpAddonApi.FEATURE_SOUL_DESCENT_V1),
+				"soul descent feature missing");
+		check(RotpAddonApi.supportsFeature(
 				RotpAddonApi
 						.FEATURE_ABILITY_SELECTION_VISUAL_POLICIES_V1),
 				"ability selection visual policies feature missing");
+		check(RotpAddonApi.supportsFeature(
+				RotpAddonApi
+						.FEATURE_ABILITY_HOTBAR_VISIBILITY_V1),
+				"ability hotbar visibility feature missing");
 		check(RotpAddonApi.supportsFeature(
 				RotpAddonApi
 						.FEATURE_CREEPER_FUSE_SUPPRESSION_PROVIDERS_V1),
@@ -484,6 +507,18 @@ public final class RotpAddonApiSmokeTest {
 				&& "stand_slots_v1".equals(RotpAddonApi.FEATURE_STAND_SLOTS_V1), "Stand slots feature missing");
 		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_WINDUP_BREAK_V1)
 				&& "windup_break_v1".equals(RotpAddonApi.FEATURE_WINDUP_BREAK_V1), "Windup break feature missing");
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_MELEE_REACH_PROFILES_V1)
+				&& "melee_reach_profiles_v1".equals(RotpAddonApi.FEATURE_MELEE_REACH_PROFILES_V1),
+				"melee reach profiles feature missing");
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STRUCTURE_SPREAD_SETTINGS_V1)
+				&& "structure_spread_settings_v1".equals(RotpAddonApi.FEATURE_STRUCTURE_SPREAD_SETTINGS_V1),
+				"structure spread settings feature missing");
+		check(RotpAddonApi.supportsFeature("loot_chance_settings_v1"), "loot chance settings feature missing");
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_WEAPON_PROFILES_V1)
+				&& "stand_weapon_profiles_v1".equals(RotpAddonApi.FEATURE_STAND_WEAPON_PROFILES_V1),
+				"Stand weapon profiles feature missing");
+		checkMeleeReachProfiles();
+		rotp.core.api.world.DimensionNamesSmokeTest.run();
 		AbilityType<Ability> addonType = new AbilityType<>(
 				id("rotp_test", "freeze"), Ability::new);
 		Ability addonAbility = addonType.createInstance(new AbilityId(
@@ -517,6 +552,7 @@ public final class RotpAddonApiSmokeTest {
 
 		StandPowerTransitionsSmokeTest.run();
 		SoulResolveEligibilityProvidersSmokeTest.run();
+		SoulAscensionSuppressionProvidersSmokeTest.run();
 		AbilitySelectionVisualPoliciesSmokeTest.run();
 		LivingEntityBaseModelTintsSmokeTest.run();
 		ItemMaterialTintPoliciesSmokeTest.run();
@@ -535,6 +571,7 @@ public final class RotpAddonApiSmokeTest {
 		ClientStarFieldsSmokeTest.run();
 		ClientSkyMotionsSmokeTest.run();
 		ClientRenderCompatibilitySmokeTest.run();
+		OpaqueSceneSmokeTest.run();
 		EntityPostRenderExtensionsSmokeTest.run();
 		EntityMaskPostEffectSmokeTest.run();
 		LivingEntityRenderLayerExtensionsSmokeTest.run();
@@ -547,7 +584,10 @@ public final class RotpAddonApiSmokeTest {
 		AddonStandOverrideSmokeTest.run();
 		StandSkinOverridesSmokeTest.run();
 		StandSkinIndexSmokeTest.run();
+		OfficialStandModelsSmokeTest.run();
 		StandCryQueueSmokeTest.run();
+		EmptySoundGuardSmokeTest.run();
+		TitleScreenStandsSmokeTest.run();
 		ScopedPlayerModelVisibilitySmokeTest.run();
 		PlayerBaseModelVisibilityPoliciesSmokeTest.run();
 		ScopedPlayerModelPoseSmokeTest.run();
@@ -581,6 +621,7 @@ public final class RotpAddonApiSmokeTest {
 		StandSkillsUnlockMessageSmokeTest.run();
 		HotbarShiftFallbackSmokeTest.run();
 		HotbarSelectionRulesSmokeTest.run();
+		AbilityHotbarVisibilitySmokeTest.run();
 		VariationKeySmokeTest.run();
 		VoiceLineSlotsSmokeTest.run();
 		TemporalSlotHintSmokeTest.run();
@@ -652,9 +693,11 @@ public final class RotpAddonApiSmokeTest {
 		ClientEntityControllerPickSourceSmokeTest.run();
 		ClientEntityControllerCameraSmokeTest.run();
 		ClientEntityControllerHeldPlayerInputSmokeTest.run();
+		ControlHudKeysSmokeTest.run();
 		CarriedPassengerActionHooksSmokeTest.run();
 		CreeperFuseSuppressionProvidersSmokeTest.run();
 		PlayerOperationPoliciesSmokeTest.run();
+		PlayerSteeringSmokeTest.run();
 		LeapAccessPoliciesSmokeTest.run();
 		RpsCheatRegistrationsSmokeTest.run();
 		RpsCheatStateSmokeTest.run();
@@ -666,6 +709,7 @@ public final class RotpAddonApiSmokeTest {
 		ArmsOnlyTrunkSmokeTest.run();
 		ChargeSectionSmokeTest.run();
 		HeadLookLimitSmokeTest.run();
+		HeadChestLimitSmokeTest.run();
 		HandedClipSmokeTest.run();
 		LivingHandUseBlockersSmokeTest.run();
 		StandActionModifiersSmokeTest.run();
@@ -678,7 +722,6 @@ public final class RotpAddonApiSmokeTest {
 		StandActionPortSlotSmokeTest.run();
 		PlayerActionGateSmokeTest.run();
 		ActionStandOffsetHookSmokeTest.run();
-		HeldBlockViewClearanceSmokeTest.run();
 		TextBoxFitSmokeTest.run();
 		SkillListLayoutSmokeTest.run();
 		WindupMinimumMarkSmokeTest.run();
@@ -687,6 +730,43 @@ public final class RotpAddonApiSmokeTest {
 		HeldItemButtonClaimsSmokeTest.run();
 		PowerKeyConflictContextsSmokeTest.run();
 		KeyPairsToldApartSmokeTest.run();
+		LeapChoiceSmokeTest.run();
+		HamonConductorAimSmokeTest.run();
+		WheelFramesSmokeTest.run();
+	}
+
+	// owner 2026-12-17: the rows the add-on contract checks against the add-ons' registered Stands
+	private static void checkMeleeReachProfiles() {
+		var rows = StandMeleeReachQuery.coreRows();
+		check(rows.get(id("geraddon", "ger_stand")).equals(MeleeReachProfile.attackDistance(10, 15)),
+				"Gold Experience Requiem must strike at full strength to 10 and reach 15");
+		check(rows.get(id("rotp_twoh", "the_world_over_heaven")).equals(MeleeReachProfile.attackDistance(12, 20)),
+				"The World Over Heaven must strike at full strength to 12 and reach 20");
+		check(rows.get(id("rotp_the_fool", "the_fool")).equals(MeleeReachProfile.attackDistance(20))
+						&& rows.get(id("rotp_pw", "pw")).equals(MeleeReachProfile.attackDistance(18)),
+				"The Fool and Planet Waves keep their full-strength ranges 20 and 18 with the default margin");
+		check(rows.get(id("rotp_justice", "justice")) == MeleeReachProfile.NOT_MELEE
+						&& rows.get(id("rotp_tog", "tower_of_gray")) == MeleeReachProfile.NOT_MELEE,
+				"Justice and Tower of Gray must stay out of melee");
+		check(!rows.containsKey(id("rotp_t", "tusk_act_4")) && !rows.containsKey(id("rotp_t", "tusk")),
+				"Tusk names its melee rule from its own entity, not a row");
+		boolean rejected;
+		try {
+			MeleeReachProfile.attackDistance(12, 10);
+			rejected = false;
+		}
+		catch (IllegalArgumentException expected) {
+			rejected = true;
+		}
+		check(rejected, "a farthest reach short of the full-strength range must be refused");
+		try {
+			new MeleeReachProfile(MeleeReachProfile.Group.HOLDER_REACH_ONLY, 5, Double.NaN);
+			rejected = false;
+		}
+		catch (IllegalArgumentException expected) {
+			rejected = true;
+		}
+		check(rejected, "the holder's-reach group takes no distance of its own");
 	}
 
 	private static ResourceLocation id(String namespace, String path) {

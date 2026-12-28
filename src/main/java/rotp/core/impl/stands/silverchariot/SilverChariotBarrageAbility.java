@@ -1,5 +1,6 @@
 package rotp.core.impl.stands.silverchariot;
 
+import rotp.core.api.stand.StandWeaponProfiles;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
@@ -39,7 +40,7 @@ public class SilverChariotBarrageAbility extends StandEntityBarrageAbility {
 			return ConditionCheck.NEGATIVE;
 		}
 		// Client-aware: the HUD greys the move from the Stand's synced flag
-		if (!SilverChariotState.hasRapier(standPower)) {
+		if (!SilverChariotState.hasBlade(standPower)) {
 			return ConditionCheck.createNegative("chariot_rapier");
 		}
 		return ConditionCheck.POSITIVE;
@@ -90,7 +91,7 @@ public class SilverChariotBarrageAbility extends StandEntityBarrageAbility {
 					dmgAmount *= 0.75F;
 				}
 				// 1.16 BarrageEntityPunch.doHit: a Resolve barrage keeps the target in the air
-				if (standEntityAttack(stand, targetEntity, dmgSource, dmgAmount) && resolve) {
+				if (standEntityAttack(stand, target.getEntity(), dmgSource, dmgAmount) && resolve) {
 					pinResolveBarrageTarget(targetEntity);
 				}
 
@@ -109,7 +110,7 @@ public class SilverChariotBarrageAbility extends StandEntityBarrageAbility {
 			}
 			SilverChariotState state = SilverChariotState.get(user);
 			if (state != null) {
-				if (!state.hasRapier()) {
+				if (!state.hasRapier() && StandWeaponProfiles.held(stand) == null) {
 					return;
 				}
 				if (!state.hasArmor() && state.ticksAfterArmorRemoval() < 40) {

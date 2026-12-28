@@ -3,10 +3,12 @@ package rotp.core.subsystems.history.pending;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import javax.annotation.Nullable;
 
@@ -17,13 +19,16 @@ import com.mojang.logging.LogUtils;
 import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.subsystems.history.HistorySettings;
-import rotp.core.subsystems.history.image.AttachmentHistory;
+import rotp.core.subsystems.history.copy.EntityCopies;
+import rotp.core.subsystems.history.copy.Leftovers;
 import rotp.core.subsystems.history.image.EntityImage;
 import rotp.core.subsystems.history.image.EntityImages;
 import rotp.core.subsystems.history.journal.BlockJournal;
+import rotp.core.subsystems.history.world.InMemoryEntities;
 import rotp.core.subsystems.history.world.LoadedChunks;
 
 import net.minecraft.Util;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
@@ -31,6 +36,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -59,9 +65,10 @@ public final class PendingWork {
 	 * In the chunk's load event, before any session looks at the chunk and before a client gets it.
 	 *
 	 * @param writerOf finds the open session that made a patch, if any
+	 * @param later    runs work at the end of the tick
 	 */
 	public static void chunkLoaded(ServerLevel level, LevelChunk chunk,
-			java.util.function.Function<UUID, BlockJournal.Source> writerOf) {
+			java.util.function.Function<UUID, BlockJournal.Source> writerOf, Consumer<Runnable> later) {
 		PendingStore store = PendingStore.existing(level);
 		long pos = chunk.getPos().toLong();
 		ChunkPatch patch = store != null ? store.patch(pos) : null;
@@ -74,11 +81,12 @@ public final class PendingWork {
 			return;
 		}
 		try {
-			patch.apply(level, chunk, patch.session != null ? writerOf.apply(patch.session) : null);
+			patch.apply(level, chunk, patch.session != null ? writerOf.apply(patch.session) : null, later);
 		}
 		catch (RuntimeException exception) {
-			LOGGER.error("World history: the pending patch of chunk {} in {} failed and is dropped", chunk.getPos(),
-					level.dimension().location(), exception);
+			// The chunk is in play from here on: a later load must not replay the mark over what happens in it.
+			LOGGER.error("World history: the pending patch of chunk {} in {} failed; the chunk keeps what it holds",
+					chunk.getPos(), level.dimension().location(), exception);
 		}
 		// the stamp is saved with the chunk's blocks, so the patch is never applied twice to the same saved chunk
 		chunk.setData(ModDataAttachmentTypes.HISTORY_PATCH_SEQ.get(), patch.sequence);
@@ -104,20 +112,51 @@ public final class PendingWork {
 	}
 
 	/**
-	 * Whether an entity loading from a chunk is a copy a rewind has replaced; such a copy must not join.
+	 * Whether an entity loading from a chunk is a copy a rewind has replaced; such a copy must not join. What it holds that
+	 * is proof against Stands is no longer in it then, see {@link #handOver}.
 	 */
 	public static boolean isStaleCopy(MinecraftServer server, Entity entity) {
 		PendingStore store = PendingStore.existingGlobal(server);
-		if (store == null || !store.hasTombstone(entity.getUUID()) || StandProofHistory.hasProtectedContents(entity)) {
+		if (store == null || !store.hasTombstone(entity.getUUID()) || StandProofHistory.isItself(entity)) {
 			return false;
 		}
-		CompoundTag persistent = entity.getPersistentData();
-		long stamp = persistent.contains(EntityImages.STAMP) ? persistent.getLong(EntityImages.STAMP) : -1L;
+		long stamp = EntityImages.stampOf(entity);
+		boolean itemsBack = store.hasItemsBack(entity.getUUID(), stamp);
 		boolean stale = store.stops(entity.getUUID(), stamp);
-		if (stale && store.tombstoneCount() == 0) {
-			PendingStore.refreshFlags(server);
+		if (stale) {
+			if (!itemsBack) {
+				handOver(server, entity);
+			}
+			if (store.tombstoneCount() == 0) {
+				PendingStore.refreshFlags(server);
+			}
 		}
 		return stale;
+	}
+
+	/**
+	 * No rewind takes an item proof against Stands from its carrier: the entity the rewind has made of the stale copy gets
+	 * them in the places where they lie in that one. If it is not in memory, or holds others by now, they lie down there.
+	 */
+	private static void handOver(MinecraftServer server, Entity stale) {
+		HolderLookup.Provider registries = server.registryAccess();
+		CompoundTag before = EntityImages.save(stale);
+		if (before == null || !StandProofHistory.hasProtectedContents(before, registries)) {
+			return;
+		}
+		Entity carrier = InMemoryEntities.find(server, stale.getUUID());
+		CompoundTag copy = carrier != null ? EntityImages.save(carrier) : null;
+		List<ItemStack> over = new ArrayList<>();
+		if (copy == null || StandProofHistory.hasProtectedContents(copy, registries)) {
+			carrier = stale;
+			over.addAll(StandProofHistory.looseStacks(before, registries));
+		}
+		else {
+			StandProofHistory.turnBack(copy, before, registries, over);
+			over.addAll(EntityCopies.restore(carrier, copy, true).over());
+			over.addAll(EntityCopies.handOn(carrier, StandProofHistory.withoutPlace(before, registries)));
+		}
+		Leftovers.lay((ServerLevel) carrier.level(), carrier.position(), over);
 	}
 
 	/** One server's request for the oldest cold patch while its level's pending store is over the cap. */
@@ -209,8 +248,9 @@ public final class PendingWork {
 				continue;
 			}
 			try {
-				writePlayerFile(directory, uuid, entry.getValue(), server.registryAccess());
-				store.removePlayer(uuid);
+				if (writePlayerFile(directory, uuid, entry.getValue(), server.registryAccess())) {
+					store.removePlayer(uuid);
+				}
 			}
 			catch (IOException | RuntimeException exception) {
 				LOGGER.error("World history: the rewound data of offline player {} could not be written", uuid, exception);
@@ -219,13 +259,16 @@ public final class PendingWork {
 		PendingStore.refreshFlags(server);
 	}
 
-	private static void writePlayerFile(Path directory, UUID uuid, EntityImage image,
-			net.minecraft.core.HolderLookup.Provider registries) throws IOException {
+	/** @return false if the player has no room for all that is theirs: then they get it at their login, some of it at their feet */
+	private static boolean writePlayerFile(Path directory, UUID uuid, EntityImage image, HolderLookup.Provider registries)
+			throws IOException {
 		Path file = directory.resolve(uuid + ".dat");
-		CompoundTag saved = image.data().decode();
 		CompoundTag current = read(file);
-		StandProofHistory.restoreSlots(saved, current != null ? current : new CompoundTag(), registries);
-		AttachmentHistory.keepPlayerData(saved, current);
+		List<ItemStack> over = new ArrayList<>();
+		CompoundTag saved = EntityImages.playerToReturn(image, current, registries, over);
+		if (!over.isEmpty()) {
+			return false;
+		}
 		if (current != null) {
 			for (String key : KEPT_PLAYER_KEYS) {
 				if (current.contains(key)) {
@@ -235,8 +278,40 @@ public final class PendingWork {
 		}
 		Files.createDirectories(directory);
 		Path temp = Files.createTempFile(directory, uuid + "-", ".dat");
-		NbtIo.writeCompressed(saved, temp);
-		Util.safeReplaceFile(file, temp, directory.resolve(uuid + ".dat_old"));
+		try {
+			NbtIo.writeCompressed(saved, temp);
+			if (!Util.safeReplaceOrMoveFile(file, temp, directory.resolve(uuid + ".dat_old"), false)) {
+				throw new IOException("Could not publish offline history for " + uuid);
+			}
+			return true;
+		}
+		catch (IOException | RuntimeException failure) {
+			// the next save writes a new one
+			try {
+				Files.deleteIfExists(temp);
+			}
+			catch (IOException cleanup) {
+				failure.addSuppressed(cleanup);
+			}
+			throw failure;
+		}
+	}
+
+	/** What a player who is away would log in with, as saved; null if there is nothing, or nothing that can be read. */
+	@Nullable
+	public static CompoundTag dataOfAbsentPlayer(MinecraftServer server, UUID uuid) {
+		PendingStore store = PendingStore.existingGlobal(server);
+		EntityImage waiting = store != null ? store.player(uuid) : null;
+		if (waiting != null) {
+			return waiting.data().decode();
+		}
+		try {
+			return read(server.getWorldPath(LevelResource.PLAYER_DATA_DIR).resolve(uuid + ".dat"));
+		}
+		catch (IOException | RuntimeException exception) {
+			LOGGER.error("World history: the file of offline player {} could not be read", uuid, exception);
+			return null;
+		}
 	}
 
 	@Nullable

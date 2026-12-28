@@ -22,6 +22,7 @@ import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.BufferUploader;
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.VertexFormat;
@@ -111,6 +112,7 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 
 	public void beginFrame() {
 		clearPendingSurfaces();
+		StandParticleBatch.dropLevelParticles();
 		acceptingSurfaceDraws = true;
 		preparedThisFrame = false;
 		usedThisFrame = false;
@@ -154,8 +156,13 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 		opaqueDepthCaptured = true;
 	}
 
+	/**
+	 * Binds the Stand target for a draw the queue does not take. Outside the level's render, as for a player's figure in a
+	 * screen, nothing would composite it: the draw then stays on the target that is bound. {@link #restoreRenderTarget} takes
+	 * back exactly what was bound here, whatever has changed since.
+	 */
 	public void bindForWrite() {
-		if (compositeShader == null) {
+		if (!acceptingSurfaceDraws || compositeShader == null) {
 			return;
 		}
 		targetState.capture();
@@ -191,7 +198,14 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 
 	public void drawBodySurface(MeshData meshData, RenderType surfaceMaterial,
 			double viewDepth, int ownerId, Object groupKey, int emissionOrder, boolean bodyPass) {
-		queueBodySurface(meshData, surfaceMaterial, ModShaders.getInstance().coreStandTranslucent, true,
+		drawStandSurface(meshData, surfaceMaterial, ModShaders.getInstance().coreStandTranslucent,
+				viewDepth, ownerId, groupKey, emissionOrder, bodyPass);
+	}
+
+	/** A surface drawn with a queue program whose vertex stage places it as vanilla's entity vertex stage does. */
+	public void drawStandSurface(MeshData meshData, RenderType surfaceMaterial, ShaderInstance program,
+			double viewDepth, int ownerId, Object groupKey, int emissionOrder, boolean bodyPass) {
+		queueBodySurface(meshData, surfaceMaterial, program, true,
 				viewDepth, ownerId, groupKey, emissionOrder, bodyPass);
 	}
 
@@ -208,9 +222,16 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 	 */
 	public void drawBodySurfaceRanges(MeshData meshData, RenderType surfaceMaterial, double viewDepth, int ownerId,
 			int emissionOrder, boolean bodyPass, List<SurfaceRange> ranges) {
+		drawBodySurfaceRanges(meshData, surfaceMaterial, ModShaders.getInstance().coreStandTranslucent, viewDepth, ownerId,
+				emissionOrder, bodyPass, ranges);
+	}
+
+	/** The same, drawn with a queue program whose vertex stage places it as vanilla's entity vertex stage does. */
+	public void drawBodySurfaceRanges(MeshData meshData, RenderType surfaceMaterial, ShaderInstance program, double viewDepth,
+			int ownerId, int emissionOrder, boolean bodyPass, List<SurfaceRange> ranges) {
 		RenderSystem.assertOnRenderThread();
 		List<StandSurfaceDraw> draws = StandSurfaceDraw.captureRanges(meshData, surfaceMaterial,
-				ModShaders.getInstance().coreStandTranslucent, viewDepth, ownerId, emissionOrder, bodyPass, ranges);
+				program, viewDepth, ownerId, emissionOrder, bodyPass, ranges);
 		int queued = 0;
 		try {
 			for (StandSurfaceDraw draw : draws) {
@@ -229,6 +250,23 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 					error.addSuppressed(closeFailure);
 				}
 			}
+			throw error;
+		}
+	}
+
+	/**
+	 * Consumes the mesh: quads that are each a surface of their own (particles), ordered among the other surfaces by their own
+	 * depth, as a surface per quad was, but uploaded once and sharing scratch passes.
+	 */
+	public void drawQuadSurfaces(MeshData meshData, RenderType surfaceMaterial, ShaderInstance program,
+			ByteBufferBuilder indexStorage) {
+		StandSurfaceDraw draw = StandSurfaceDraw.captureQuads(meshData, surfaceMaterial, program, indexStorage);
+		try {
+			pendingSurfaces.add(draw);
+			usedThisFrame = true;
+		}
+		catch (Throwable error) {
+			draw.close();
 			throw error;
 		}
 	}
@@ -263,11 +301,13 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 			drawsByGroup.computeIfAbsent(draw.groupKey(), key -> new ArrayList<>()).add(draw);
 		}
 		List<List<StandSurfaceDraw>> groups = new ArrayList<>(drawsByGroup.values());
-		groups.forEach(group -> group.sort(Comparator.comparing(StandSurfaceDraw::bodyPass).reversed()
-				.thenComparingInt(StandSurfaceDraw::emissionOrder)));
+		Comparator<StandSurfaceDraw> withinHalf = Comparator.comparing(StandSurfaceDraw::bodyPass).reversed()
+				.thenComparingInt(StandSurfaceDraw::emissionOrder);
+		groups.forEach(group -> group.sort(Comparator.comparing(StandSurfaceDraw::inSecondHalf).thenComparing(withinHalf)));
 		groups.sort((left, right) -> StandSurfaceDraw.compareBackToFront(
 				left.getFirst().viewDepth(), left.getFirst().ownerId(),
 				right.getFirst().viewDepth(), right.getFirst().ownerId()));
+		groups = SurfacePasses.plan(groups);
 		try {
 			boolean restoreIrisTarget = ClientRenderCompatibility.snapshot().irisShaderPackInUse()
 					&& !EntityMaskPostEffect.isCapturePass();
@@ -347,6 +387,8 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 						StandDrainProfile.mark(StandDrainProfile.Step.SEED);
 						surfaceBuffer.bindWrite(true);
 						// Keep the body's depth for its overlays; a different render invocation gets a fresh scratch.
+						long firstHalf = group.stream().filter(draw -> !draw.inSecondHalf()).count();
+						int drawn = 0;
 						for (StandSurfaceDraw draw : group) {
 							RenderSystem.colorMask(true, true, true, true);
 							RenderSystem.depthMask(true);
@@ -354,6 +396,15 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 							RenderSystem.depthFunc(GL11.GL_LEQUAL);
 							RenderSystem.enableCull();
 							draw.draw();
+							if (++drawn == firstHalf && drawn < group.size()) {
+								resolveBodySurface();
+								clearSurfaceColor();
+							}
+						}
+						for (StandSurfaceDraw draw : group) {
+							if (draw.quads() > 0) {
+								draw.drawQuadDepth();
+							}
 						}
 						StandDrainProfile.mark(StandDrainProfile.Step.DRAW);
 						resolveBodySurface();
@@ -454,6 +505,14 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 		}
 	}
 
+	/** The scratch for the second half of a group: empty, but with the first half's depth. */
+	private void clearSurfaceColor() {
+		surfaceBuffer.bindWrite(true);
+		RenderSystem.colorMask(true, true, true, true);
+		RenderSystem.clearColor(0.0F, 0.0F, 0.0F, 0.0F);
+		RenderSystem.clear(GL11.GL_COLOR_BUFFER_BIT, Minecraft.ON_OSX);
+	}
+
 	private void drawSurfaceQuad() {
 		BufferBuilder builder = RenderSystem.renderThreadTesselator().begin(
 				VertexFormat.Mode.QUADS, DefaultVertexFormat.BLIT_SCREEN);
@@ -538,9 +597,9 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 	}
 
 	@Override
-	public void frameRenderCallback(RenderLevelStageEvent.Stage stage) {
-		if (usedThisFrame && stage == RenderLevelStageEvent.Stage.AFTER_LEVEL) {
-			compositeIfPending();
+	public void frameRenderCallback(RenderLevelStageEvent event) {
+		if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_PARTICLES) {
+			StandParticleBatch.endLevelParticles();
 		}
 	}
 

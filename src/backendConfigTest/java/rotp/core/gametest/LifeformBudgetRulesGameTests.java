@@ -132,6 +132,8 @@ public final class LifeformBudgetRulesGameTests {
 			var forged = choices.stream().filter(row -> row.id().equals("budget_fixture:construct")).findFirst().orElseThrow();
 			helper.assertTrue(wolf.detail().usable("-") && !wolf.detail().usable("+") && !zombie.detail().usable("+")
 					&& forged.detail().usable("+") && !forged.detail().usable("-"), "Stored values affected choice marks or let an undead through");
+			helper.assertTrue(choices.stream().allMatch(row -> row.detail().marks().stream().allMatch(mark -> mark.reasonKey() == null)),
+					"A mark says a second time what its row says already");
 		}
 		finally { spec.set(previous); }
 		helper.succeed();
@@ -339,7 +341,7 @@ public final class LifeformBudgetRulesGameTests {
 		var row = FollowerRosters.row(owner, pig);
 		helper.assertTrue(stand.getPowerType().getId().equals(row.standId()) && row.standResolveLevel() == 2
 				&& row.geneCopyTicksLeft() == 420 && row.lifeformPoints() == 3, "The follower did not expose all four fields");
-		var packet = new TrFollowerRosterPacket(true, List.of(row), null, false);
+		var packet = new TrFollowerRosterPacket(true, List.of(row), null);
 		var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), scene.level.registryAccess());
 		try {
 			packet.write(buffer);

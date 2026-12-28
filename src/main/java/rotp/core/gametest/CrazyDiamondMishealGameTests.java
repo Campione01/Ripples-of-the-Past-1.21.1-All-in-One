@@ -7,6 +7,7 @@ import com.mojang.authlib.GameProfile;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
+import rotp.core.gametest.StandHandsTrackingGameTests.RecordingConnection;
 import rotp.core.impl.stands.crazydiamond.CrazyDHealAbility;
 import rotp.core.impl.stands.crazydiamond.MisshapenEffect;
 import rotp.core.init.ModStatusEffects;
@@ -23,6 +24,9 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.protocol.game.ClientboundRemoveMobEffectPacket;
+import net.minecraft.network.protocol.game.ClientboundUpdateMobEffectPacket;
+import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -34,6 +38,7 @@ import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.monster.Husk;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.common.util.FakePlayerFactory;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -187,6 +192,47 @@ public final class CrazyDiamondMishealGameTests {
 					+ " must be sent to the players who watch its entity");
 		}
 		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 20)
+	public static void aWatcherIsToldOnceOfEveryChangeOfAnEffect(GameTestHelper helper) {
+		Holder<MobEffect> effect = ModStatusEffects.MISSHAPEN_FACE;
+		Husk husk = husk(helper, new BlockPos(1, 2, 1));
+		FakePlayer watcher = new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), "EffectWatcher"));
+		RecordingConnection connection = new RecordingConnection(watcher);
+		ChunkMap.TrackedEntity tracked = helper.getLevel().getChunkSource().chunkMap.entityMap.get(husk.getId());
+		helper.assertTrue(tracked != null, "fixture: the husk is not tracked");
+		tracked.seenBy.add(connection);
+		try {
+			husk.addEffect(new MobEffectInstance(effect, 100, 1));
+			assertSent(helper, connection, husk, 1, 0, "a new effect");
+			husk.addEffect(new MobEffectInstance(effect, 200, 1));
+			assertSent(helper, connection, husk, 1, 0, "the same effect for longer");
+			husk.addEffect(new MobEffectInstance(effect, 50, 0));
+			assertSent(helper, connection, husk, 0, 0, "a weaker and shorter one, which changes nothing");
+			husk.forceAddEffect(new MobEffectInstance(effect, 50, 0), null);
+			assertSent(helper, connection, husk, 1, 0, "an effect put in the place of another");
+			husk.removeEffect(effect);
+			assertSent(helper, connection, husk, 0, 1, "the effect taken off");
+			husk.removeEffect(effect);
+			assertSent(helper, connection, husk, 0, 0, "an effect taken off that is not there");
+			helper.succeed();
+		}
+		finally {
+			tracked.seenBy.remove(connection);
+			watcher.discard();
+		}
+	}
+
+	private static void assertSent(GameTestHelper helper, RecordingConnection connection, Husk husk, int updates, int removals,
+			String what) {
+		long updated = connection.packets.stream().filter(packet -> packet instanceof ClientboundUpdateMobEffectPacket update
+				&& update.getEntityId() == husk.getId()).count();
+		long removed = connection.packets.stream().filter(packet -> packet instanceof ClientboundRemoveMobEffectPacket removal
+				&& removal.entityId() == husk.getId()).count();
+		connection.packets.clear();
+		helper.assertTrue(updated == updates && removed == removals, "For " + what + " a watcher must get " + updates
+				+ " update(s) and " + removals + " removal(s), not " + updated + " and " + removed);
 	}
 
 	private static Husk husk(GameTestHelper helper, BlockPos pos) {

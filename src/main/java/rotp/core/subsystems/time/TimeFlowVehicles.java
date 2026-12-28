@@ -35,10 +35,12 @@ public final class TimeFlowVehicles {
 			return EntityTimeRates.NO_RATE;
 		}
 		float personal = EntityTimeRates.personalRate(vehicle);
-		if (personal == 1.0F && !TimeFlowFields.hasFields(level.getServer())) return EntityTimeRates.NO_RATE;
+		boolean draining = LevelTickRateState.owesMotion(level, vehicle);
+		if (!draining && personal == 1.0F && !TimeFlowFields.hasFields(level.getServer())) return EntityTimeRates.NO_RATE;
 		float rate = EntityTimeRates.fieldRate(EntityTimeRates.Channel.ENTITY_TICK, vehicle);
 		rate = PersonalTime.combine(Float.isNaN(rate) ? 1.0F : rate, personal);
-		return rate == 1.0F || TimeStopState.shouldFreezeOnServer(vehicle)
+		// Keep server control for the last unpaid motion steps. Hand back on the next ordinary tick.
+		return rate == 1.0F && !draining || TimeStopState.shouldFreezeOnServer(vehicle)
 				? EntityTimeRates.NO_RATE : rate;
 	}
 
@@ -46,8 +48,14 @@ public final class TimeFlowVehicles {
 		return Float.isNaN(rate) ? 1 : LevelTickRateState.stepsAt(level.getGameTime(), rate, 1);
 	}
 
+	public static int steps(ServerLevel level, Entity vehicle, float rate) {
+		int steps = steps(level, rate);
+		if (steps == 0 || Float.isNaN(rate)) return steps;
+		return 1 + LevelTickRateState.extraMotionSteps(level, vehicle, steps - 1);
+	}
+
 	public static boolean takeExtraStep(ServerLevel level, Entity vehicle, float rate) {
 		return !vehicle.isRemoved() && vehicle.level() == level && motionRate(vehicle) == rate
-				&& LevelTickRateState.takeExtraEntityTick(level);
+				&& LevelTickRateState.takeMotionStep(level, vehicle);
 	}
 }

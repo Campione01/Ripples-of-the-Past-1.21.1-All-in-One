@@ -25,17 +25,15 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.inventory.InventoryMenu;
 
 public class SCRapierRenderer extends SimpleEntityRenderer<SCRapierEntity, SimpleEntityModel<SCRapierEntity>> {
-	private static final ResourceLocation FIRE_0 = ResourceLocation.withDefaultNamespace("block/fire_0");
-	private static final ResourceLocation FIRE_1 = ResourceLocation.withDefaultNamespace("block/fire_1");
+	// Magician's Red's fire, as on the rapier in Silver Chariot's hand (SilverChariotRapierFlameLayer)
+	private static final ResourceLocation FIRE_0 = JojoMod.resLoc("block/mr_fire_0");
+	private static final ResourceLocation FIRE_1 = JojoMod.resLoc("block/mr_fire_1");
 	private static final Flame[] PROJECTILE_RAPIER_FLAMES = {
-			new Flame(0.0F, -1.0F, 3.0F, 1, 3, Direction.NORTH),
-			new Flame(0.0F, -1.0F, 4.5F, 1, 3, Direction.NORTH),
-			new Flame(0.0F, -1.0F, 6.0F, 1, 3, Direction.NORTH),
-			new Flame(0.0F, -1.0F, 7.5F, 1, 3, Direction.NORTH),
-			new Flame(0.0F, -1.0F, 9.0F, 1, 3, Direction.NORTH),
-			new Flame(0.0F, -1.0F, 10.5F, 1, 3, Direction.NORTH),
-			new Flame(0.0F, -1.0F, 12.0F, 1, 3, Direction.NORTH),
-			new Flame(0.0F, -1.0F, 13.5F, 1, 3, Direction.NORTH)
+			new Flame(0.0F, -1.0F, 5.0F, 2, 3, Direction.NORTH),
+			new Flame(0.0F, -1.0F, 7.125F, 2, 3, Direction.NORTH),
+			new Flame(0.0F, -1.0F, 9.25F, 2, 3, Direction.NORTH),
+			new Flame(0.0F, -1.0F, 11.375F, 2, 3, Direction.NORTH),
+			new Flame(0.0F, -1.0F, 13.5F, 2, 3, Direction.NORTH)
 	};
 
 	public SCRapierRenderer(EntityRendererProvider.Context context) {
@@ -64,7 +62,7 @@ public class SCRapierRenderer extends SimpleEntityRenderer<SCRapierEntity, Simpl
 		poseStack.pushPose();
 		model.root().translateAndRotate(poseStack);
 		renderRapierFlames(poseStack,
-				buffer.getBuffer(ModRenderTypes.standTranslucent(InventoryMenu.BLOCK_ATLAS)), alpha);
+				buffer.getBuffer(ModRenderTypes.standEmissive(InventoryMenu.BLOCK_ATLAS)), alpha);
 		poseStack.popPose();
 	}
 
@@ -148,13 +146,13 @@ public class SCRapierRenderer extends SimpleEntityRenderer<SCRapierEntity, Simpl
 
 	private static void vertex(PoseStack poseStack, VertexConsumer vertexBuilder, float alpha,
 			float x, float y, float z, float u, float v) {
-		PoseStack.Pose pose = poseStack.last();
-		vertexBuilder.addVertex(pose.pose(), x, y, z)
+		// lit as Magician's Red's body flames are, whichever way the rapier flies (SilverChariotRapierFlameLayer.vertex)
+		vertexBuilder.addVertex(poseStack.last().pose(), x, y, z)
 				.setColor(255, 255, 255, Mth.clamp((int) (alpha * 255.0F), 0, 255))
 				.setUv(u, v)
 				.setOverlay(OverlayTexture.NO_OVERLAY)
 				.setLight(ClientUtil.MAX_LIGHT)
-				.setNormal(pose, 0, 1, 0);
+				.setNormal(0.0F, 1.0F, 0.0F);
 	}
 
 	private static class Flame {

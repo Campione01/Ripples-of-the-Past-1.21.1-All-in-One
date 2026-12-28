@@ -21,13 +21,15 @@ import rotp.core.client.entityrender.stand.aura.StandAuraLayer;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
 import rotp.core.client.rendertype.ModRenderTypes;
+import rotp.core.client.shader.StandSurfaceDraw;
 import rotp.core.client.util.functions.ClientUtil;
+import rotp.core.config.client.ClientModSettings;
 import rotp.core.core.JojoMod;
-import rotp.core.init.ModSpecialActions;
 import rotp.core.powersystem.entityaction.ActionAnimIdentifier;
 import rotp.core.powersystem.standpower.client_screens.StandInfoScreen;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.slots.StandSlotScope;
+import rotp.core.subsystems.soul.client.ControllerSoul;
 import rotp.core.util.functions.MathUtil;
 import rotp.core.util.objects_java.LazyNullable;
 import rotp.core.client.entityrender.stand.StandEntityRenderState.ObstructionRenderMode;
@@ -92,6 +94,7 @@ public class StandEntityRenderer<
 		this.addLayer(magiciansRedFlameLayer);
 		this.addLayer(silverChariotRapierFlameLayer);
 		this.addLayer(new StandAuraLayer<>(this));
+		this.addLayer(new StandViewVeilLayer<>(this));
 	}
 	
 	public final S createRenderState(T entity, float partialTick) {
@@ -127,12 +130,51 @@ public class StandEntityRenderer<
 		renderState.rightArmPose = HumanoidModel.ArmPose.EMPTY;
 		
 		renderState.skin = getStandSkin(entity);
+		renderState.extractHolds(entity);
 		renderState.doScalingFromStandSkin = true;
 
 		StandVisualContext context = renderState.visualContext;
 		if (context != null && context.classicObstruction()) {
 			applyClassicObstruction(entity, renderState, partialTick, context.classicOutline());
 		}
+		else if (StandViewFade.wanted(ClientModSettings.getSettingsReadOnly())) {
+			applyViewFade(entity, renderState, partialTick);
+		}
+		if (context != null && entity.getUser() == Minecraft.getInstance().player && ControllerSoul.isCameraEntityPlayerSoul()) {
+			fadeAtSoulsEyes(entity, renderState, partialTick);
+		}
+	}
+
+	/** Whatever the player has set: a Stand on its way back to its dying user can pass through the soul that leaves them. */
+	private void fadeAtSoulsEyes(T entity, S renderState, float partialTick) {
+		if (EntityMaskPostEffect.isCapturePass() || ClientRenderCompatibility.isIrisShadowPass()) {
+			return;
+		}
+		float near = nearShare(entity, partialTick);
+		if (near < 1.0F) {
+			renderState.fadeInView(near, near, 0.0F);
+		}
+	}
+
+	private float nearShare(T entity, float partialTick) {
+		return StandViewFade.nearShare(StandViewFade.distanceBlocks(entityRenderDispatcher.camera.getPosition(),
+				entity.getPosition(partialTick), entity.getBbHeight()));
+	}
+
+	private void applyViewFade(T entity, S renderState, float partialTick) {
+		if (EntityMaskPostEffect.isCapturePass() || ClientRenderCompatibility.isIrisShadowPass()) {
+			return;
+		}
+		StandViewFade fade = entity.clientStuff.viewFade;
+		boolean visible = isVisibleToLocalPlayer(entity);
+		if (!visible || entity.isArmsOnlyMode() || !ClassicStandObstruction.seenThroughItsUsersEyes(entity)) {
+			fade.reset();
+			return;
+		}
+		boolean standsInTheWay = ClassicStandObstruction.resolve(entity, partialTick, visible, false) != ClassicStandObstruction.Result.NONE;
+		fade.advance(entity.tickCount + partialTick, standsInTheWay, renderState.action.armsObstructView);
+		float near = nearShare(entity, partialTick);
+		renderState.fadeInView(fade.bodyShare() * near, fade.armsShare() * near, fade.armsThroughBody());
 	}
 
 	private void applyClassicObstruction(T entity, S renderState, float partialTick, boolean outlineEnabled) {
@@ -167,12 +209,15 @@ public class StandEntityRenderer<
 		renderState.skin = skin;
 		renderState.visibleParts = HumanoidPart.ALL;
 		renderState.tint = tint;
+		// the clock of what sways with the age, the hair (StandHairSway), as in the world
+		renderState.ageInTicks = ticks;
 		renderState.visualContext = StandVisualContext.preview();
 		renderState.alpha = 1;
 		renderState.doScalingFromStandSkin = true;
 		renderState.silverChariotArmorVisible = true;
 		renderState.silverChariotRapierVisible = true;
 		renderState.silverChariotRapierOnFire = false;
+		renderState.resetWeapons();
 		renderState.visibleForSpectator = false;
 		renderState.action.barrageSwings = null;
 		renderState.action.animId = null;
@@ -375,23 +420,6 @@ public class StandEntityRenderer<
 	public RenderStateCrutches.Snapshot preRender(S renderState) {
 		return RenderStateCrutches.pushStand(renderState);
 	}
-
-	private boolean isOwnRecallInsideCamera(T entity, S renderState) {
-		Minecraft minecraft = Minecraft.getInstance();
-		var action = entity.getCurStandAction();
-		if (minecraft.player == null || !minecraft.options.getCameraType().isFirstPerson()
-				|| entity.getUser() != minecraft.player || minecraft.getCameraEntity() != minecraft.player
-				|| renderState.visualContext == null || !renderState.visualContext.ownStand()
-				|| action == null || action.ability != ModSpecialActions.STAND_UNSUMMON.get()
-				|| entityRenderDispatcher.camera == null) {
-			return false;
-		}
-		// The collider is narrower than the arms; include their span in this recall-only render envelope.
-		return entity.getBoundingBox().move(
-				renderState.x - entity.getX(), renderState.y - entity.getY(), renderState.z - entity.getZ())
-				.inflate(entity.getBbWidth() * 0.5D)
-				.contains(entityRenderDispatcher.camera.getPosition());
-	}
 	
 	public void postRender(RenderStateCrutches.Snapshot snapshot) {
 		RenderStateCrutches.restore(snapshot);
@@ -403,13 +431,14 @@ public class StandEntityRenderer<
 			if (model != null) {
 				model.setupAnim(renderState);
 				float xRotRad = renderState.xRot * MathUtil.DEG_TO_RAD;
+				float pivotZ = 0.25F * entity.getScale();
 				poseStack.mulPose(Axis.XP.rotation(xRotRad));
-				poseStack.translate(0, -entity.getBbHeight() * 0.25F, 0.25F);
+				poseStack.translate(0, -entity.getBbHeight() * 0.25F, pivotZ);
 				// 1.16 tilted by head.xRot - xRot; here the head stays on the look, so its part of that comes from the action
 				ModelPart lookPart = model.head_rot != null ? model.head_rot : model.head;
 				float headXRot = lookPart != null ? lookPart.xRot : xRotRad;
 				poseStack.mulPose(Axis.XP.rotation(headXRot - xRotRad + renderState.action.flameBurstViewTilt * MathUtil.DEG_TO_RAD));
-				poseStack.translate(0, entity.getBbHeight() * 0.25F, -0.25F);
+				poseStack.translate(0, entity.getBbHeight() * 0.25F, -pivotZ);
 				poseStack.mulPose(Axis.YP.rotationDegrees(180 + renderState.bodyRot));
 				poseStack.translate(0, -entity.getEyeHeight(), 0);
 				return;
@@ -478,23 +507,81 @@ public class StandEntityRenderer<
 		}
 	}
 
+	/** True while an afterimage of the Stand is drawn rather than the Stand itself. */
+	boolean rendersAfterimage() {
+		return surfaceDiagnosticAfterimageDepth > 0;
+	}
+
 	public void render(T entity, S renderState, float entityYaw, float partialTicks, PoseStack poseStack, MultiBufferSource bufferSource, int light) {
 		render(entity, renderState, entityYaw, partialTicks, poseStack, bufferSource, light, false);
 	}
 
 	private void render(T entity, S renderState, float entityYaw, float partialTicks, PoseStack poseStack,
 			MultiBufferSource bufferSource, int light, boolean displayFire) {
-		if (surfaceDiagnosticAfterimageDepth == 0 && isOwnRecallInsideCamera(entity, renderState)) {
+		if (renderState.viewShare <= 0.0F) {
 			return;
 		}
+		Object surfaceGroup = new Object();
+		HumanoidPart[] arms = renderState.armsOverBody > 1.0F && !rendersAfterimage() && hasArms(renderState)
+				? HumanoidPart.reduce(renderState.visibleParts, HumanoidPart.ARMS_ONLY) : HumanoidPart.NONE;
+		if (arms.length == 0) {
+			render(entity, renderState, surfaceGroup, 0, entityYaw, partialTicks, poseStack, bufferSource, light, displayFire);
+			return;
+		}
+		// The body fades and the arms do not. The arms come first: the Stand queue keeps their depth for the body of the same
+		// group, so an arm in front of it is not covered and one behind it shows through.
+		HumanoidPart[] parts = renderState.visibleParts;
+		StandVisualContext bodyContext = renderState.visualContext;
+		float bodyAlpha = renderState.alpha;
+		float bodyShare = renderState.viewShare;
+		renderState.veilParts = HumanoidPart.reduce(parts, HumanoidPart.NON_ARMS);
+		renderState.drawsArmsAlone = true;
+		renderState.visibleParts = arms;
+		renderState.visualContext = bodyContext.withShare(renderState.armsOverBody);
+		renderState.alpha = StandViewFade.times(bodyAlpha, renderState.armsOverBody);
+		renderState.viewShare = StandViewFade.times(bodyShare, renderState.armsOverBody);
+		try {
+			render(entity, renderState, surfaceGroup, 0, entityYaw, partialTicks, poseStack, bufferSource, light, false);
+			renderState.drawsArmsAlone = false;
+			renderState.visibleParts = renderState.veilParts;
+			renderState.visualContext = bodyContext;
+			renderState.alpha = bodyAlpha;
+			renderState.viewShare = bodyShare;
+			render(entity, renderState, surfaceGroup, StandSurfaceDraw.SECOND_HALF_ORDER, entityYaw, partialTicks, poseStack,
+					bufferSource, light, displayFire);
+		}
+		finally {
+			renderState.drawsArmsAlone = false;
+			renderState.visibleParts = parts;
+			renderState.visualContext = bodyContext;
+			renderState.alpha = bodyAlpha;
+			renderState.viewShare = bodyShare;
+		}
+	}
+
+	private boolean hasArms(S renderState) {
+		M model = getEntityModel(renderState);
+		return model != null && (model.left_arm != null || model.right_arm != null);
+	}
+
+	private void render(T entity, S renderState, Object surfaceGroup, int firstSurfaceOrder, float entityYaw,
+			float partialTicks, PoseStack poseStack, MultiBufferSource bufferSource, int light, boolean displayFire) {
 		RenderStateCrutches.Snapshot crutchSnapshot = preRender(renderState);
 		Object previousSurfaceGroup = renderState.surfaceDrawGroup;
 		int previousSurfaceSequence = renderState.surfaceDrawSequence;
 		boolean previousBarrageSplit = renderState.surfaceBarrageSplit;
-		renderState.surfaceDrawGroup = new Object();
-		renderState.surfaceDrawSequence = 0;
+		renderState.surfaceDrawGroup = surfaceGroup;
+		renderState.surfaceDrawSequence = firstSurfaceOrder;
 		renderState.surfaceBarrageSplit = true;
 		try {
+			if (renderState.obstructionRenderMode == ObstructionRenderMode.CLASSIC_OUTLINE && !EntityMaskPostEffect.isCapturePass()) {
+				if (StandOutlineBuffers.available()) {
+					bufferSource = StandOutlineBuffers.open(bufferSource, renderState.classicOutlineColor, entity.getTeamColor());
+				}
+				else {
+					renderState.obstructionRenderMode = ObstructionRenderMode.CLASSIC_ARMS_ONLY;
+				}
+			}
 			bufferSource = StandMaterialTintPolicies.wrap(
 					bufferSource, entity, partialTicks);
 			bufferSource = ModRenderTypes.separateSurfaceBarrage(bufferSource, renderState.surfaceDrawGroup);
@@ -540,7 +627,7 @@ public class StandEntityRenderer<
 					"Cannot render Stand entity model for stand {}, skin {}: no stand model or stand_default fallback model is loaded.",
 					standId, skinId);
 		}
-		if (entity.tickCount > 20 && renderState.alpha <= 0.01F && !entity.isInvisible() && transparentEntityWarnings.add(key)) {
+		if (entity.tickCount > 20 && renderState.alpha <= 0.01F && renderState.viewShare == 1.0F && !entity.isInvisible() && transparentEntityWarnings.add(key)) {
 			JojoMod.getLogger().warn(
 					"Stand entity render alpha is nearly zero for stand {}, skin {}: alpha={}, rangeEfficiency={}, visibleParts={}.",
 					standId, skinId, renderState.alpha, entity.rangeEfficiency, renderState.visibleParts);
@@ -554,6 +641,7 @@ public class StandEntityRenderer<
 	private BarrageSwings setupStandBarrageRendering(S renderState) {
 		BarrageSwings previousBarrage = BarrageSwings.currentlyRendering;
 		BarrageSwings.setupToRender(renderState.action.barrageSwings);
+		renderState.afterimageWeapons.begin();
 		return previousBarrage;
 	}
 
@@ -590,8 +678,7 @@ public class StandEntityRenderer<
 				double viewDepth = (renderState.x - cameraPosition.x) * forward.x()
 						+ (renderState.y + renderState.boundingBoxHeight * 0.5 - cameraPosition.y) * forward.y()
 						+ (renderState.z - cameraPosition.z) * forward.z();
-				return ModRenderTypes.standSurfaceDiagnostic(texture,
-						Minecraft.getInstance().options.getCameraType().isFirstPerson(), viewDepth, entity.getId(),
+				return ModRenderTypes.standSurfaceDiagnostic(texture, false, viewDepth, entity.getId(),
 						StandSurfaceDiagnosticPolicy.shaderLightingAllowed(renderState.visualContext.lifecycleAlpha()));
 			}
 		}
@@ -616,12 +703,7 @@ public class StandEntityRenderer<
 	}
 
 	protected RenderType standTranslucentRenderType(ResourceLocation texture) {
-		// The 1.16.5 Stand models were authored for two-sided translucency.
-		// Keep culling only where it protects the first-person camera from
-		// internal and far-side model surfaces.
-		return Minecraft.getInstance().options.getCameraType().isFirstPerson()
-				? ModRenderTypes.standTranslucentCull(texture)
-				: ModRenderTypes.standTranslucent(texture);
+		return ModRenderTypes.standTranslucent(texture);
 	}
 
 	int classicSolidColor(T entity) {

@@ -1,6 +1,14 @@
 package rotp.core.customobjects.entity_projectile;
 
+import java.util.HashSet;
+import java.util.Set;
+
 import javax.annotation.Nullable;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import rotp.core.api.interplay.StandRedstoneUtil;
+import rotp.core.powersystem.PowerClass;
 
 import rotp.core.network.s2c.DeflectedBulletPacket;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -32,6 +40,8 @@ public abstract class ModdedProjectileEntity extends DamagingEntity implements I
 	private static final int MAX_TICKS_WITHOUT_STAND = 200;
 	protected int ownerId = -1;
 	private int ticksWithoutStand;
+	private Set<BlockPos> standDeviceHits;
+	@Nullable private BlockHitResult activeDeviceHit;
 
 	protected ModdedProjectileEntity(EntityType<? extends ModdedProjectileEntity> type, LivingEntity shooter, Level level) {
 		super(type, shooter, level);
@@ -265,9 +275,50 @@ public abstract class ModdedProjectileEntity extends DamagingEntity implements I
 		breakProjectile(TargetType.ENTITY, entityRayTraceResult);
 	}
 
+	/** Shots with a custom trajectory can supply their own segments and direct impacts to StandRedstoneUtil. */
+	protected boolean hasCustomDevicePath() {
+		return false;
+	}
+
+	private boolean traceStandDevices(HitResult result) {
+		if (!(level() instanceof ServerLevel server) || !isAlive() || hasCustomDevicePath()
+				|| immunityPowerClass() != PowerClass.STAND) return false;
+		if (standDeviceHits == null) standDeviceHits = new HashSet<>();
+		return StandRedstoneUtil.trace(server, this, result, standDeviceHits);
+	}
+
+	@Override
+	protected void onFlightMiss(HitResult miss) {
+		traceStandDevices(miss);
+	}
+
+	@Override
+	protected void onHit(HitResult result) {
+		// The projectile impact event has already accepted this hit. Keep subclass callbacks (rapier, nails)
+		// and vanilla PROJECTILE_LAND. Nested hits, such as Emperor penetrating a block, have their own result.
+		if (!traceStandDevices(result)) {
+			super.onHit(result);
+			return;
+		}
+		BlockHitResult previous = activeDeviceHit;
+		activeDeviceHit = (BlockHitResult) result;
+		try {
+			super.onHit(result);
+		}
+		finally {
+			activeDeviceHit = previous;
+		}
+	}
+
 	@Override
 	protected void onHitBlock(BlockHitResult blockRayTraceResult) {
-		super.onHitBlock(blockRayTraceResult);
+		if (activeDeviceHit == blockRayTraceResult) {
+			// The helper already used the device. Neither dispatch its vanilla callback twice nor break it.
+			if (isAlive()) afterBlockHit(blockRayTraceResult, false);
+		}
+		else {
+			super.onHitBlock(blockRayTraceResult);
+		}
 		breakProjectile(TargetType.BLOCK, blockRayTraceResult);
 	}
 
@@ -310,7 +361,7 @@ public abstract class ModdedProjectileEntity extends DamagingEntity implements I
 
 	@Override
 	public float getPickRadius() {
-		return 1.0F;
+		return getSizeScale();
 	}
 
 //	@Nullable
@@ -325,7 +376,8 @@ public abstract class ModdedProjectileEntity extends DamagingEntity implements I
 
 	@Override
 	public boolean shouldRenderAtSqrDistance(double distance) {
-		double d0 = getBoundingBox().getSize() * 4.0D;
+		// Keep the original view distance when a projectile shrinks, including long beams with tiny tips.
+		double d0 = getBoundingBox().getSize() * 4.0D / Math.min(getSizeScale(), 1.0F);
 		if (Double.isNaN(d0)) {
 			d0 = 4.0D;
 		}

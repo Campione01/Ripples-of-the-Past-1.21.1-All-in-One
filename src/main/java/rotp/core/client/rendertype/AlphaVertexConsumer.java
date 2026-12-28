@@ -4,16 +4,18 @@ import java.nio.ByteBuffer;
 
 import org.joml.Matrix3f;
 import org.joml.Vector3f;
+import org.lwjgl.system.MemoryStack;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormatElement;
 
 import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.util.FastColor;
 import net.minecraft.util.Mth;
 
-public final class AlphaVertexConsumer implements VertexConsumer {
+public final class AlphaVertexConsumer implements VertexConsumer, TransformingVertexWriter.Transform {
 	private final VertexConsumer delegate;
 	private final float alphaMultiplier;
 
@@ -131,6 +133,39 @@ public final class AlphaVertexConsumer implements VertexConsumer {
 	@Override
 	public void applyBakedNormals(Vector3f generated, ByteBuffer data, Matrix3f normalTransform) {
 		delegate.applyBakedNormals(generated, data, normalTransform);
+	}
+
+	@Override
+	public void transform(TransformingVertexWriter.Vertex vertex) {
+		vertex.color = FastColor.ARGB32.color(scaleAlpha(FastColor.ARGB32.alpha(vertex.color)), vertex.color);
+	}
+
+	// Sodium's VertexBufferWriter, which the core's mixin plugin adds to this class when Sodium is present; both of its
+	// method names are here (sodium$-prefixed in newer Sodium, plain in older). Models and text are taken also over a
+	// consumer that refuses them, which then gets them through its vertex methods: under a shader pack every entity buffer
+	// has the pack's own format and refuses Sodium's. Other formats are taken as the wrapped consumer takes them.
+	public boolean sodium$canUseIntrinsics() {
+		return true;
+	}
+
+	public boolean sodium$canUseIntrinsics(VertexFormat format) {
+		return TransformingVertexWriter.canUse(delegate, format);
+	}
+
+	public void sodium$push(MemoryStack stack, long pointer, int count, VertexFormat format) {
+		TransformingVertexWriter.push(delegate, stack, pointer, count, format, alphaMultiplier == 1.0F ? null : this);
+	}
+
+	public boolean canUseIntrinsics() {
+		return true;
+	}
+
+	public boolean canUseIntrinsics(VertexFormat format) {
+		return TransformingVertexWriter.canUse(delegate, format);
+	}
+
+	public void push(MemoryStack stack, long pointer, int count, VertexFormat format) {
+		TransformingVertexWriter.push(delegate, stack, pointer, count, format, alphaMultiplier == 1.0F ? null : this);
 	}
 
 	private int scaleAlpha(int alpha) {

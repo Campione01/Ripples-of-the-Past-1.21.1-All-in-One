@@ -22,6 +22,7 @@ import rotp.core.config.editor.ConfigEntry.Bounds;
 import rotp.core.config.editor.ConfigEntry.Kind;
 import rotp.core.config.editor.ConfigEntry.Side;
 import rotp.core.core.JojoMod;
+import rotp.core.impl.stands.goldexperience.LifeformBudgetConfig;
 import rotp.core.subsystems.creature.LifeClassification;
 import rotp.core.subsystems.history.HistorySettings;
 
@@ -29,16 +30,18 @@ import rotp.core.subsystems.history.HistorySettings;
 public final class CommonConfigEditor {
 	// These are the fields sent by JojoModConfig.Common.SyncedValues, not a new sync policy.
 	private static final Set<String> SYNCED = Set.of(
-			"keepStandOnDeath", "keepVampirismOnDeath", "keepHamonOnDeath", "dropStandDisc",
+			"keepStandOnDeath", "keepVampirismOnDeath", "keepHamonOnDeath", "dropStandDisc", "playersCanEjectStandDisc",
 			"skipStandProgression", "resolveLvlPoints", "timeStopRangeChunks", "timeStopChargeSeconds", "standPowerMultiplier",
 			"ownerMovementMode", "ownerVehicleMode", "frozenEntityContact",
 			"frozenPlayersCanSee", "maxSuspensions", "tempCancelOpenerTicks", "holdWindowSeconds", "extraCooldownSeconds",
-			"standResistanceMultiplier", "standBodyThroughWalls", "hamonPointsMultiplier",
-			"breathingTrainingMultiplier", "breathingTrainingDeterioration", "breathingHamonStatGap",
+			"standResistanceMultiplier", "standBodyThroughWalls", "strictMeleeStandDistance", "limitMeleeStandReach",
+			"hamonPointsMultiplier", "breathingTrainingMultiplier", "breathingTrainingDeterioration", "breathingHamonStatGap",
 			"hamonEnergyTicksDown", "mixHamonTechniques", "techniqueSkillRequirements", "maxBloodMultiplier",
 			"bloodDrainMultiplier", "bloodTickDown", "vampirismCuringDuration", "standStamina", "soulAscension",
 			"saveDestroyedBlocks", "endermenBeyondTimeSpace", "bannedStands", "standArrowMode", "arrowDurability",
 			"arrowDurabilityBeetle");
+	// SyncedValues sends this section whole (JojoModConfig.BodyScale.write)
+	private static final String SYNCED_SECTION = "standBodyScale.";
 	private static final Map<String, SpecValues.Target> VALUES = catalog();
 
 	private CommonConfigEditor() {}
@@ -176,11 +179,14 @@ public final class CommonConfigEditor {
 		return own != null ? own : AddonConfigCatalog.server().get(key);
 	}
 
-	// the world history's settings are a COMMON spec of their own (a file of its own), and sit on the same screen
+	// the world history's settings are a COMMON spec of their own (a file of its own), and sit on the same screen. Of the
+	// lifeform budget's file only the undead switch does: its other values are a formula's constants, not a server's choice.
 	private static Map<String, SpecValues.Target> catalog() {
 		var values = new TreeMap<String, SpecValues.Target>();
 		collect(JojoModConfig.COMMON_SPEC, JojoModConfig.COMMON_SPEC.getValues(), values);
 		collect(HistorySettings.SPEC, HistorySettings.SPEC.getValues(), values);
+		var undead = LifeformBudgetConfig.get().lifeformAllowUndead;
+		values.put(String.join(".", undead.getPath()), new SpecValues.Target(LifeformBudgetConfig.SPEC, undead));
 		return Collections.unmodifiableMap(values);
 	}
 
@@ -189,6 +195,7 @@ public final class CommonConfigEditor {
 			if (child instanceof UnmodifiableConfig section) collect(spec, section, values);
 			else if (child instanceof ModConfigSpec.ConfigValue<?> value) {
 				String path = String.join(".", value.getPath());
+				if (spec == HistorySettings.SPEC && path.equals("historyConfigVersion")) continue;
 				if (values.put(path, new SpecValues.Target(spec, value)) != null) throw new IllegalStateException("Duplicate common key: " + path);
 			}
 			else throw new IllegalStateException("Unexpected entry in the core common config spec");
@@ -197,7 +204,8 @@ public final class CommonConfigEditor {
 
 	private static ConfigEntry describe(String key, ModConfigSpec.ConfigValue<?> value, boolean loaded) {
 		String leaf = value.getPath().getLast();
-		return SpecValues.describe(key, value, loaded, Side.SERVER, SYNCED.contains(leaf), element -> listBounds(leaf, element),
+		boolean synced = SYNCED.contains(leaf) || key.startsWith(SYNCED_SECTION);
+		return SpecValues.describe(key, value, loaded, Side.SERVER, synced, element -> listBounds(leaf, element),
 				"standBodyThroughWalls".equals(leaf) ? List.of(JojoModConfig.BODY_MODE_STANDARD, JojoModConfig.BODY_MODE_PHASING) : List.of(),
 				value.getSpec().getTranslationKey());
 	}

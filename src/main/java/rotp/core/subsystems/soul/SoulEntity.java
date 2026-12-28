@@ -7,13 +7,13 @@ import javax.annotation.Nullable;
 import rotp.core.api.soul.SoulResolveEligibilityProviders;
 import rotp.core.api.soul.SoulResolveQuery;
 import rotp.core.init.ModEntityTypes;
+import rotp.core.init.ModParticles;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.HitResultUtil;
 
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.protocol.game.ClientboundSetCameraPacket;
@@ -35,9 +35,11 @@ import net.neoforged.neoforge.entity.IEntityWithComplexSpawn;
 public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 
 	private static final int DEFAULT_LIFESPAN_TICKS = 200;
-	private static final int RESOLVE_UP_DURATION = 60;
-	// 1.16 SoulEntity.getDeltaMovement: a constant rise, in the resolve-up phase too
-	private static final Vec3 RISE = new Vec3(0.0D, 0.04D, 0.0D);
+	static final int RESOLVE_UP_DURATION = 60;
+	/** The server tells its clients of a soul's look every 10 ticks (ModEntityTypes): a client turns to it over as many. */
+	private static final int LOOK_TICKS = 10;
+	/** How much of what a client's soul is younger or older than the server's it makes up for in a tick. */
+	private static final double KEEP_UP_SHARE = 0.1D;
 
 	@Nullable
 	private LivingEntity originEntity;
@@ -50,6 +52,25 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 	private int lifeSpan = DEFAULT_LIFESPAN_TICKS;
 	private int initialLifeSpan = DEFAULT_LIFESPAN_TICKS;
 	private boolean resolveCanLvlUp;
+	// where the soul left its body, the way it ascends and how far its path slants (SoulAscensionMotion), set once; null
+	// before that
+	@Nullable
+	private Vec3 anchor;
+	private float ascendYaw;
+	private float slant;
+	// which way its body faces, on a client
+	private float bodyYaw;
+	private float bodyYawO;
+	// the look the server last sent and the ticks left to turn to it, on a client
+	private float lookYaw;
+	private float lookPitch;
+	private int lookTicks;
+	// on a client, in ticks of the soul's life: how much younger than the server's the soul still is, and how far it
+	// has gone on beyond its own count to keep up
+	private double behind;
+	private double keptUp;
+	// a client's origin named by the spawn data before the origin itself came to it, or -1
+	private int pendingOriginId = -1;
 
 	public SoulEntity(EntityType<? extends SoulEntity> type, Level level) {
 		super(type, level);
@@ -62,19 +83,26 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 
 	public SoulEntity(Level level, LivingEntity originEntity, int lifeSpan, boolean resolveCanLvlUp) {
 		this(ModEntityTypes.SOUL.get(), level);
-		setOriginEntity(originEntity);
 		this.lifeSpan = lifeSpan;
 		this.initialLifeSpan = lifeSpan;
 		this.resolveCanLvlUp = resolveCanLvlUp;
-	}
-
-	private void setOriginEntity(@Nullable LivingEntity originEntity) {
-		this.originEntity = originEntity;
-		this.originUUID = originEntity != null ? originEntity.getUUID() : null;
+		linkOrigin(originEntity);
 		if (originEntity != null) {
 			copyPosition(originEntity);
+			anchor = position();
+			SoulAscensionMotion.Course course = SoulAscensionMotion.course(SoulAscensionMotion.Obstacles.in(level), anchor,
+					originEntity.yBodyRot, getSpan());
+			ascendYaw = course.ascendYaw();
+			slant = course.slant();
 			originEntity.setRemainingFireTicks(-20);
 		}
+	}
+
+	// only the soul a death makes leaves from its origin: a soul a client tracks, or one rebuilt from its tag, stays where
+	// it is
+	private void linkOrigin(@Nullable LivingEntity originEntity) {
+		this.originEntity = originEntity;
+		this.originUUID = originEntity != null ? originEntity.getUUID() : null;
 	}
 
 	@Nullable
@@ -88,14 +116,39 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 
 	/**
 	 * What is left of the soul's life. Only the server counts lifeSpan down; a client has the life the soul had when it
-	 * began to track it and counts the ticks it has seen since, as the 1.16 soul counted tickCount against lifeSpan.
+	 * began to track it and counts the ticks it has seen since, as the 1.16 soul counted tickCount against lifeSpan,
+	 * and keeps up with the server's soul ({@link #lerpTo}).
 	 */
 	public int lifeSpanLeft(boolean clientView) {
-		return clientView ? Math.max(lifeSpan - tickCount, 0) : lifeSpan;
+		return Mth.ceil(lifeLeft(clientView));
+	}
+
+	private double lifeLeft(boolean clientView) {
+		return clientView ? Math.max(lifeSpan - tickCount - keptUp, 0.0D) : lifeSpan;
+	}
+
+	private double age(boolean clientView) {
+		return initialLifeSpan - lifeLeft(clientView);
+	}
+
+	/** How old the soul is where a frame draws it (client only): a tick in a quick time field takes it several on. */
+	public float drawnAge(float partialTick) {
+		return (float) SoulAscensionMotion.ageAt(Mth.lerp(partialTick, yo, getY()) - getAnchorY(), initialLifeSpan);
 	}
 
 	public int getInitialLifeSpan() {
 		return initialLifeSpan;
+	}
+
+	/** Where the soul's path has it now, worked out alike on the server and on a client ({@link #lifeSpanLeft}). */
+	public Vec3 pathPosition(boolean clientView) {
+		return getAnchor().add(SoulAscensionMotion.offset(age(clientView), initialLifeSpan, ascendYaw, slant));
+	}
+
+	private void moveAlongPath(boolean clientView) {
+		Vec3 step = pathPosition(clientView).subtract(position());
+		setDeltaMovement(step);
+		move(MoverType.SELF, step);
 	}
 
 	public void setNoResolveToEntity(@Nullable LivingEntity entity) {
@@ -104,22 +157,53 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 	}
 
 	@Override
+	public void onAddedToLevel() {
+		super.onAddedToLevel();
+		if (!level().isClientSide()) {
+			SoulBodyHold.begin(this);
+		}
+	}
+
+	@Override
+	public void onRemovedFromLevel() {
+		super.onRemovedFromLevel();
+		if (!level().isClientSide()) {
+			SoulBodyHold.end(this);
+		}
+	}
+
+	@Override
 	public void tick() {
+		tickAs(level().isClientSide());
+	}
+
+	/** The soul's tick, {@code clientView} as a client takes it, which tests also ask of a soul in a server's level. */
+	public void tickAs(boolean clientView) {
 		super.tick();
 		resolveOriginEntity();
-		if (endedByOrigin(originEntity, tickCount, level().isClientSide())) {
+		if (clientView) {
+			keepUp();
+		}
+		if (originEntity == null && pendingOriginId >= 0) {
+			// the origin has yet to come to this client: the soul ascends meanwhile
+			moveAlongPath(true);
+			return;
+		}
+		if (endedByOrigin(originEntity, tickCount, clientView)) {
 			restoreOriginCamera();
 			discard();
 			return;
 		}
-		if (looksWithOrigin(level().isClientSide(), originEntity)) {
-			setRot(originEntity.getYRot(), originEntity.getXRot());
+		if (clientView) {
+			if (looksWithOrigin(true, originEntity)) {
+				setRot(originEntity.getYRot(), originEntity.getXRot());
+			}
+			else {
+				turnLook();
+			}
+			turnBody();
 		}
-		boolean inResolveUp = isInResolveUpPhase();
-		if (level().isClientSide()) {
-			emitClientParticles(inResolveUp);
-		}
-		if (!level().isClientSide()) {
+		else {
 			if (tickCount == 1) {
 				playSpawnSound();
 			}
@@ -131,9 +215,61 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 				return;
 			}
 		}
-		originEntity.deathTime = Math.min(originEntity.deathTime, 18);
-		setDeltaMovement(RISE);
-		move(MoverType.SELF, RISE);
+		originEntity.deathTime = Math.min(originEntity.deathTime, SoulBodyHold.KEPT_DEATH_TIME);
+		moveAlongPath(clientView);
+	}
+
+	private void keepUp() {
+		// one that is ahead waits, it never goes back down its path
+		double step = Math.max(behind * KEEP_UP_SHARE, -1.0D);
+		behind -= step;
+		keptUp = Math.min(keptUp + step, lifeSpan - tickCount);
+	}
+
+	/** Turns the soul a tick further toward the look the server last sent (client only). */
+	public void turnLook() {
+		if (lookTicks > 0) {
+			lerpPositionAndRotationStep(lookTicks--, getX(), getY(), getZ(), lookYaw, lookPitch);
+		}
+	}
+
+	private void turnBody() {
+		bodyYawO = bodyYaw;
+		if (originEntity instanceof Player) {
+			double age = age(true);
+			bodyYaw = SoulAscensionMotion.bodyYaw(bodyYaw, getYRot(), ascendYaw,
+					SoulAscensionMotion.clock(age - 1.0D, initialLifeSpan), SoulAscensionMotion.clock(age, initialLifeSpan));
+		}
+	}
+
+	/** Which way the soul's body faces: the way it ascends, a player's also after its look (client only). */
+	public float getBodyYaw(float partialTick) {
+		return Mth.rotLerp(partialTick, bodyYawO, bodyYaw);
+	}
+
+	/**
+	 * A client moves the soul along its path itself. The server's position comes every half second and tells how old
+	 * the soul is there: where the two are apart (a stalled server, a time field whose change reached one of them
+	 * later) this soul makes up for it little by little, for a leap would show, to its own player above all.
+	 */
+	@Override
+	public void lerpTo(double x, double y, double z, float yRot, float xRot, int steps) {
+		behind = SoulAscensionMotion.ageAt(y - getAnchorY(), initialLifeSpan) - age(true);
+		if (!looksWithOrigin(level().isClientSide(), originEntity)) {
+			lookYaw = yRot;
+			lookPitch = xRot;
+			lookTicks = LOOK_TICKS;
+		}
+	}
+
+	@Override
+	public float lerpTargetYRot() {
+		return lookTicks > 0 ? lookYaw : getYRot();
+	}
+
+	@Override
+	public float lerpTargetXRot() {
+		return lookTicks > 0 ? lookPitch : getXRot();
 	}
 
 	/**
@@ -148,22 +284,48 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 	/**
 	 * Whether this is the soul of the client's own player. 1.16 gave it that player's look every tick: the mouse turns
 	 * the player, not the camera's entity, and the client sends the soul's look to the server, which gives Resolve to the
-	 * entity it looks at. Such a soul also takes no position or look from the server, as in 1.16.
+	 * entity it looks at. Such a soul also takes no look from the server, as in 1.16.
 	 */
 	public static boolean looksWithOrigin(boolean clientSide, @Nullable LivingEntity origin) {
 		return clientSide && origin instanceof Player player && player.isLocalPlayer();
 	}
 
+	// the camera's: a slow time field lets the soul tick, and take its player's look, only now and then
 	@Override
-	public boolean isControlledByLocalInstance() {
-		return looksWithOrigin(level().isClientSide(), originEntity) || super.isControlledByLocalInstance();
+	public float getViewYRot(float partialTick) {
+		return looksWithOrigin(level().isClientSide(), originEntity) ? originEntity.getViewYRot(partialTick)
+				: super.getViewYRot(partialTick);
 	}
 
+	@Override
+	public float getViewXRot(float partialTick) {
+		return looksWithOrigin(level().isClientSide(), originEntity) ? originEntity.getViewXRot(partialTick)
+				: super.getViewXRot(partialTick);
+	}
+
+	/**
+	 * Finds the origin the soul knows only by its id. A client may track the soul before its origin (another chunk sent
+	 * first, a shorter tracking range): it looks again every tick while the soul lives on it, and the soul ends with its
+	 * origin only once the origin came, or never did.
+	 */
 	private void resolveOriginEntity() {
-		if (originEntity == null && originUUID != null && level() instanceof ServerLevel serverLevel) {
+		if (originEntity != null) {
+			return;
+		}
+		if (pendingOriginId >= 0) {
+			if (level().getEntity(pendingOriginId) instanceof LivingEntity living) {
+				linkOrigin(living);
+				pendingOriginId = -1;
+			}
+			else if (lifeSpanLeft(true) <= 0) {
+				pendingOriginId = -1;
+			}
+		}
+		else if (originUUID != null && level() instanceof ServerLevel serverLevel) {
 			Entity entity = serverLevel.getEntity(originUUID);
-			if (entity instanceof LivingEntity living) {
-				setOriginEntity(living);
+			// this soul was saved: its player has left since, and comes back to a death screen that waits for no soul
+			if (entity instanceof LivingEntity living && !(living instanceof Player)) {
+				linkOrigin(living);
 			}
 		}
 	}
@@ -248,28 +410,52 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 	 * The renderer's alpha, from what is left of the life: a client that began to track the soul late has the full initial
 	 * life but the remaining life in lifeSpan, so the ticks it has seen would end the fade short of zero.
 	 */
-	public static float fadeAlpha(int lifeSpanLeft, int initialLifeSpan) {
-		float lifeRatio = initialLifeSpan > 0 ? Mth.clamp(1.0F - (float) lifeSpanLeft / (float) initialLifeSpan, 0.0F, 1.0F) : 1.0F;
+	public static float fadeAlpha(float lifeSpanLeft, int initialLifeSpan) {
+		float lifeRatio = initialLifeSpan > 0 ? Mth.clamp(1.0F - lifeSpanLeft / initialLifeSpan, 0.0F, 1.0F) : 1.0F;
 		return Math.min(0.75F, 3.0F * (1.0F - lifeRatio));
 	}
 
-	private boolean isInResolveUpPhase() {
-		return isResolveUpPhase(getLifeSpan());
+	/** Where the soul left its body: the place of death, the ground of the golden ascension. */
+	public Vec3 getAnchor() {
+		return anchor != null ? anchor : position();
 	}
 
-	private void emitClientParticles(boolean inResolveUp) {
-		level().addParticle(ParticleTypes.SOUL,
-				getX() + (random.nextDouble() - 0.5) * 0.4,
-				getY() + 0.4 + (random.nextDouble() - 0.5) * 0.4,
-				getZ() + (random.nextDouble() - 0.5) * 0.4,
-				0.0, 0.02, 0.0);
-		if (inResolveUp) {
-			level().addParticle(ParticleTypes.SOUL_FIRE_FLAME,
-					getX() + (random.nextDouble() - 0.5) * 0.3,
-					getY() + 0.2 + random.nextDouble() * 0.5,
-					getZ() + (random.nextDouble() - 0.5) * 0.3,
-					0.0, 0.04, 0.0);
-		}
+	public double getAnchorY() {
+		return getAnchor().y;
+	}
+
+	/** The yaw toward which the soul ascends. */
+	public float getAscendYaw() {
+		return ascendYaw;
+	}
+
+	/** How far the soul's path slants: 1 under an open sky, less under a ceiling, 0 straight up. */
+	public float getSlant() {
+		return slant;
+	}
+
+	/** How far the soul ascends over its life. */
+	public SoulAscensionMotion.Span getSpan() {
+		return SoulAscensionMotion.span(initialLifeSpan);
+	}
+
+	/**
+	 * The golden ascension reaches from the place of death to its cloud crown, which hangs ahead of the soul: both are in,
+	 * or the clouds would go as the soul alone leaves the view.
+	 */
+	@Override
+	public AABB getBoundingBoxForCulling() {
+		Vec3 ground = getAnchor();
+		SoulAscensionMotion.Span span = getSpan();
+		Vec3 crown = ground.add(SoulAscensionMotion.crown(ascendYaw, slant, span.crownUp(), span).middle());
+		return new AABB(ground, crown).minmax(new AABB(position(), position()))
+				.inflate(SoulAscensionLook.CROWN_REACH + 1.0D);
+	}
+
+	@Override
+	public boolean shouldRenderAtSqrDistance(double distance) {
+		double range = 128.0D * getViewScale();
+		return distance < range * range;
 	}
 
 	private void playSpawnSound() {
@@ -279,14 +465,23 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 
 	private void dissipate() {
 		if (level() instanceof net.minecraft.server.level.ServerLevel serverLevel) {
-			for (int i = 0; i < 24; i++) {
-				serverLevel.sendParticles(ParticleTypes.SOUL,
+			for (int i = 0; i < SoulAscensionLook.END_MOTES; i++) {
+				serverLevel.sendParticles(ModParticles.SOUL_MOTE.get(),
 						getX(), getY() + 0.5, getZ(),
 						1,
 						(random.nextDouble() - 0.5) * 0.6,
 						random.nextDouble() * 0.4,
 						(random.nextDouble() - 0.5) * 0.6,
 						0.05);
+			}
+			for (int i = 0; i < SoulAscensionLook.END_DUST; i++) {
+				serverLevel.sendParticles(ModParticles.SOUL_PUFF.get(),
+						getX(), getY() + 0.9, getZ(),
+						1,
+						(random.nextDouble() - 0.5) * 1.2,
+						random.nextDouble() * 0.8,
+						(random.nextDouble() - 0.5) * 1.2,
+						0.02);
 			}
 		}
 		level().playSound(null, getX(), getY(), getZ(),
@@ -295,8 +490,10 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 		discard();
 	}
 
-	public void skipAscension() {
-		this.lifeSpan = 0;
+	/** Ends the soul before its time (server). */
+	void endEarly() {
+		restoreOriginCamera();
+		discard();
 	}
 
 	public void handleRotationPacket(float yRot, float xRot) {
@@ -327,6 +524,12 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 		if (tag.hasUUID("NoResolve")) {
 			this.noResolveEntityUUID = tag.getUUID("NoResolve");
 		}
+		// a soul saved without its way (before 12-21) goes on straight up from where it is
+		this.ascendYaw = tag.getFloat("AscendYaw");
+		this.slant = tag.getFloat("Slant");
+		this.anchor = tag.contains("AnchorX") ? new Vec3(tag.getDouble("AnchorX"), tag.getDouble("AnchorY"),
+				tag.getDouble("AnchorZ")) : position().subtract(SoulAscensionMotion.offset(initialLifeSpan - lifeSpan,
+						initialLifeSpan, ascendYaw, slant));
 	}
 
 	@Override
@@ -341,6 +544,12 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 		tag.putInt("LifeSpan", this.lifeSpan);
 		tag.putInt("InitialLifeSpan", this.initialLifeSpan);
 		tag.putBoolean("Resolve", resolveCanLvlUp);
+		Vec3 ground = getAnchor();
+		tag.putDouble("AnchorX", ground.x);
+		tag.putDouble("AnchorY", ground.y);
+		tag.putDouble("AnchorZ", ground.z);
+		tag.putFloat("AscendYaw", ascendYaw);
+		tag.putFloat("Slant", slant);
 		if (originUUID != null) {
 			tag.putUUID("Origin", originUUID);
 		}
@@ -355,6 +564,12 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 		buf.writeInt(this.lifeSpan);
 		buf.writeInt(this.initialLifeSpan);
 		buf.writeInt(this.originEntity != null ? this.originEntity.getId() : -1);
+		Vec3 ground = getAnchor();
+		buf.writeDouble(ground.x);
+		buf.writeDouble(ground.y);
+		buf.writeDouble(ground.z);
+		buf.writeFloat(this.ascendYaw);
+		buf.writeFloat(this.slant);
 	}
 
 	@Override
@@ -362,8 +577,22 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 		this.lifeSpan = buf.readInt();
 		this.initialLifeSpan = buf.readInt();
 		int originId = buf.readInt();
-		if (originId >= 0 && level().getEntity(originId) instanceof LivingEntity living) {
-			setOriginEntity(living);
+		// a client that tracks the soul late has its body where it lies now, not where the soul left it, and the soul where
+		// it was up to half a second ago: the anchor tells both
+		this.anchor = new Vec3(buf.readDouble(), buf.readDouble(), buf.readDouble());
+		this.ascendYaw = buf.readFloat();
+		this.slant = buf.readFloat();
+		this.bodyYaw = ascendYaw;
+		this.bodyYawO = bodyYaw;
+		setPos(pathPosition(true));
+		setOldPosAndRot();
+		if (originId >= 0) {
+			if (level().getEntity(originId) instanceof LivingEntity living) {
+				linkOrigin(living);
+			}
+			else {
+				pendingOriginId = originId;
+			}
 		}
 	}
 }

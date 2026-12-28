@@ -1,5 +1,6 @@
 package rotp.core.api.creature;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.subsystems.mobcontrol.MobControlState;
 import rotp.core.subsystems.mobcontrol.StandCombatEngine;
 
@@ -8,8 +9,8 @@ import net.minecraft.world.entity.Mob;
 
 /**
  * Who moves a mob that fights with its Stand, for any Stand AI (mob Stand users): a mob that walks to its target by
- * itself keeps doing so and its Stand strikes on arrival; one that shoots, or has no attack of its own, is brought to
- * {@link #APPROACH_DISTANCE} blocks of its target and faces it (STAND_COMBAT band, under any order). A long-range Stand
+ * itself keeps doing so and its Stand strikes on arrival. One that shoots, or has no attack of its own, approaches
+ * within {@link #approachDistance(Mob)} blocks and faces its target (STAND_COMBAT band, under any order). A long-range Stand
  * only turns it toward the target. It engages at {@link #ENGAGE_HEALTH} of its health or more and lets go below
  * {@link #RETREAT_HEALTH} (a bonded creature then falls back to its owner, any other flees as its kind does), never
  * changing its mind within {@link #DWELL_TICKS} ticks. Call {@link #engage} while the fight lasts (every tick or every
@@ -20,6 +21,8 @@ public final class StandCombatControl {
 	public static final float ENGAGE_HEALTH = 0.5F;
 	public static final float RETREAT_HEALTH = 0.25F;
 	public static final int DWELL_TICKS = 20;
+	/** @deprecated This is the normal-size distance. Use {@link #approachDistance(Mob)} for the current Stand. */
+	@Deprecated
 	public static final double APPROACH_DISTANCE = 2.5D;
 
 	public enum Decision {
@@ -34,6 +37,16 @@ public final class StandCombatControl {
 	}
 
 	private StandCombatControl() {}
+
+	/** Resume approaching when farther from the target than this. */
+	public static double approachDistance(Mob mob) {
+		return StandUserSize.approachDistance(mob, APPROACH_DISTANCE);
+	}
+
+	/** Stop once within this distance of the target. */
+	public static double approachStopDistance(Mob mob) {
+		return StandUserSize.approachDistance(mob, APPROACH_DISTANCE - 0.5D);
+	}
 
 	public static MobCombatStyle styleOf(Mob mob) {
 		return MobControlState.get(mob).combatStyle();

@@ -5,6 +5,7 @@ import java.util.Map;
 
 import org.joml.Vector3f;
 
+import rotp.core.client.entityanim.action.ActionAnimationTiming;
 import rotp.core.compat.v1_21_4.missingmethods._PartPose;
 import rotp.core.util.functions.MathUtil;
 
@@ -18,6 +19,13 @@ public class AnimFramePose {
 	protected Map<String, ModelPartFrame> modelPartCache = new HashMap<>();
 	public Map<String, ModelPartFrame> pose = new HashMap<>();
 	public float blendWeight = 1;
+	/**
+	 * In a JoJo pose, the X turns of the official rig's bones down to the lower torso, summed as official does for the coat.
+	 * NaN in any other clip. The folded body part cannot give it back: past a quarter turn its X angle is another one.
+	 */
+	public float jojoPoseLeanXRot = Float.NaN;
+	/** The clip is made for a held item, so its keys on the item points move an ordinary item too, not only a Stand's weapon. */
+	public boolean movesHeldItem;
 	
 	/** The render thread's scratch pose. Any other thread calculates poses through its own instance. */
 	public static AnimFramePose reused = new AnimFramePose();
@@ -40,12 +48,16 @@ public class AnimFramePose {
 		}
 		pose.clear();
 		blendWeight = 1;
+		jojoPoseLeanXRot = Float.NaN;
+		movesHeldItem = false;
 		return this;
 	}
 	
 	public void copyTo(AnimFramePose destPose) {
 		destPose.clear();
 		destPose.blendWeight = blendWeight;
+		destPose.jojoPoseLeanXRot = jojoPoseLeanXRot;
+		destPose.movesHeldItem = movesHeldItem;
 		for (var modelPartPose : this.pose.entrySet()) {
 			modelPartPose.getValue().copyTo(destPose.getForModelPart(modelPartPose.getKey()));
 		}
@@ -54,6 +66,8 @@ public class AnimFramePose {
 	public AnimFramePose deepCopy() {
 		AnimFramePose copy = new AnimFramePose();
 		copy.blendWeight = blendWeight;
+		copy.jojoPoseLeanXRot = jojoPoseLeanXRot;
+		copy.movesHeldItem = movesHeldItem;
 		for (var modelPartEntry : pose.entrySet()) {
 			copy.pose.put(modelPartEntry.getKey(), modelPartEntry.getValue().deepCopy());
 		}
@@ -77,6 +91,27 @@ public class AnimFramePose {
 					MathUtil.wrapRadians(destRot.z - from.rotationOffset.z) * weight);
 		}
 	}
+
+	/** Adds (to - from) * weight to the bone offsets, treating a bone absent from any of the poses as its unanimated pivot. */
+	public void addDifference(AnimFramePose to, AnimFramePose from, float weight) {
+		for (String bone : to.pose.keySet()) {
+			getForModelPart(bone);
+		}
+		for (String bone : from.pose.keySet()) {
+			getForModelPart(bone);
+		}
+		for (var entry : pose.entrySet()) {
+			ModelPartFrame frame = entry.getValue();
+			ModelPartFrame a = to.getIfPresent(entry.getKey());
+			ModelPartFrame b = from.getIfPresent(entry.getKey());
+			ActionAnimationTiming.addDifference(frame.positionOffset, a != null ? a.positionOffset : ZERO_OFFSET,
+					b != null ? b.positionOffset : ZERO_OFFSET, weight, false);
+			ActionAnimationTiming.addDifference(frame.scaleOffset, a != null ? a.scaleOffset : ZERO_OFFSET,
+					b != null ? b.scaleOffset : ZERO_OFFSET, weight, false);
+			ActionAnimationTiming.addDifference(frame.rotationOffset, a != null ? a.rotationOffset : ZERO_OFFSET,
+					b != null ? b.rotationOffset : ZERO_OFFSET, weight, true);
+		}
+	}
 	
 	
 	public static class ModelPartFrame {
@@ -91,8 +126,6 @@ public class AnimFramePose {
 		}
 		
 		public void apply(ModelPart modelPart) {
-			if (!modelPart.visible) return;
-			
 			PartPose initialPose = modelPart.getInitialPose();
 			modelPart.xRot = initialPose.xRot;
 			modelPart.yRot = initialPose.yRot;
@@ -110,7 +143,7 @@ public class AnimFramePose {
 		}
 		
 		public void apply(ModelPart modelPart, float blendWeight, boolean normalizeHeadYaw) {
-			if (!modelPart.visible || blendWeight <= 0) return;
+			if (blendWeight <= 0) return;
 			if (blendWeight >= 1) {
 				apply(modelPart);
 				return;

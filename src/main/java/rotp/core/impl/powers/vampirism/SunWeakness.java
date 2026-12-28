@@ -1,6 +1,10 @@
 package rotp.core.impl.powers.vampirism;
 
 import rotp.core.JojoModConfig;
+import rotp.core.api.entity.EntityWeaknesses;
+import rotp.core.api.interplay.Element;
+import rotp.core.api.interplay.Interplay;
+import rotp.core.api.interplay.InterplayConfig;
 import rotp.core.block.WoodenCoffinBlock;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.init.ModStatusEffects;
@@ -63,11 +67,22 @@ public final class SunWeakness {
 		VampireSunBurnEffect.giveEffectTo(entity, duration, amplifier);
 	}
 
-	private static float getSunDamage(LivingEntity entity, Level level) {
-		if (isSunny(level) && entity.getLightLevelDependentMagicValue() > 0.5F && level.canSeeSky(sunCheckPos(entity))) {
-			return SUN_DAMAGE;
+	/** Local sunlight leaves the world's clock and the vanilla brightness test unchanged. */
+	public static boolean isSunny(Level level, LivingEntity entity) {
+		if (level.isClientSide() || entity.level() != level) {
+			return false;
 		}
-		return 0.0F;
+		BlockPos pos = sunCheckPos(entity);
+		boolean natural = isSunny(level) && entity.getLightLevelDependentMagicValue() > 0.5F;
+		return (natural || inLocalSunlight(level, pos)) && level.canSeeSky(pos);
+	}
+
+	private static boolean inLocalSunlight(Level level, BlockPos pos) {
+		return InterplayConfig.enabled("sun_weakness") && Interplay.fieldAt(level, pos, Element.LIGHT);
+	}
+
+	private static float getSunDamage(LivingEntity entity, Level level) {
+		return isSunny(level, entity) ? SUN_DAMAGE : 0.0F;
 	}
 
 	private static BlockPos sunCheckPos(LivingEntity entity) {
@@ -76,8 +91,8 @@ public final class SunWeakness {
 	}
 
 	private static boolean entityTakesSunDamage(LivingEntity entity) {
-		if (!hasSunWeakness(entity)
-				|| CoreWeaknesses.isRemoved(entity, CoreWeaknesses.SUNLIGHT)
+		if (!hasSunWeakness(entity) && !burnsInLocalSunlight(entity)
+				|| isSunWeaknessRemoved(entity)
 				|| WoodenCoffinBlock.isSleepingInCoffin(entity)
 				|| entity.hasEffect(ModStatusEffects.SUN_RESISTANCE)) {
 			return false;
@@ -88,9 +103,23 @@ public final class SunWeakness {
 				.orElse(true);
 	}
 
-	/** The innate core weakness, regardless of cover, weather, or temporary protection. */
+	/** The sunlight of a Stand burns undead mobs even where {@code undeadMobsSunDamage} spares them by day. */
+	private static boolean burnsInLocalSunlight(LivingEntity entity) {
+		return inLocalSunlight(entity.level(), sunCheckPos(entity)) && canBurnInSunlight(entity);
+	}
+
+	// The record itself: isRemoved counts it only while hasSunWeakness holds, which for a mob is up to the setting.
+	private static boolean isSunWeaknessRemoved(LivingEntity entity) {
+		return CoreWeaknesses.FULL.equals(EntityWeaknesses.recorded(entity).get(CoreWeaknesses.SUNLIGHT));
+	}
+
+	private static boolean canBurnInSunlight(LivingEntity entity) {
+		return entity.getType() != EntityType.WITHER && JojoDefinitions.isUndeadOrVampiric(entity);
+	}
+
+	/** The innate core weakness to the day, regardless of cover, weather, or temporary protection. */
 	public static boolean hasSunWeakness(LivingEntity entity) {
-		return entity.getType() != EntityType.WITHER && JojoDefinitions.isUndeadOrVampiric(entity)
+		return canBurnInSunlight(entity)
 				&& (entity instanceof Player
 						|| JojoModConfig.getCommonConfigInstance(entity.level().isClientSide()).undeadMobsSunDamage.get());
 	}

@@ -2,6 +2,9 @@ package rotp.core.impl.powers.hamon.entity;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.hamon.HamonBlockContactEvent;
+import rotp.core.api.simulation.EntitySimulations;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.entity_projectile.OwnerBoundProjectileEntity;
 import rotp.core.client.particle.CustomParticlesHelper;
 import rotp.core.client.sound.HamonSparksLoopSound;
@@ -120,7 +123,8 @@ public class HamonZoomPunchEntity extends OwnerBoundProjectileEntity {
 	@Override
 	protected float getBaseDamage() {
 		LivingEntity owner = getOwner();
-		return owner != null ? (float) owner.getAttributeBaseValue(Attributes.ATTACK_DAMAGE)
+		// The raw base excludes all modifiers, including the user's body attribute adjustment.
+		return owner != null ? (float) owner.getAttributeBaseValue(Attributes.ATTACK_DAMAGE) * StandUserSize.power(owner).statScale()
 				: (float) Attributes.ATTACK_DAMAGE.value().getDefaultValue();
 	}
 
@@ -222,6 +226,20 @@ public class HamonZoomPunchEntity extends OwnerBoundProjectileEntity {
 	}
 
 	@Override
+	protected void onHitBlock(BlockHitResult hit) {
+		if (!level().isClientSide() && HamonBlockContactEvent.hasRegistrations() && isAlive()
+				&& !isRetracting() && hamonDamage > 0.0F && !EntitySimulations.isSimulated(this)) {
+			LivingEntity owner = getOwner();
+			if (owner != null && PlayerPower.getPowerData(owner, ModPlayerPowers.HAMON)
+					.filter(hamon -> (hamon.getEnergy() > 0.0F || spendHamonStability) && hamon.hasEnergy(hamonDamageCost, owner))
+					.isPresent()) {
+				HamonBlockContactEvent.post(level(), hit.getBlockPos(), owner, HamonBlockContactEvent.Kind.PUNCH);
+			}
+		}
+		super.onHitBlock(hit);
+	}
+
+	@Override
 	protected void afterBlockHit(BlockHitResult blockHitResult, boolean blockDestroyed) {
 		if (!blockDestroyed) {
 			setRetracting(true);
@@ -258,7 +276,8 @@ public class HamonZoomPunchEntity extends OwnerBoundProjectileEntity {
 		}
 		distance = Math.max(0.0D, nextDistance);
 		Vec3 origin = ownerPosition(1.0F, false);
-		Vec3 next = origin.add(originOffset(livingOwner.getYRot(), livingOwner.getXRot(), distance + ORIGIN_FORWARD_OFFSET));
+		Vec3 next = origin.add(originOffset(livingOwner.getYRot(), livingOwner.getXRot(),
+				distance + ORIGIN_FORWARD_OFFSET * getOwnerVisualScale()));
 		Vec3 pos = position();
 		setDeltaMovement(next.subtract(pos));
 		xo = pos.x;

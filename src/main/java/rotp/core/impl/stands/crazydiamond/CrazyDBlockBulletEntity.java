@@ -104,10 +104,11 @@ public class CrazyDBlockBulletEntity extends ModdedProjectileEntity {
 						CrazyDHealAbility.addParticlesAround(this);
 
 						target.getBoundingBox().clip(position(), targetPos).ifPresent(pos -> {
-							level().addParticle(ModParticles.CD_RESTORATION.get(), 
-									pos.x + (random.nextDouble() - 0.5) * 0.25, 
-									pos.y + (random.nextDouble() - 0.5) * 0.25, 
-									pos.z + (random.nextDouble() - 0.5) * 0.25, 
+							double spread = 0.25D * getFxScale();
+							level().addParticle(ModParticles.CD_RESTORATION.get(),
+									pos.x + (random.nextDouble() - 0.5) * spread,
+									pos.y + (random.nextDouble() - 0.5) * spread,
+									pos.z + (random.nextDouble() - 0.5) * spread,
 									0, 0, 0);
 						});
 					}

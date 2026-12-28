@@ -19,6 +19,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.network.protocol.game.ClientboundMoveVehiclePacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
@@ -383,15 +384,14 @@ public final class PlayerVesselsGameTests {
     }
 
     private static void press(ServerPlayer player, Ability ability, int key) throws ReflectiveOperationException {
-        var packet = ClAbilityInputPacket.keyPress(InputKeyId.keyboardMouse(0, key), 1, player, ability, InputEventType.PRESS_CLICK, 0);
         var type = ClAbilityInputPacket.class.getDeclaredField("type");
         type.setAccessible(true);
         Object registered = type.get(null);
         var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), player.registryAccess());
         try {
-            var handler = new ClAbilityInputPacket.Handler(packet.type().id());
+            var handler = new ClAbilityInputPacket.Handler(((CustomPacketPayload.Type<?>) registered).id());
             if ("manual_control".equals(ability.name())) {
-                // The manual-control encoder samples the physical modifier on the client. Supply that byte here.
+                // The manual-control press samples the physical modifier on the client. Supply that byte here.
                 buffer.writeShort(InputKeyId.keyboardMouse(0, key));
                 buffer.writeVarLong(1);
                 buffer.writeEnum(InputEventType.PRESS_CLICK);
@@ -404,7 +404,8 @@ public final class PlayerVesselsGameTests {
                 buffer.writeBoolean(false);
             }
             else {
-                handler.encode(packet, buffer);
+                handler.encode(ClAbilityInputPacket.keyPress(InputKeyId.keyboardMouse(0, key), 1, player, ability,
+                        InputEventType.PRESS_CLICK, 0), buffer);
             }
             handler.handle(handler.decode(buffer), payloadFrom(player));
         }

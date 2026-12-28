@@ -10,7 +10,7 @@ displayName="Ripples of the Past - All-in-One (Unofficial 1.21.1)"
 # updateJSONURL="https://......."
 displayURL="https://github.com/Campione01/Ripples-of-the-Past-1.21.1-All-in-One"
 # logoFile="logo.png"
-authors="StandoByte and contributors; unofficial version maintained by Campione01"
+authors="StandoByte"
 credits='''
 
     Original project: StandoByte - game design and programming
@@ -57,3 +57,7 @@ file="META-INF/accesstransformer.cfg"
 # stop your mod loading on the server for example.
 #[features.${mod_id}]
 #openGLVersion="[3.2,)"
+
+[modproperties.${mod_id}]
+"standAuthor_jojo_ripples:boy_ii_man"="Gocimenya, inkegg"
+"standAuthor_jojo_ripples:mr_president"="Gocimenya, inkegg"

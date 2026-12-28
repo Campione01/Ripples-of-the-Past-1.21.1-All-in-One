@@ -9,7 +9,6 @@ import java.util.TreeMap;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 
-import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 
 import org.jetbrains.annotations.ApiStatus;
@@ -53,7 +52,8 @@ public class DataDrivenStandsLoader {
 	
 	@Nullable
 	public static StandType getDatapackStand(ResourceLocation standId) {
-		StandType stand = standsMap().datapackStands().get(standId);
+		DatapackStandsMap map = standsMap();
+		StandType stand = map != null ? map.datapackStands().get(standId) : null;
 		if (stand != null && !stand.isEnabled()) {
 			stand = null;
 		}
@@ -71,7 +71,12 @@ public class DataDrivenStandsLoader {
 	
 	@Nullable
 	public static Stream<StandType> getAllDatapackStands() {
-		return standsMap().datapackStands().entrySet().stream()
+		DatapackStandsMap map = standsMap();
+		if (map == null) {
+			// the title screen: no world has been joined, so no Stand list has come from a server yet
+			return Stream.empty();
+		}
+		return map.datapackStands().entrySet().stream()
 				.filter(entry -> entry.getValue().isEnabled()).map(entry -> entry.getValue());
 	}
 
@@ -80,12 +85,12 @@ public class DataDrivenStandsLoader {
 				.filter(entry -> entry.getValue().isEnabled()).map(Map.Entry::getKey);
 	}
 	
-	@Nonnull
+	/** Null before any world is joined: a client has received no map yet and has no server of its own running. */
+	@Nullable
 	private static DatapackStandsMap standsMap() {
 		if (clientReceivedStands != null) return clientReceivedStands;
 		// if we haven't received a clientbound packet with a map, we're a dedicated server
-		if (serverLoadedStands != null) return serverLoadedStands;
-		throw new IllegalStateException();
+		return serverLoadedStands;
 	}
 	
 	protected static interface DatapackStandsMap {
@@ -155,70 +160,92 @@ public class DataDrivenStandsLoader {
 			JsonObject json = dataEntry.getValue();
 			if (hardcodedStands.containsKey(standId)) {
 				// Configure one of the registered Stands.
-				StandType stand = hardcodedStands.get(standId);
-				stand.applyConfig(json);
+				configureOrDefaults(hardcodedStands.get(standId), standId, json);
 			}
 			else {
 				// Create a data-driven Stand.
-				StandTypeClass<?> standTypeClass = null;
-				ResourceLocation baseStandId = Optional.ofNullable(json.get("baseStand")).map(JsonElement::getAsString).map(ResourceLocation::parse).orElse(null);
-				if (baseStandId != null) {
-					// Use one of the existing Stands as a base.
-					// Another json to configure the new Stand is created based on the baseStand's values.
-					StandType baseStand = hardcodedStands.get(baseStandId);
-					if (baseStand != null) {
-						try {
-							standTypeClass = StandTypeClass.byClass(baseStand.getClass());
-						} catch (Exception e) {
-							JojoMod.getLogger().error("Failed to create Stand {} from data pack (Stand {} can't be used as a base)", standId, baseStandId);
-							continue;
-						}
-						JsonObject baseStandConfig = baseStand.makeConfigTemplate();
-						JSONUtil.merge(baseStandConfig, json);
-						json = baseStandConfig;
-					}
-					else {
-						JojoMod.getLogger().error("Failed to create Stand {} from data pack (base Stand {} is not present)", standId, baseStandId);
-					}
-				}
-				
-				String standClassAlias = StandTypeClass.getStandClassAlias(json);
 				try {
-					if (standTypeClass == null) {
-						standTypeClass = standClassAlias != null ? StandTypeClass.byName(standClassAlias) : StandTypeClass.DEFAULT_CLASS;
-					}
-				} catch (Exception e) {
-					JojoMod.getLogger().error("Failed to create Stand {} from data pack (Stand class {} does not exist or can't be instantiated)", standId, standClassAlias);
-					continue;
+					createDatapackStand(datapackStands, hardcodedStands, standId, json);
 				}
-
-				// Create the new Stand using all the JSON data.
-				if (standTypeClass != null) {
-					StandType oldDatapackStand = datapackStands.get(standId);
-					if (oldDatapackStand != null && oldDatapackStand.getClass() == standTypeClass.standTypeJavaClass) {
-						oldDatapackStand.setEnabled(true);
-						oldDatapackStand.restoreDefaults();
-						oldDatapackStand.applyConfig(json);
-					}
-					else {
-						StandStats stats = Optional.ofNullable(json.getAsJsonObject("stats"))
-								.map(StandStats::fromJson)
-								.orElseGet(() -> new StandStats(0, 0, 0, 0, 0, 0));
-						
-						StandType newDatapackStand = standTypeClass.createStand(stats, new MovesetBuilder(), standId);
-						newDatapackStand.applyConfig(json);
-						newDatapackStand.discTooltipDatapack();
-						datapackStands.put(standId, newDatapackStand);
-					}
+				catch (RuntimeException | LinkageError e) {
+					JojoMod.getLogger().error("Failed to create Stand {} from data pack", standId, e);
 				}
 			}
 		}
 	}
-	
+
+	/** Whether the Stand took the settings. If one of them cannot be read it takes none, and the log names the Stand. */
+	private static boolean configureOrDefaults(StandType stand, ResourceLocation standId, JsonObject json) {
+		try {
+			stand.applyConfig(json);
+			return true;
+		}
+		catch (RuntimeException e) {
+			stand.restoreDefaults();
+			JojoMod.getLogger().error("Failed to configure Stand {} from data pack; it keeps its built-in settings", standId, e);
+			return false;
+		}
+	}
+
+	private static void createDatapackStand(Map<ResourceLocation, StandType> datapackStands, Registry<StandType> hardcodedStands,
+			ResourceLocation standId, JsonObject json) {
+		StandTypeClass<?> standTypeClass = null;
+		ResourceLocation baseStandId = Optional.ofNullable(json.get("baseStand")).map(JsonElement::getAsString).map(ResourceLocation::parse).orElse(null);
+		if (baseStandId != null) {
+			// Use one of the existing Stands as a base.
+			// Another json to configure the new Stand is created based on the baseStand's values.
+			StandType baseStand = hardcodedStands.get(baseStandId);
+			if (baseStand != null) {
+				try {
+					standTypeClass = StandTypeClass.byClass(baseStand.getClass());
+				} catch (ReflectiveOperationException e) {
+					JojoMod.getLogger().error("Failed to create Stand {} from data pack (Stand {} can't be used as a base)", standId, baseStandId, e);
+					return;
+				}
+				JsonObject baseStandConfig = baseStand.makeConfigTemplate();
+				JSONUtil.merge(baseStandConfig, json);
+				json = baseStandConfig;
+			}
+			else {
+				JojoMod.getLogger().error("Failed to create Stand {} from data pack (base Stand {} is not present)", standId, baseStandId);
+				return;
+			}
+		}
+
+		if (standTypeClass == null) {
+			String standClassAlias = StandTypeClass.getStandClassAlias(json);
+			try {
+				standTypeClass = StandTypeClass.byName(standClassAlias);
+			} catch (ReflectiveOperationException | ClassCastException | LinkageError e) {
+				JojoMod.getLogger().error("Failed to create Stand {} from data pack (Stand class {} does not exist or can't be instantiated)", standId, standClassAlias, e);
+				return;
+			}
+		}
+
+		// Create the new Stand using all the JSON data.
+		StandType oldDatapackStand = datapackStands.get(standId);
+		if (oldDatapackStand != null && oldDatapackStand.getClass() == standTypeClass.standTypeJavaClass) {
+			oldDatapackStand.restoreDefaults();
+			oldDatapackStand.applyConfig(json);
+			oldDatapackStand.setEnabled(true);
+		}
+		else {
+			StandStats stats = Optional.ofNullable(json.getAsJsonObject("stats"))
+					.map(StandStats::fromJson)
+					.orElseGet(() -> new StandStats(0, 0, 0, 0, 0, 0));
+
+			StandType newDatapackStand = standTypeClass.createStand(stats, new MovesetBuilder(), standId);
+			newDatapackStand.applyConfig(json);
+			newDatapackStand.discTooltipDatapack();
+			datapackStands.put(standId, newDatapackStand);
+		}
+	}
+
 	/**
 	 * A registered Stand's files in the world's jojoconfig pack changed (the settings screen's Stands page): its config takes
 	 * the edit as the next /reload reads the files, the Stand is configured again from it, and every player gets the packet
-	 * and the re-application a reload sends. False when the server has no Stand data loaded or knows no such Stand.
+	 * and the re-application a reload sends. False when the server has no Stand data loaded or knows no such Stand, or when
+	 * something in its files cannot be read, so that the Stand has its built-in settings.
 	 */
 	public static boolean applyEditedStand(MinecraftServer server, ResourceLocation standId, Consumer<JsonObject> edit) {
 		StandType stand = JojoRegistries.DEFAULT_STANDS_REG.get(standId);
@@ -235,9 +262,9 @@ public class DataDrivenStandsLoader {
 			loaded.put(standId, config);
 		}
 		stand.restoreDefaults();
-		stand.applyConfig(config);
+		boolean configured = configureOrDefaults(stand, standId, config);
 		syncDatapackTo(server.getPlayerList().getPlayers().stream(), server);
-		return true;
+		return configured;
 	}
 
 	private static void afterConfigApply(MinecraftServer server) {

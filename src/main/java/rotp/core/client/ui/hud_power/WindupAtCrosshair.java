@@ -2,6 +2,9 @@ package rotp.core.client.ui.hud_power;
 
 import javax.annotation.Nullable;
 
+import rotp.core.client.ui.hud_layout.CoreHudLayout;
+import rotp.core.client.ui.hud_layout.HudLayout;
+import rotp.core.client.ui.hud_layout.Placement;
 import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.client.ui.utils.ElementTransparency;
 import rotp.core.client.ui.utils.GuiIcon;
@@ -55,6 +58,37 @@ public class WindupAtCrosshair {
 			return;
 		}
 
+		try (Placement placement = HudLayout.place(guiGraphics, CoreHudLayout.WINDUP, CoreHudLayout.windup(HudLayout.frame()))) {
+			if (placement.shown()) {
+				drawCharge(guiGraphics, deltaTracker, mc);
+			}
+		}
+	}
+
+	/** Whether a charge shows at the crosshair (this frame's, or the last one's before the HUD has set it). */
+	public static boolean isShowing() {
+		Minecraft mc = Minecraft.getInstance();
+		return _doRender && _renderWindup != null && _renderWindup.maxValue > 0 && _renderWindup.value > 0
+				&& !mc.options.hideGui && mc.options.getCameraType().isFirstPerson();
+	}
+
+	/** A charge two thirds full, for the layout editor. */
+	public static void renderPreview(GuiGraphics guiGraphics) {
+		Minecraft mc = Minecraft.getInstance();
+		float width = WINDUP_CROSSHAIR.width;
+		float height = WINDUP_CROSSHAIR.height;
+		float x = (int) ((guiGraphics.guiWidth() - width) / 2);
+		float y = (int) ((guiGraphics.guiHeight() - height) / 2);
+		float fillHeight = WindupIndicator.fillHeight(0.66F, height);
+		RenderSystem.enableBlend();
+		RenderSystem.defaultBlendFunc();
+		BlitFloat.blit(guiGraphics.pose(), mc, WINDUP_CROSSHAIR.file,
+				x, y + height - fillHeight, width, fillHeight, 0,
+				0, height - fillHeight, width, fillHeight, width, height, BlitFloat.NO_TINT);
+		RenderSystem.disableBlend();
+	}
+
+	private static void drawCharge(GuiGraphics guiGraphics, DeltaTracker deltaTracker, Minecraft mc) {
 		PoseStack poseStack = guiGraphics.pose();
 		poseStack.pushPose();
 		float width = WINDUP_CROSSHAIR.width;

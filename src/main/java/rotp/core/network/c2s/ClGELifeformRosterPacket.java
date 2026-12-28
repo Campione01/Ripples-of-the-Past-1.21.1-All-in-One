@@ -10,7 +10,6 @@ import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformRoster.Answer;
 import rotp.core.network.s2c.TrGELifeformRosterPacket;
 
 import net.minecraft.network.RegistryFriendlyByteBuf;
-import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
@@ -68,18 +67,13 @@ public record ClGELifeformRosterPacket(Action action, UUID lifeformId) implement
             if (!(context.player() instanceof ServerPlayer player)) {
                 return;
             }
-            Answer answer = Answer.NONE;
-            Component subject = null;
-            if (payload.action != Action.LIST) {
-                subject = GoldExperienceLifeformRoster.rows(player).stream()
-                        .filter(row -> row.id().equals(payload.lifeformId))
-                        .findFirst().map(TrGELifeformRosterPacket::rowName).orElse(null);
-                answer = payload.action == Action.REVERT
-                        ? GoldExperienceLifeformRoster.revert(player, payload.lifeformId)
-                        : GoldExperienceLifeformRoster.forget(player, payload.lifeformId);
-            }
+            Answer answer = switch (payload.action) {
+                case LIST -> Answer.NONE;
+                case REVERT -> GoldExperienceLifeformRoster.revert(player, payload.lifeformId);
+                case FORGET -> GoldExperienceLifeformRoster.forget(player, payload.lifeformId);
+            };
             PacketDistributor.sendToPlayer(player, new TrGELifeformRosterPacket(
-                    GoldExperienceLifeformRoster.rows(player), answer, subject, LifeformBudgets.of(StandPower.get(player))));
+                    GoldExperienceLifeformRoster.rows(player), answer, LifeformBudgets.of(StandPower.get(player))));
         }
     }
 

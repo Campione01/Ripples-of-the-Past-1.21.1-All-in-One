@@ -24,8 +24,8 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * Every key mapping name VanillaKeybinds registers has an en_us and zh_cn name and a ".desc"
- * tooltip (KeyEntryMixin shows it). Names are read from the class file constants, so the
+ * Every key mapping name VanillaKeybinds registers has an en_us and zh_cn name, and only the official mod's own seven have
+ * a ".desc" tooltip (KeyEntryMixin shows it). Names are read from the class file constants, so the
  * client-only class is never loaded on the test server.
  */
 @GameTestHolder(JojoMod.MOD_ID)
@@ -35,12 +35,13 @@ public final class KeybindLangGameTests {
 
 	private static final String KEYBINDS_CLASS = "rotp/core/client/input/VanillaKeybinds.class";
 	private static final Pattern KEY_NAME = Pattern.compile(Pattern.quote(JojoMod.MOD_ID + ".key.") + "[a-z0-9_]+");
-	// registered without withDescTooltip()
-	private static final Set<String> NO_DESC = Set.of(JojoMod.MOD_ID + ".key.jojo_test");
+	private static final Set<String> OFFICIAL_DESCRIPTIONS = Set.of(JojoMod.MOD_ID + ".key.ability_hotbar",
+			JojoMod.MOD_ID + ".key.disable_hotbars", JojoMod.MOD_ID + ".key.jojo_menu", JojoMod.MOD_ID + ".key.non_stand_mode",
+			JojoMod.MOD_ID + ".key.stand_mode", JojoMod.MOD_ID + ".key.toggle_stand", JojoMod.MOD_ID + ".key.use_special_ability");
 	private static final String MEDITATION = JojoMod.MOD_ID + ".key.meditation";
 
 	@GameTest(template = "empty", timeoutTicks = 20)
-	public static void everyCoreKeybindHasNameAndDescInEnAndZh(GameTestHelper helper) {
+	public static void everyCoreKeybindHasItsNameAndOnlyTheOfficialOnesADescription(GameTestHelper helper) {
 		Set<String> names = keyNames();
 		helper.assertTrue(names.size() >= 10, "only " + names.size() + " key names found in " + KEYBINDS_CLASS + ": " + names);
 		helper.assertTrue(names.contains(MEDITATION), MEDITATION + " is no longer registered: " + names);
@@ -48,12 +49,14 @@ public final class KeybindLangGameTests {
 		JsonObject zh = readLang("zh_cn");
 		List<String> missing = new ArrayList<>();
 		for (String name : names) {
-			List<String> keys = NO_DESC.contains(name) ? List.of(name) : List.of(name, name + ".desc");
-			for (String key : keys) {
+			boolean described = OFFICIAL_DESCRIPTIONS.contains(name);
+			for (String key : described ? List.of(name, name + ".desc") : List.of(name)) {
 				if (blank(en.get(key))) missing.add("en_us " + key);
 				if (blank(zh.get(key))) missing.add("zh_cn " + key);
 			}
+			helper.assertTrue(described || !en.has(name + ".desc") && !zh.has(name + ".desc"), name + " explains itself again");
 		}
+		helper.assertTrue(names.containsAll(OFFICIAL_DESCRIPTIONS), "an official key is no longer registered: " + names);
 		helper.assertTrue(missing.isEmpty(), "untranslated key mappings: " + missing);
 		helper.succeed();
 	}
@@ -71,10 +74,10 @@ public final class KeybindLangGameTests {
 	// R149 N6: jojo_ripples.screen.edit_hud_layout must not carry a "not yet implemented" marker in any locale
 	private static final String EDIT_HUD_LAYOUT = JojoMod.MOD_ID + ".screen.edit_hud_layout";
 	private static final String[] LOCALES = {
-		"en_us", "en_pt", "es_es", "es_ve", "it_it", "ja_jp", "lzh", "pt_br", "ru_ru", "uk_ua", "zh_cn", "zh_tw"
+		"en_us", "en_pt", "es_es", "es_ve", "it_it", "ja_jp", "lzh", "pt_br", "ru_ru", "uk_ua", "zh_cn", "zh_tw", "de_de", "fr_fr", "ko_kr"
 	};
 	// locales R149 gave their own jojo_ripples.key.meditation translation for
-	private static final String[] MEDITATION_LOCALES = { "es_es", "es_ve", "ja_jp", "lzh" };
+	private static final String[] MEDITATION_LOCALES = { "es_es", "ja_jp" };
 
 	@GameTest(template = "empty", timeoutTicks = 20)
 	public static void noEditHudLayoutNyi(GameTestHelper helper) {
@@ -102,20 +105,18 @@ public final class KeybindLangGameTests {
 	}
 
 	/**
-	 * 1.16 values of the locales that had their own: pt_br jojo.screen.edit_hud_layout, zh_tw
-	 * jojo.screen.edit_hud_layout and jojo.key.meditation. 1.16 uk_ua had no edit_hud_layout entry, so it
-	 * shows the en_us text through the language fallback.
+	 * 1.16 values of the locales that had their own: zh_tw jojo.screen.edit_hud_layout and jojo.key.meditation.
+	 * 1.16 uk_ua had no edit_hud_layout entry, so it shows the en_us text through the language fallback.
 	 */
 	@GameTest(template = "empty", timeoutTicks = 20)
 	public static void editControlsAndMeditationKeep116Translations(GameTestHelper helper) {
-		JsonObject ptBr = readLang("pt_br");
 		JsonObject zhTw = readLang("zh_tw");
 		JsonObject ukUa = readLang("uk_ua");
 		List<String> wrong = new ArrayList<>();
-		expect(wrong, "pt_br", ptBr, EDIT_HUD_LAYOUT, "Editar Layout das Hotbars");
 		expect(wrong, "zh_tw", zhTw, EDIT_HUD_LAYOUT, "編輯快捷欄佈局");
 		expect(wrong, "zh_tw", zhTw, MEDITATION, "波紋冥想快捷鍵");
-		expect(wrong, "uk_ua", ukUa, EDIT_HUD_LAYOUT, null);
+		// no entry in 1.16; translated in R775
+		expect(wrong, "uk_ua", ukUa, EDIT_HUD_LAYOUT, "Редагувати керування");
 		helper.assertTrue(wrong.isEmpty(), "not the 1.16 text: " + wrong);
 		helper.succeed();
 	}

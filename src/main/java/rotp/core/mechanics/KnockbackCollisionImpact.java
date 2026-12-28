@@ -14,6 +14,7 @@ import org.apache.commons.lang3.mutable.MutableBoolean;
 import org.apache.commons.lang3.mutable.MutableFloat;
 import org.apache.commons.lang3.tuple.Pair;
 
+import rotp.core.api.interplay.InterplayConfig;
 import rotp.core.customobjects.entity_projectile.BlockShardEntity;
 import rotp.core.customobjects.explosion.CustomExplosion;
 import rotp.core.entityattachment.TickingEntityData;
@@ -79,6 +80,8 @@ public class KnockbackCollisionImpact implements TickingEntityData, INBTSerializ
 	protected double minCos;
 	protected boolean hadImpactWithBlock = false;
 	protected Vec3 prevTickPos;
+	private boolean probingStuck;
+	private StandWallSlam wallSlam;
 
 	protected float explosionRadius = 0;
 	protected DamageSource explosionDmgSource;
@@ -105,6 +108,7 @@ public class KnockbackCollisionImpact implements TickingEntityData, INBTSerializ
 		this.knockbackImpactStrength *= kbMultiplier;
 		this.minCos = 1;
 		this.hadImpactWithBlock = false;
+		this.wallSlam = null;
 		this.attacker = attacker;
 		this.attackerStandUser = attacker instanceof LivingEntity ? (StandUtil.getStandUser((LivingEntity) attacker)) : null;
 		this.attackerIsStand = attacker instanceof StandEntity;
@@ -157,6 +161,11 @@ public class KnockbackCollisionImpact implements TickingEntityData, INBTSerializ
 
 		boolean canBreakBlocks = JojoModUtil.breakingBlocksEnabled(level, attacker);
 		boolean collidedWithBlocks = !movementVec.equals(collidedVec);
+		if (!probingStuck && level instanceof ServerLevel server && attacker instanceof StandEntity stand
+				&& asLiving != null && asLiving.isAlive() && InterplayConfig.enabled("wall_slam")) {
+			if (wallSlam == null) wallSlam = new StandWallSlam();
+			wallSlam.check(this, server, stand, movementVec, collidedVec);
+		}
 		collideBoundingBox(entity, movementVec, collidedWithBlocks, canBreakBlocks);
 		return canBreakBlocks && collidedWithBlocks;
 	}
@@ -194,11 +203,17 @@ public class KnockbackCollisionImpact implements TickingEntityData, INBTSerializ
 			knockbackImpactStrength = Math.min(knockbackImpactStrength, deltaMovementLen);
 
 			// spiders get stuck in cave corners not triggering the impact, so we try to manually trigger it here
-			Vec3 entityPos = entity.position();
-			if (stuckSinceLastTick(prevTickPos, entityPos)) {
-				collideBreakBlocks(deltaMovement, deltaMovement, entity.level());
+			probingStuck = true;
+			try {
+				Vec3 entityPos = entity.position();
+				if (stuckSinceLastTick(prevTickPos, entityPos)) {
+					collideBreakBlocks(deltaMovement, deltaMovement, entity.level());
+				}
+				prevTickPos = entityPos;
 			}
-			prevTickPos = entityPos;
+			finally {
+				probingStuck = false;
+			}
 		}
 	}
 
@@ -279,6 +294,7 @@ public class KnockbackCollisionImpact implements TickingEntityData, INBTSerializ
 								e -> e.isPickable()
 								&& (attackerStandUser == null || JojoModUtil.canHarm(attackerStandUser, e))
 								&& !(living != null && !JojoModUtil.canHarm(living, e))
+								&& !(attackerStandUser != null && e instanceof StandEntity stand && stand.getUser() == attackerStandUser)
 								)));
 		Collection<Entity> entitiesCollided = new ArrayList<>();
 		CollisionHelper.collideEntities(aabb, movementVec, level, 
@@ -301,7 +317,13 @@ public class KnockbackCollisionImpact implements TickingEntityData, INBTSerializ
 		MutableFloat wallDamage = new MutableFloat(0);
 
 		if (collideBlocks) {
-			BlockCollisionResult collision = CollisionHelper.collideBoundingBox(movementVec, aabb, serverWorld, selectionContext);
+			// a margin under the feet that starts inside the floor would make the floor blocks ahead read as a wall
+			AABB blockBox = aabb;
+			double feetY = entity.getBoundingBox().minY;
+			if (!serverWorld.noBlockCollision(entity, aabb.setMaxY(feetY))) {
+				blockBox = aabb.setMinY(feetY);
+			}
+			BlockCollisionResult collision = CollisionHelper.collideBoundingBox(movementVec, blockBox, serverWorld, selectionContext);
 			
 			MutableFloat impactStrengthNew = new MutableFloat(knockbackImpactStrength);
 			if (collision.blocks.size() > 0) {

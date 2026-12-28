@@ -36,8 +36,34 @@ def git_dirty = !git_output([
 version = "${mod_full_version}"
 group = mod_group_id
 
+// Without -PpehkuiMaven: the add-on workspace's mirror, which the chain's core build reaches through
+// -ProtpAddonsDir and the workspace bootstrap through -Drotp.addon.workspace. A clone of this repository alone has
+// none and takes the same file from Modrinth, as the add-ons do.
+def pehkui_mirror = providers.gradleProperty('pehkuiMaven')
+        .orElse(providers.gradleProperty('rotpAddonsDir').map { "${it}/../.bootstrap/pehkui-maven" })
+        .orElse(providers.systemProperty('rotp.addon.workspace').map { "${it}/.bootstrap/pehkui-maven" })
+        .orNull
+
 repositories {
     mavenLocal()
+    maven {
+        url = uri(pehkui_mirror ?: 'https://api.modrinth.com/maven')
+        content {
+            includeModule('virtuoel', 'Pehkui')
+            includeModule('maven.modrinth', 'pehkui')
+        }
+    }
+    // JLayer (the Resolve music's MP3 decoder) from the project itself, so the build stays offline; its pom names a parent
+    // pom this folder does not have, so only the jar is read
+    exclusiveContent {
+        forRepository {
+            maven {
+                url = uri('libs/maven')
+                metadataSources { artifact() }
+            }
+        }
+        filter { includeModule('javazoom', 'jlayer') }
+    }
     mavenCentral()
 }
 
@@ -49,6 +75,11 @@ java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 
 sourceSets {
     backendConfigTest {
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
+    // Stand-ins for the boss mods the core adapts to, and their tests.
+    limitCompat {
         compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
         runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
     }
@@ -87,7 +118,15 @@ neoForge {
         gameTestServer_ROTP {
             type = "gameTestServer"
             gameDirectory = project.layout.buildDirectory.dir("run-gametest-core")
+            // Exactly the mod id: the backendConfigTest fixtures register only for this value. The body scale tests
+            // have their own server, which check runs.
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+        }
+
+        bodyScaleGameTestServer {
+            type = 'gameTestServer'
+            gameDirectory = project.layout.buildDirectory.dir('run-gametest-body-scale')
+            systemProperty 'neoforge.enabledGameTestNamespaces', 'rotp_body_scale'
         }
 
         goldExperiencePackedExclusionsGameTestServer {
@@ -101,6 +140,12 @@ neoForge {
             gameDirectory = project.layout.buildDirectory.dir('run-gametest-backend-config')
             systemProperty 'neoforge.enabledGameTestNamespaces', 'rotp_backend_config'
             jvmArguments.addAll '-Xmx2G', '-XX:ActiveProcessorCount=2'
+        }
+
+        limitCompatGameTestServer {
+            type = 'gameTestServer'
+            gameDirectory = project.layout.buildDirectory.dir('run-gametest-limit-compat')
+            systemProperty 'neoforge.enabledGameTestNamespaces', 'rotp_limit_compat'
         }
 
         data_ROTP {
@@ -123,10 +168,23 @@ neoForge {
             sourceSet(sourceSets.main)
             sourceSet(sourceSets.backendConfigTest)
         }
+        limit_compat {
+            sourceSet(sourceSets.limitCompat)
+        }
+    }
+
+    // The stand-ins claim the ids of real mods: only their own server may load them.
+    runs.configureEach { run ->
+        loadedMods = run.name == 'limitCompatGameTestServer' ? mods : mods.matching { it.name != 'limit_compat' }
     }
 }
 
 tasks.named('processBackendConfigTestResources', ProcessResources) {
+    from('src/main/resources') {
+        include 'data/jojo_ripples/structure/empty.nbt'
+        eachFile { it.path = 'data/rotp_body_scale/structure/empty.nbt' }
+        includeEmptyDirs = false
+    }
     from('src/main/resources') {
         include 'data/jojo_ripples/structure/empty.nbt'
         eachFile { it.path = 'data/rotp_backend_config/structure/empty.nbt' }
@@ -134,8 +192,59 @@ tasks.named('processBackendConfigTestResources', ProcessResources) {
     }
 }
 
+tasks.named('processLimitCompatResources', ProcessResources) {
+    from('src/main/resources') {
+        include 'data/jojo_ripples/structure/empty.nbt'
+        eachFile { it.path = 'data/rotp_limit_compat/structure/empty.nbt' }
+        includeEmptyDirs = false
+    }
+}
+
+tasks.named('runLimitCompatGameTestServer') {
+    dependsOn(tasks.named('limitCompatClasses'))
+}
+
 tasks.named('runBackendConfigGameTestServer') {
     dependsOn(tasks.named('backendConfigTestClasses'))
+}
+
+tasks.named('runBodyScaleGameTestServer') {
+    dependsOn(tasks.named('backendConfigTestClasses'))
+}
+
+// A config file an earlier run wrote keeps that run's values (NeoForge even keeps .bak copies beside it), so a changed
+// default, or a red-proof mutant of one, would never reach the server: every GameTest server starts without config.
+afterEvaluate {
+    def buildRoot = layout.buildDirectory.get().asFile.toPath().toAbsolutePath().normalize().toFile()
+    neoForge.runs.findAll { it.type.orNull == 'gameTestServer' }.each { run ->
+        def configDirectory = run.gameDirectory.get().asFile.toPath().resolve('config').toAbsolutePath().normalize().toFile()
+        def taskPath = ":run${run.name.capitalize()}"
+        tasks.named("run${run.name.capitalize()}") { task ->
+            task.doFirst('freshGameTestConfig') { action ->
+                def build = buildRoot.toPath()
+                def config = configDirectory.toPath()
+                if (!config.startsWith(build) || config.parent == build) {
+                    throw new GradleException("${taskPath} config must be in a run folder under ${build}: ${config}")
+                }
+                if (java.nio.file.Files.exists(config, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                    def resolved = config.toRealPath()
+                    if (resolved != build.toRealPath().resolve(build.relativize(config))) {
+                        throw new GradleException("${taskPath} config resolves outside its expected path: ${resolved}")
+                    }
+                    def entries = java.nio.file.Files.walk(resolved).withCloseable { it.collect() }
+                    entries.each { path ->
+                        def attributes = java.nio.file.Files.readAttributes(path,
+                                java.nio.file.attribute.BasicFileAttributes, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                        if (attributes.isSymbolicLink() || attributes.isOther()) {
+                            throw new GradleException("${taskPath} config contains a link or reparse point: ${path}")
+                        }
+                    }
+                    entries.reverse().each { java.nio.file.Files.delete(it) }
+                }
+                action.logger.lifecycle("GAMETEST-CONFIG fresh ${taskPath} ${config}")
+            }
+        }
+    }
 }
 
 // Include resources generated by data generators.
@@ -151,6 +260,9 @@ configurations {
 }
 
 dependencies {
+    compileOnly("${pehkui_mirror ? 'virtuoel:Pehkui' : 'maven.modrinth:pehkui'}:3.8.3+1.21-neoforge") {
+        transitive = false
+    }
     implementation "net.neoforged:neoforge:${neo_version}"
     jarJar(implementation('team.unnamed:mocha')) {
     	version {
@@ -159,6 +271,13 @@ dependencies {
         }
     }
     additionalRuntimeClasspath 'team.unnamed:mocha:3.0.1'
+    jarJar(implementation('javazoom:jlayer')) {
+        version {
+            strictly '[1.0.1, 1.0.2)'
+            prefer '1.0.1'
+        }
+    }
+    additionalRuntimeClasspath 'javazoom:jlayer:1.0.1'
 }
 
 var generateModMetadata = tasks.register("generateModMetadata", ProcessResources) {
@@ -267,6 +386,18 @@ tasks.withType(Jar).configureEach {
     }
 }
 
+tasks.register('discAuthorsTest', JavaExec) {
+    group = 'verification'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.powersystem.standpower.type.DiscAuthorsTest'
+    if (project.hasProperty('attributionTable') && project.hasProperty('addonWorkspace')) {
+        args file(project.property('attributionTable')), file(project.property('addonWorkspace'))
+    } else {
+        args file('src/test/resources/rotp/core/disc-authors.tsv')
+    }
+}
+
 tasks.register('gameTestChunkMarginSmokeTest', JavaExec) {
     group = 'verification'
     dependsOn tasks.named('testClasses')
@@ -275,7 +406,17 @@ tasks.register('gameTestChunkMarginSmokeTest', JavaExec) {
 }
 
 tasks.named('check') {
+    dependsOn tasks.named('discAuthorsTest')
     dependsOn tasks.named('gameTestChunkMarginSmokeTest')
+    dependsOn tasks.named('logOnceSmokeTest')
+}
+
+tasks.register('logOnceSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that a fault met every tick is one log line per cause.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.util.mod.LogOnceSmokeTest'
 }
 
 tasks.register('clientSettingsSmokeTest', JavaExec) {
@@ -304,7 +445,7 @@ tasks.register('voiceLineSlotsSmokeTest', JavaExec) {
 
 tasks.register('temporalSlotHintSmokeTest', JavaExec) {
     group = 'verification'
-    description = 'Checks the Time Stop session line under the hotbar, the hold border over the frame and the crosshair colours.'
+    description = 'Checks the Time Stop session in its slot: the hold border over the frame, its names, and the crosshair colours.'
     dependsOn tasks.named('testClasses')
     classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
     mainClass = 'rotp.core.client.ui.hud_power.TemporalSlotHintSmokeTest'
@@ -322,10 +463,34 @@ tasks.register('standAfterimageRuleSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Checks that barrage afterimages draw each Stand skin\'s own arm; the add-on tree part runs where the tree is.'
     dependsOn tasks.named('testClasses')
-    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    // Posing an actual swing initializes the vanilla render state and its item registry.
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath + files(
+            layout.buildDirectory.file("moddev/artifacts/neoforge-${neo_version}-client-extra-aka-minecraft-resources.jar"))
     mainClass = 'rotp.core.client.entityanim.barrage.StandAfterimageRuleSmokeTest'
     workingDir = projectDir
     args providers.gradleProperty('rotpAddonsDir').orElse('../addons').get()
+}
+
+tasks.register('standWeaponClipsSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks which clips a Stand that fights with a weapon plays, and how its usual ones turn to the striking hand.'
+    dependsOn tasks.named('testClasses')
+    // the bootstrap reads the vanilla resources
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath + files(
+            layout.buildDirectory.file("moddev/artifacts/neoforge-${neo_version}-client-extra-aka-minecraft-resources.jar"))
+    mainClass = 'rotp.core.client.entityanim.StandWeaponClipsSmokeTest'
+    workingDir = projectDir
+}
+
+tasks.register('standWeaponDrawingSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks where a Stand\'s weapon is drawn: in either hand, by the resource files, and in the barrage afterimages.'
+    dependsOn tasks.named('testClasses')
+    // compared with the place vanilla's own item models give a sword
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath + files(
+            layout.buildDirectory.file("moddev/artifacts/neoforge-${neo_version}-client-extra-aka-minecraft-resources.jar"))
+    mainClass = 'rotp.core.client.entityrender.stand.StandWeaponDrawingSmokeTest'
+    workingDir = projectDir
 }
 
 tasks.register('theWorldTsPunchSmokeTest', JavaExec) {
@@ -348,12 +513,32 @@ tasks.register('genericModelGeometrySmokeTest', JavaExec) {
     }
 }
 
+tasks.register('blockAtlasSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that every texture a model of the core names is in the block atlas by the core\'s own atlas file and the game\'s.'
+    dependsOn tasks.named('testClasses')
+    // the game's own atlas file and pictures
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath + files(
+            layout.buildDirectory.file("moddev/artifacts/neoforge-${neo_version}-client-extra-aka-minecraft-resources.jar"))
+    mainClass = 'rotp.core.client.itemrender.BlockAtlasSmokeTest'
+    workingDir = projectDir
+}
+
 tasks.register('animPoseThreadIsolationSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Checks that reload-time pose calculation keeps off the render thread scratch.'
     dependsOn tasks.named('testClasses')
     classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
     mainClass = 'rotp.core.client.entityanim.AnimPoseThreadIsolationSmokeTest'
+}
+
+tasks.register('sampledClipSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks the Stand info screen idle: the clip read once plays at its own time and a frame allocates nothing.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.entityanim.SampledClipSmokeTest'
+    workingDir projectDir
 }
 
 tasks.register('rebuffFadePoseSmokeTest', JavaExec) {
@@ -432,6 +617,14 @@ tasks.register('animationLoaderForeignFilesSmokeTest', JavaExec) {
     mainClass = 'rotp.core.client.entityanim.AnimationLoaderForeignFilesSmokeTest'
 }
 
+tasks.register('animationScalarScaleSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that a bone scale given as one number or Molang string reads as that scale on all three axes, in every keyframe form.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.entityanim.AnimationScalarScaleSmokeTest'
+}
+
 tasks.register('clientCursorIsolationSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Checks virtual cursor routing for isolated Bridge clients.'
@@ -465,6 +658,14 @@ tasks.register('entityMaskPostEffectSmokeTest', JavaExec) {
             'rotp.core.api.client.render.EntityMaskPostEffectSmokeTest'
 }
 
+tasks.register('worldOnScreenSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks where boxes and points of the world fall on the screen, also behind the camera and far out.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.api.client.WorldOnScreenSmokeTest'
+}
+
 tasks.register('clientRegionalTimeDilationSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Runs focused regional client time-dilation smoke tests.'
@@ -472,6 +673,14 @@ tasks.register('clientRegionalTimeDilationSmokeTest', JavaExec) {
     classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
     mainClass =
             'rotp.core.api.client.time.ClientRegionalTimeDilationPoliciesSmokeTest'
+}
+
+tasks.register('regionalParticleTicksSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Ticks one particle engine on parallel worker threads with regional time dilation, deaths and clears.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.particle.RegionalParticleTicksSmokeTest'
 }
 
 tasks.register('timeStopBehaviorPolicySmokeTest', JavaExec) {
@@ -517,11 +726,21 @@ tasks.register('directionalGravityV2SmokeTest', JavaExec) {
             'rotp.core.api.gravity.DirectionalGravityV2SmokeTest'
 }
 
+tasks.register('overwriteApiSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks overwrite provider registration, immutable values and common-side dependencies.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.api.overwrite.OverwriteApiSmokeTest'
+}
+
 tasks.register('networkPayloadSafetySmokeTest', JavaExec) {
     group = 'verification'
     description = 'Runs core network payload bounds and ownership contract tests.'
     dependsOn tasks.named('testClasses')
-    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    // the bootstrap reads the vanilla resources
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath + files(
+            layout.buildDirectory.file("moddev/artifacts/neoforge-${neo_version}-client-extra-aka-minecraft-resources.jar"))
     mainClass = 'rotp.core.network.NetworkPayloadSafetySmokeTest'
 }
 
@@ -568,15 +787,6 @@ tasks.register('meditationVanillaClickSmokeTest', JavaExec) {
     classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
     mainClass =
             'rotp.core.client.input.MeditationVanillaClickSmokeTest'
-}
-
-tasks.register('standAwayMouseButtonsSmokeTest', JavaExec) {
-    group = 'verification'
-    description = 'Verifies both mouse buttons stay vanilla while the own Stand is away, as the owner ruled (R773 4f, D5).'
-    dependsOn tasks.named('testClasses')
-    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
-    mainClass = 'rotp.core.powersystem.standpower.type.StandAwayMouseButtonsSmokeTest'
-    workingDir = projectDir
 }
 
 tasks.register('playerActionVanillaClickSmokeTest', JavaExec) {
@@ -668,6 +878,18 @@ tasks.register('chooseLifeformSmokeTest', JavaExec) {
     mainClass = 'rotp.core.client.ui.screen_jojomenu.ChooseLifeformSmokeTest'
 }
 
+tasks.register('screenTypingSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that a letter typed into a text field is no game key: neither in a screen that lets the game take its keys (Choose Lifeform) nor for the abilities a container screen lets through.'
+    dependsOn tasks.named('testClasses')
+    // the key mappings ask GLFW which keys are down, which loads the LWJGL natives
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath + configurations.bootstrapSmokeNatives
+    mainClass = 'rotp.core.client.ui.ScreenTypingSmokeTest'
+    def dir = layout.buildDirectory.dir('bootstrap-smoke/screenTypingSmokeTest').get().asFile
+    systemProperty 'org.lwjgl.system.SharedLibraryExtractPath', dir.path
+    doFirst { dir.mkdirs() }
+}
+
 tasks.register('firstPersonExtraArmContractSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies first-person Zoom Punch vanilla arm suppression and replacement-arm ownership.'
@@ -754,6 +976,17 @@ tasks.register('configScreenLogicSmokeTest', JavaExec) {
     mainClass = 'rotp.core.config.editor.client.ConfigScreenLogicSmokeTest'
 }
 
+tasks.register('resolveBgmSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks the Resolve music: its folder, the OGG, WAV and MP3 decoders, the fallback to the Stand OST and the setting.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.sound.resolvebgm.ResolveBgmSmokeTest'
+    // a vanilla OGG read from the game's own asset cache, never written; a machine that has not built this yet has none
+    dependsOn 'downloadAssets'
+    systemProperty 'rotp.assetsRoot', new File(gradle.gradleUserHomeDir, 'caches/neoformruntime/assets').path
+}
+
 tasks.register('resetConfirmationSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Checks that the Reset Controls, Aura FX Reset and settings screen resets wait for a yes and change nothing on a no.'
@@ -785,6 +1018,15 @@ tasks.register('configResetGuardSmokeTest', JavaExec) {
     workingDir projectDir
     // a mutant copy of the sources can be checked with -PconfigResetGuardRoot=<dir>
     systemProperty 'rotp.config.reset.root', project.findProperty('configResetGuardRoot') ?: projectDir.path
+}
+
+tasks.register('optionalMixinGuardSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that the guarded mixins on other mods are applied only when every place they need is there.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.core.OptionalMixinGuardSmokeTest'
+    workingDir projectDir
 }
 
 tasks.register('cjkWrapSmokeTest', JavaExec) {
@@ -831,6 +1073,17 @@ tasks.register('zhTwLangParitySmokeTest', JavaExec) {
     systemProperty 'rotp.lang.root', project.findProperty('langParityRoot') ?: projectDir.path
 }
 
+tasks.register('configHoverLayoutSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that no language file of the core holds a text of the six kinds the owner ordered away.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.resource.ConfigHoverLayoutSmokeTest'
+    workingDir projectDir
+    // a mutant copy of the sources can be checked with -PconfigHoverRoot=<dir>
+    systemProperty 'rotp.lang.root', project.findProperty('configHoverRoot') ?: projectDir.path
+}
+
 tasks.register('genericAbilityNamesSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Checks that no zh_cn or zh_tw name of a key every Stand shares names one Stand.'
@@ -859,6 +1112,15 @@ tasks.register('screenSplashSmokeTest', JavaExec) {
     workingDir projectDir
 }
 
+tasks.register('hitFeelSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Verifies that hit-stop and camera shake are off by default and do nothing when off, and their caps and barrage rate.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.hitfeel.HitFeelSmokeTest'
+    workingDir projectDir
+}
+
 tasks.register('standOxygenTankHudSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies when and where the Stand oxygen reserve row shows, its vanilla bubble count, its recolouring and its registry.'
@@ -881,6 +1143,7 @@ dependencies {
     def natives = os.contains('win') ? 'natives-windows' : os.contains('mac') ? 'natives-macos' : 'natives-linux'
     bootstrapSmokeNatives "org.lwjgl:lwjgl:3.3.3:${natives}"
     bootstrapSmokeNatives "org.lwjgl:lwjgl-stb:3.3.3:${natives}"
+    bootstrapSmokeNatives "org.lwjgl:lwjgl-glfw:3.3.3:${natives}"
 }
 def bootstrapSmoke = { JavaExec task ->
     task.classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath + configurations.bootstrapSmokeNatives + files(
@@ -889,6 +1152,58 @@ def bootstrapSmoke = { JavaExec task ->
     task.workingDir = dir
     task.systemProperty 'java.io.tmpdir', dir.path
     task.doFirst { dir.mkdirs() }
+}
+
+// SodiumVertexWriterSmokeTest scales the alpha of raw vertices through MemoryUtil, which loads the LWJGL natives.
+tasks.named('addonApiSmokeTest', JavaExec) { JavaExec task ->
+    task.classpath = task.classpath + configurations.bootstrapSmokeNatives
+    def dir = layout.buildDirectory.dir('bootstrap-smoke/addonApiSmokeTest').get().asFile
+    task.systemProperty 'org.lwjgl.system.SharedLibraryExtractPath', dir.path
+    task.doFirst { dir.mkdirs() }
+}
+
+// A type of the Stand queue asks RenderSystem, which loads the LWJGL natives.
+tasks.named('standWeaponDrawingSmokeTest', JavaExec) { JavaExec task ->
+    task.classpath = task.classpath + configurations.bootstrapSmokeNatives
+    def dir = layout.buildDirectory.dir('bootstrap-smoke/standWeaponDrawingSmokeTest').get().asFile
+    task.systemProperty 'org.lwjgl.system.SharedLibraryExtractPath', dir.path
+    task.doFirst { dir.mkdirs() }
+}
+
+// Compiled code drops a reference at its last use and the interpreter keeps it, so the test's push is compiled from its
+// first call here: only then does a buffer let go too early show.
+tasks.register('sodiumWriterOwnershipSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that the Sodium writer test keeps the vertices it hands a writer in memory until the write returns.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath + configurations.bootstrapSmokeNatives
+    mainClass = 'rotp.core.client.rendertype.SodiumVertexWriterSmokeTest'
+    args 'owned'
+    jvmArgs '-Xcomp', '-XX:-TieredCompilation', '-XX:CompileCommand=quiet',
+            '-XX:CompileCommand=compileonly,rotp.core.client.rendertype.SodiumVertexWriterSmokeTest::pushFrom'
+    def dir = layout.buildDirectory.dir('bootstrap-smoke/sodiumWriterOwnershipSmokeTest').get().asFile
+    systemProperty 'org.lwjgl.system.SharedLibraryExtractPath', dir.path
+    doFirst { dir.mkdirs() }
+}
+
+tasks.register('standUserSizeMathTest', JavaExec) {
+    group = 'verification'
+    dependsOn tasks.named('testClasses')
+    bootstrapSmoke(it)
+    mainClass = 'rotp.core.api.stand.StandUserSizeMathTest'
+}
+
+tasks.named('check') {
+    dependsOn tasks.named('standUserSizeMathTest')
+}
+
+tasks.register('standAwayMouseButtonsSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Verifies both mouse buttons stay vanilla while the own Stand is away, as the owner ruled (R773 4f, D5). Checks too when the keys of the skill bar act, as in 1.16.'
+    dependsOn tasks.named('testClasses')
+    bootstrapSmoke(it)
+    mainClass = 'rotp.core.powersystem.standpower.type.StandAwayMouseButtonsSmokeTest'
+    args projectDir.path
 }
 
 tasks.register('standHudMountSmokeTest', JavaExec) {
@@ -900,6 +1215,14 @@ tasks.register('standHudMountSmokeTest', JavaExec) {
     args 'mount'
 }
 
+tasks.register('soulClientFlowSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Verifies the dying player\'s own view, keys and death screen while their soul ascends.'
+    dependsOn tasks.named('testClasses')
+    bootstrapSmoke(it)
+    mainClass = 'rotp.core.subsystems.soul.client.SoulClientFlowSmokeTest'
+}
+
 tasks.register('standHudOxygenSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies that the Stand oxygen overlays drop their cached art when a resource pack reload brings new bubbles.'
@@ -907,6 +1230,15 @@ tasks.register('standHudOxygenSmokeTest', JavaExec) {
     bootstrapSmoke(it)
     mainClass = 'rotp.core.client.ui.hud_misc.StandHudRegressionSmokeTest'
     args 'oxygen'
+}
+
+tasks.register('borrowedAbilityNameSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Verifies that an ability held from another Stand is named by its own Stand\'s skin.'
+    dependsOn tasks.named('testClasses')
+    bootstrapSmoke(it)
+    mainClass = 'rotp.core.client.standskin.StandSkinIndexSmokeTest'
+    args 'borrowed'
 }
 
 tasks.register('jojoConfigAssignmentFeedbackSmokeTest', JavaExec) {
@@ -925,12 +1257,180 @@ tasks.register('sewingScreenFitSmokeTest', JavaExec) {
     mainClass = 'rotp.core.mechanics.clothes.sewing.client.SewingScreenFitSmokeTest'
 }
 
+tasks.register('classicLookSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Verifies the classic look against the official 0.4 screens: skin colours, textures, skins tab, Stand info page and clothes.'
+    dependsOn tasks.named('testClasses')
+    // the key buttons' check loads InputConstants, whose GLFW lookups load the LWJGL natives
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath + configurations.bootstrapSmokeNatives
+    mainClass = 'rotp.core.client.ui.ClassicLookSmokeTest'
+    def dir = layout.buildDirectory.dir('bootstrap-smoke/classicLookSmokeTest').get().asFile
+    systemProperty 'org.lwjgl.system.SharedLibraryExtractPath', dir.path
+    doFirst { dir.mkdirs() }
+}
+
+tasks.register('paperInkSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that a Stand or skin name drawn on paper in its skin colour reads at 4.5:1 or better, keeps a colour that already reads, and that the skins tab, the Stand info page and the tab tooltip draw names that way.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.ui.utils.PaperInkSmokeTest'
+}
+
+tasks.register('heldModifierResetSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that held modifiers whose release never came are dropped when the window loses its focus and, if no longer down, when a screen opens or closes.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.input.HeldModifierResetSmokeTest'
+}
+
+tasks.register('configNoLimitSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that a setting value of a hundred million or more, whose maximum is that large too, reads No limit.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.config.client.screen.ConfigNoLimitSmokeTest'
+}
+
+tasks.register('standEjectButtonSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks when and where the Stand info page shows Eject Stand Disc, and that it asks before it sends, in both looks.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.powersystem.standpower.client_screens.StandEjectButtonSmokeTest'
+}
+
+tasks.register('settingEditorsSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that an add-on\'s own setting editor opens first in both looks and reads and sends as the screen\'s own.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.config.client.screen.SettingEditorsSmokeTest'
+}
+
+tasks.register('cjkTooltipWrapSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that a widget tooltip with CJK text wraps by the CJK line breaks and any other keeps vanilla\'s lines.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.ui.utils.CjkTooltipWrapSmokeTest'
+}
+
+tasks.register('standSkinPresetsSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks the Stand skin presets: kept in client_settings.json, put on a Stand gained with none chosen, browsed with no Stand.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.standskin.StandSkinPresetsSmokeTest'
+    workingDir projectDir
+}
+
+tasks.register('jojoMenuEntryContractSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks the JoJo menu key: a power the player has, else the controls tab; menu screens read the live power.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.ui.screen_jojomenu.JojoMenuEntryContractSmokeTest'
+    workingDir projectDir
+}
+
 tasks.register('clothesModelLoaderSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies clothing model loading across resource namespaces with bundled geometry.'
     dependsOn tasks.named('testClasses')
     classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
     mainClass = 'rotp.core.mechanics.clothes.client.layer.ClothesModelLoaderSmokeTest'
+}
+
+tasks.register('clothesRenderTypeSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that clothes draw with the official cut-out state and add only a constant depth bias, with and without Iris, in both draws.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'rotp.core.mechanics.clothes.client.layer.ClothesRenderTypeSmokeTest'
+    workingDir projectDir
+}
+
+tasks.register('skinOverlayRenderTypeSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that the overlays drawn on the skin, the add-ons\' types included, cover the skin and flat clothes, but not raised clothes, in both draws.'
+    dependsOn tasks.named('testClasses')
+    bootstrapSmoke(it)
+    mainClass = 'rotp.core.client.rendertype.SkinOverlayRenderTypeSmokeTest'
+    args file('src/main/java/rotp/core').absolutePath
+}
+
+tasks.register('clothesLookPoliciesSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that a disguise decides whose clothes its wearer is drawn in, on the body, on the first-person arm and over armor.'
+    dependsOn tasks.named('testClasses')
+    bootstrapSmoke(it)
+    mainClass = 'rotp.core.api.client.render.ClothesLookPoliciesSmokeTest'
+    args file('src/main/java/rotp/core').absolutePath
+}
+
+tasks.register('clothesCoatHemSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that the coat hem swings like the cape, further back while sneaking and never in front of the legs.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'rotp.core.mechanics.clothes.client.layer.ClothesCoatHemSmokeTest'
+    workingDir projectDir
+}
+
+tasks.register('clothesPoseResetSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that the shared clothes model starts every draw from its initial pose before taking the wearer pose.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'rotp.core.mechanics.clothes.client.layer.ClothesPoseResetSmokeTest'
+    workingDir projectDir
+}
+
+tasks.register('clothesFirstPersonPrioritySmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that the first-person sleeves honour the clothes/armor setting the same way the third-person clothes do.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'rotp.core.mechanics.clothes.client.layer.ClothesFirstPersonPrioritySmokeTest'
+    workingDir projectDir
+}
+
+tasks.register('clothesCoatInAnimSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that the coat hangs from the lower torso with its own swing during ROTP animations, as official does.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.mechanics.clothes.client.layer.ClothesCoatInAnimSmokeTest'
+    workingDir projectDir
+}
+
+tasks.register('mannequinRenderStateSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that a mannequin draws with its own render state and restores the previous one afterwards.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'rotp.core.client.entityrender.entities.MannequinRenderStateSmokeTest'
+    workingDir projectDir
+}
+
+tasks.register('slimModelSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that slim players, mannequins and NPCs count as slim, so their clothes take the slim arms.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'rotp.core.client.entityrender.SlimModelSmokeTest'
+    workingDir projectDir
+}
+
+tasks.register('clothesDefaultSkinSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that a clothes piece without asset_id wears the bundled default skin model.'
+    dependsOn tasks.named('testClasses')
+    bootstrapSmoke(it)
+    mainClass = 'rotp.core.mechanics.clothes.client.layer.ClothesDefaultSkinSmokeTest'
+    args file('CLOTHES_PACKS.md').absolutePath
 }
 
 tasks.register('standAuraFxIntegrationSmokeTest', JavaExec) {
@@ -941,15 +1441,6 @@ tasks.register('standAuraFxIntegrationSmokeTest', JavaExec) {
     mainClass =
             'rotp.core.client.entityrender.stand.aura.StandAuraFxIntegrationSmokeTest'
     systemProperty 'standAuraProjectDir', project.projectDir.absolutePath
-}
-
-tasks.register('entityOutlineColourSmokeTest', JavaExec) {
-    group = 'verification'
-    description = 'Verifies the entity outline passes keep the outlined Stand\'s colour instead of fading it to black.'
-    dependsOn tasks.named('testClasses')
-    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
-    mainClass = 'rotp.core.client.shader.core.EntityOutlineColourSmokeTest'
-    systemProperty 'coreProjectDir', project.projectDir.absolutePath
 }
 
 tasks.register('guiDepthHeadroomSmokeTest', JavaExec) {
@@ -989,6 +1480,61 @@ tasks.register('hudBarsSmokeTest', JavaExec) {
     workingDir projectDir
 }
 
+// R775 HUD layout (owner: movable HUD elements)
+tasks.register('hudLayoutMathSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks the HUD layout anchors, stored offsets, whole-pixel scale steps, clamping, the arm side and corner and wheel scaling.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.ui.hud_layout.HudLayoutMathSmokeTest'
+    workingDir projectDir
+}
+
+tasks.register('hudStackSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks the HUD layout packing: gaps and directions, order, moved members, the skill bar band, obstacles, stack order and the XP slot.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.ui.hud_layout.HudStackSmokeTest'
+    workingDir projectDir
+}
+
+tasks.register('hudLayoutContractSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks the core default HUD layout at 640x400 and six more sizes over every power and HUD state for overlaps; writes build/reports/hud-layout/defaults.tsv.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.ui.hud_layout.HudLayoutContractSmokeTest'
+    workingDir projectDir
+}
+
+tasks.register('hudBarIconInkSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Pins the HUD bar boxes to the ink of the stamina and energy icons.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.ui.hud_layout.HudBarIconInkSmokeTest'
+    workingDir projectDir
+}
+
+tasks.register('hudLayoutEditorSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks the HUD layout editor snapping and undo history.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.ui.hud_layout.HudLayoutEditorSmokeTest'
+    workingDir projectDir
+}
+
+tasks.register('hudLayoutSettingsSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks the HUD layout in client_settings.json: round trip, unknown ids, broken entries, clamping, reset, version and a failed save.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.config.client.HudLayoutSettingsSmokeTest'
+    workingDir projectDir
+}
+
 tasks.register('skillBarExtraRowSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies the skill bar row of an add-on: one selection across both rows, the use key, no key of its own, the HUD.'
@@ -1004,6 +1550,15 @@ tasks.register('hoverTipSmokeTest', JavaExec) {
     dependsOn tasks.named('testClasses')
     classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
     mainClass = 'rotp.core.client.ui.utils.HoverTipSmokeTest'
+    workingDir projectDir
+}
+
+tasks.register('hamonKitSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Verifies the Hamon window kit without a game: the frame grain, the themes made from skin colours and override files, the text that reads on light and dark insides, the baked frame and tabs, the window size, the long bar, slot grids with an open strip and their arrow keys, and groups by mod.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.ui.hamonkit.HamonKitSmokeTest'
     workingDir projectDir
 }
 
@@ -1040,6 +1595,14 @@ tasks.withType(JavaExec).configureEach {
         timeout = java.time.Duration.ofMinutes(
                 (providers.gradleProperty('rotpGameTestTimeoutMinutes').orNull ?: '10') as long)
     }
+}
+
+// A check's JVM that dies in native code leaves its fatal error report in the build folder, one folder a task. By
+// default it lands in the working folder, here the project's, among the sources.
+tasks.withType(JavaExec).configureEach { JavaExec task ->
+    def reports = layout.buildDirectory.dir("crash-reports/${task.name}").get().asFile
+    task.jvmArgs "-XX:ErrorFile=${reports}${File.separator}hs_err_pid%p.log"
+    task.doFirst { reports.mkdirs() }
 }
 
 tasks.register('ironSpellReturnContractTest', JavaExec) {
@@ -1123,12 +1686,91 @@ tasks.register('wheelSkillBarLayoutSmokeTest', JavaExec) {
     workingDir projectDir
 }
 
+tasks.register('interplayFxSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks the interplay cue looks and the burning rapier of Silver Chariot: its fire events, flames and fallback.'
+    dependsOn tasks.named('testClasses')
+    bootstrapSmoke(it)
+    mainClass = 'rotp.core.client.interplay.InterplayFxSmokeTest'
+    systemProperty 'rotp.projectDir', projectDir.absolutePath
+}
+
+tasks.register('standGlowSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks the Stand queue material a glow takes in place of vanilla\'s lightning type under a shader pack.'
+    dependsOn tasks.named('testClasses')
+    bootstrapSmoke(it)
+    mainClass = 'rotp.core.client.rendertype.StandGlowSmokeTest'
+    systemProperty 'rotp.projectDir', projectDir.absolutePath
+}
+
+tasks.register('standCrowdSurfacesSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Counts the buffer flushes and Stand queue passes of a thousand particles and of a net of strings.'
+    dependsOn tasks.named('testClasses')
+    bootstrapSmoke(it)
+    mainClass = 'rotp.core.client.shader.StandCrowdSurfacesSmokeTest'
+    systemProperty 'rotp.projectDir', projectDir.absolutePath
+}
+
+tasks.register('standShadowSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that light queued as a Stand surface casts no shadow under a shader pack while Stand bodies keep theirs.'
+    dependsOn tasks.named('testClasses')
+    bootstrapSmoke(it)
+    mainClass = 'rotp.core.client.rendertype.StandShadowSmokeTest'
+    systemProperty 'rotp.projectDir', projectDir.absolutePath
+}
+
+tasks.register('firstPersonArmLayersSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that a worn sleeve and the other arm layers lie on every first-person arm our own code draws.'
+    dependsOn tasks.named('testClasses')
+    bootstrapSmoke(it)
+    mainClass = 'rotp.core.client.firstperson.FirstPersonArmLayersSmokeTest'
+    systemProperty 'rotp.projectDir', projectDir.absolutePath
+}
+
+tasks.register('bodyPartClothesSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that a body part drawn away from the body wears its clothes, and that the body then does not.'
+    dependsOn tasks.named('testClasses')
+    bootstrapSmoke(it)
+    mainClass = 'rotp.core.mechanics.clothes.client.layer.BodyPartClothesSmokeTest'
+    systemProperty 'rotp.projectDir', projectDir.absolutePath
+}
+
+tasks.register('clientPowerCacheTeardownSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that the client power cache is cleared when the client leaves a world and that no power update runs after that.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.ClientPowerCacheTeardownSmokeTest'
+    workingDir projectDir
+}
+
+tasks.register('coreSoundSubtitleResourceSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that every core sound subtitle has its English text and that the subtitles taken from 1.16.5 keep their words.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.resource.CoreSoundSubtitleResourceSmokeTest'
+    workingDir projectDir
+}
+
 tasks.named('check').configure {
     dependsOn tasks.named('wheelSkillBarLayoutSmokeTest')
+    dependsOn tasks.named('interplayFxSmokeTest')
+    dependsOn tasks.named('standGlowSmokeTest')
+    dependsOn tasks.named('standCrowdSurfacesSmokeTest')
+    dependsOn tasks.named('standShadowSmokeTest')
     dependsOn tasks.named('ironSpellReturnContractTest')
     dependsOn tasks.named('standAfterimageRuleSmokeTest')
+    dependsOn tasks.named('standWeaponClipsSmokeTest')
+    dependsOn tasks.named('standWeaponDrawingSmokeTest')
     dependsOn tasks.named('suspiciousArrowParticleSmokeTest')
     dependsOn tasks.named('rebuffFadePoseSmokeTest')
+    dependsOn tasks.named('sampledClipSmokeTest')
     dependsOn tasks.named('hierophantGreenGuardPoseSmokeTest')
     dependsOn tasks.named('rebuffDonorCurveSmokeTest')
     dependsOn tasks.named('legacyBodyClipSmokeTest')
@@ -1136,10 +1778,12 @@ tasks.named('check').configure {
     dependsOn tasks.named('theWorldTsPunchSmokeTest')
     dependsOn tasks.named('clientSettingsSmokeTest')
     dependsOn tasks.named('addonApiSmokeTest')
+    dependsOn tasks.named('sodiumWriterOwnershipSmokeTest')
     dependsOn tasks.named('timeStopBehaviorPolicySmokeTest')
     dependsOn tasks.named('temporalSuspensionSmokeTest')
     dependsOn tasks.named('abilityCooldownServerTailSmokeTest')
     dependsOn tasks.named('entitySoftLandingProvidersSmokeTest')
+    dependsOn tasks.named('overwriteApiSmokeTest')
     dependsOn tasks.named('networkPayloadSafetySmokeTest')
     dependsOn tasks.named('addonRuntimeCompatibilityGuardsSmokeTest')
     dependsOn tasks.named('stoneMaskArmorRenderContractSmokeTest')
@@ -1154,6 +1798,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('lifeformFrontendSmokeTest')
     dependsOn tasks.named('followerPageSmokeTest')
     dependsOn tasks.named('chooseLifeformSmokeTest')
+    dependsOn tasks.named('screenTypingSmokeTest')
     dependsOn tasks.named('sewingSearchSmokeTest')
     dependsOn tasks.named('standRangeLayoutSmokeTest')
     dependsOn tasks.named('unusableAbilityIconTintSmokeTest')
@@ -1164,27 +1809,58 @@ tasks.named('check').configure {
     dependsOn tasks.named('officialParitySmokeTest')
     dependsOn tasks.named('creativeTabSectionsSmokeTest')
     dependsOn tasks.named('configScreenLogicSmokeTest')
+    dependsOn tasks.named('resolveBgmSmokeTest')
     dependsOn tasks.named('genericAbilityNamesSmokeTest')
     dependsOn tasks.named('resetConfirmationSmokeTest')
     dependsOn tasks.named('standEntityNameSmokeTest')
     dependsOn tasks.named('configResetGuardSmokeTest')
+    dependsOn tasks.named('optionalMixinGuardSmokeTest')
     dependsOn tasks.named('cjkWrapSmokeTest')
     dependsOn tasks.named('thoughtTriggerSmokeTest')
     dependsOn tasks.named('zhTwLangParitySmokeTest')
+    dependsOn tasks.named('configHoverLayoutSmokeTest')
     dependsOn tasks.named('paperTooltipInkSmokeTest')
     dependsOn tasks.named('runBackendConfigGameTestServer')
+    dependsOn tasks.named('runBodyScaleGameTestServer')
+    dependsOn tasks.named('runLimitCompatGameTestServer')
     dependsOn tasks.named('screenSplashSmokeTest')
+    dependsOn tasks.named('hitFeelSmokeTest')
     dependsOn tasks.named('standOxygenTankHudSmokeTest')
     dependsOn tasks.named('standHudMountSmokeTest')
     dependsOn tasks.named('standHudOxygenSmokeTest')
+    dependsOn tasks.named('borrowedAbilityNameSmokeTest')
+    dependsOn tasks.named('soulClientFlowSmokeTest')
     dependsOn tasks.named('jojoConfigAssignmentFeedbackSmokeTest')
     dependsOn tasks.named('sewingScreenFitSmokeTest')
+    dependsOn tasks.named('classicLookSmokeTest')
+    dependsOn tasks.named('cjkTooltipWrapSmokeTest')
+    dependsOn tasks.named('paperInkSmokeTest')
+    dependsOn tasks.named('heldModifierResetSmokeTest')
+    dependsOn tasks.named('configNoLimitSmokeTest')
+    dependsOn tasks.named('standEjectButtonSmokeTest')
+    dependsOn tasks.named('settingEditorsSmokeTest')
+    dependsOn tasks.named('standSkinPresetsSmokeTest')
+    dependsOn tasks.named('jojoMenuEntryContractSmokeTest')
     dependsOn tasks.named('clothesModelLoaderSmokeTest')
+    dependsOn tasks.named('blockAtlasSmokeTest')
+    dependsOn tasks.named('clothesRenderTypeSmokeTest')
+    dependsOn tasks.named('skinOverlayRenderTypeSmokeTest')
+    dependsOn tasks.named('clothesLookPoliciesSmokeTest')
+    dependsOn tasks.named('clothesCoatHemSmokeTest')
+    dependsOn tasks.named('clothesPoseResetSmokeTest')
+    dependsOn tasks.named('mannequinRenderStateSmokeTest')
+    dependsOn tasks.named('clothesFirstPersonPrioritySmokeTest')
+    dependsOn tasks.named('clothesCoatInAnimSmokeTest')
+    dependsOn tasks.named('slimModelSmokeTest')
+    dependsOn tasks.named('genericModelGeometrySmokeTest')
+    dependsOn tasks.named('clothesDefaultSkinSmokeTest')
     dependsOn tasks.named('firstPersonExtraArmContractSmokeTest')
+    dependsOn tasks.named('firstPersonArmLayersSmokeTest')
+    dependsOn tasks.named('bodyPartClothesSmokeTest')
     dependsOn tasks.named('standAuraFxIntegrationSmokeTest')
-    dependsOn tasks.named('entityOutlineColourSmokeTest')
     dependsOn tasks.named('entityMaskPostEffectSmokeTest')
     dependsOn tasks.named('animationLoaderForeignFilesSmokeTest')
+    dependsOn tasks.named('animationScalarScaleSmokeTest')
     dependsOn tasks.named('molangUnaryNegationSmokeTest')
     dependsOn tasks.named('offThreadListenerRulesSmokeTest')
     dependsOn tasks.named('misshapenControlsSmokeTest') // lane MISHEAL (R772.1)
@@ -1193,8 +1869,15 @@ tasks.named('check').configure {
     dependsOn tasks.named('standSurfaceDiagnosticSmokeTest')
     dependsOn tasks.named('listPagingSmokeTest')
     dependsOn tasks.named('hudBarsSmokeTest')
+    dependsOn tasks.named('hudLayoutMathSmokeTest')
+    dependsOn tasks.named('hudStackSmokeTest')
+    dependsOn tasks.named('hudLayoutContractSmokeTest')
+    dependsOn tasks.named('hudBarIconInkSmokeTest')
+    dependsOn tasks.named('hudLayoutEditorSmokeTest')
+    dependsOn tasks.named('hudLayoutSettingsSmokeTest')
     dependsOn tasks.named('choiceIconFallbackSmokeTest')
     dependsOn tasks.named('hoverTipSmokeTest')
+    dependsOn tasks.named('hamonKitSmokeTest')
     dependsOn tasks.named('playerAuditUiSmokeTest')
     dependsOn tasks.named('skillBarExtraRowSmokeTest')
     dependsOn tasks.named('timeFlowClientLogicSmokeTest')
@@ -1202,6 +1885,9 @@ tasks.named('check').configure {
     dependsOn tasks.named('clientViewOwnershipSmokeTest')
     dependsOn tasks.named('fixWaveSmokeTest')
     dependsOn tasks.named('cosmosGlSupportSmokeTest')
+    dependsOn tasks.named('regionalParticleTicksSmokeTest')
+    dependsOn tasks.named('clientPowerCacheTeardownSmokeTest')
+    dependsOn tasks.named('coreSoundSubtitleResourceSmokeTest')
 }
 
 // IDEA no longer automatically downloads sources/javadoc jars for dependencies, so we need to explicitly enable the behavior.

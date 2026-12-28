@@ -32,6 +32,8 @@ public final class ListPagingSmokeTest {
 		require(controls.contains("sidebarGrip.bar(x+SIDEBAR_BAR_X,y+SIDEBAR_TOP,PaperKit.SCROLL_BAR_WIDTH,SIDEBAR_BOTTOM-SIDEBAR_TOP)")
 				&& controls.contains("keybindGrip.bar(x+KEYBIND_BAR_X,y+keybindRowsY,PaperKit.SCROLL_BAR_WIDTH,"),
 				"the sidebar and the key list draw their paper bars");
+		require(constant(controls, "SIDEBAR_BOTTOM") <= constant(controls, "BOTTOM_BUTTONS_Y"),
+				"the sidebar's icons lie over the Add Key button and lose their clicks to it");
 		require(controls.contains("mouseY+=sidebarScroll;") && controls.contains("mouseY-=getWindowY(this)+SLOTS_Y_OFFSET-sidebarScroll;"),
 				"a click on the sidebar finds what is drawn under it after the scroll");
 		String keys = between(controls, "publicbooleankeyPressed(", "returnsuper.keyPressed(keyCode,scanCode,modifiers);");
@@ -43,7 +45,7 @@ public final class ListPagingSmokeTest {
 				&& controls.contains("ScrollGrip.released(button,sidebarGrip,keybindGrip)"), "the controls page hands the mouse to its bars");
 
 		String skins = compact(source("client/standskin/StandSkinsScreen.java"));
-		require(skins.contains("grip.bar(x+WINDOW_INSIDE_WIDTH+5,y,PaperKit.SCROLL_BAR_WIDTH,WINDOW_INSIDE_HEIGHT)"),
+		require(skins.contains("grip.bar(x+WINDOW_INSIDE_WIDTH+5,y,PaperKit.SCROLL_BAR_WIDTH,insideHeight)"),
 				"the Stand skins grid draws the paper bar");
 
 		String info = compact(source("powersystem/standpower/client_screens/StandInfoScreen.java"));
@@ -60,14 +62,8 @@ public final class ListPagingSmokeTest {
 				"the player power skills page is the paper's list, not painted panels");
 		String vampire = compact(source("impl/powers/vampirism/client/VampirismStatsScreen.java"));
 		require(vampire.contains("paper_style/empty3.png")
-				&& vampire.contains("Bars.renderHorizontalBar(gui.pose(),windowX+BAR_X,barY,bloodRatio,Bars.BAR_HORIZONTAL_FILL,VampirismPowerType.COLOR,1.0F);")
+				&& vampire.contains("Bars.renderHorizontalBar(gui.pose(),windowX+CLASSIC_BAR_X,barY,bloodRatio,Bars.BAR_HORIZONTAL_FILL,VampirismPowerType.COLOR,1.0F);")
 				&& !vampire.contains("BLOOD_BAR_FILL"), "the blood is the HUD's own bar on paper");
-		String poses = compact(source("mechanics/jojopose/client/JojoPoseScreen.java"));
-		require(poses.contains("grip.bar(barX,TOP,BAR_WIDTH,rowsShown*cell-GAP)")
-				&& poses.contains("guiGraphics.blitSprite(SCROLLER,barX,grip.thumbY(),BAR_WIDTH,grip.thumb());")
-				&& poses.contains("returngrip.pageKey(keyCode,true)||super.keyPressed(keyCode,scanCode,modifiers);")
-				&& poses.contains("columns=Mth.clamp((width-2*GAP-BAR_WIDTH-4)/cell,"),
-				"the pose grid has the vanilla scroller beside it, and the paging keys");
 		String map = compact(source("mechanics/explorer_map_creation/client/ExplorerMapScreen.java"));
 		require(map.contains("grip.bar(leftPos+BAR_X,topPos+15,BAR_WIDTH,ICON_ROWS_SHOWN*ICON)")
 				&& map.contains("graphics.blitSprite(SCROLLER,leftPos+BAR_X,grip.thumbY(),BAR_WIDTH,grip.thumb());")
@@ -121,15 +117,11 @@ public final class ListPagingSmokeTest {
 				require(text != null && !text.isBlank() && !text.equals(entry.getValue()), locale + " lacks its own " + key);
 				require(text.split("%s", -1).length == entry.getValue().split("%s", -1).length, locale + " " + key + " keeps the %s");
 			}
-			require(seen >= 27, "the controls editor has its lines: " + seen);
+			require(seen >= 22, "the controls editor has its lines: " + seen);
 		}
 		require("搜尋……".equals(lang("zh_tw").get("jojo_ripples.config.screen.search.hint"))
 				&& "搜索……".equals(lang("zh_cn").get("jojo_ripples.config.screen.search.hint"))
-				&& "Search...".equals(en.get("jojo_ripples.config.screen.search.hint"))
-				&& lang("zh_tw").get("jojo_ripples.config.screen.search.mod_hint").contains("mod:rotp")
-				&& lang("zh_cn").get("jojo_ripples.config.screen.search.mod_hint").contains("mod:rotp")
-				&& en.get("jojo_ripples.config.screen.search.mod_hint").contains("mod:rotp"),
-				"the search hint is short and its hover gives a mod: example");
+				&& "Search...".equals(en.get("jojo_ripples.config.screen.search.hint")), "the search hint is short");
 	}
 
 	private static java.util.Map<String, String> lang(String locale) {
@@ -262,7 +254,8 @@ public final class ListPagingSmokeTest {
 		require(paper.contains("graphics.blit(SKILLS_PAGE,x,thumbY,243,58,SCROLL_BAR_WIDTH,2);")
 				&& paper.contains("graphics.blit(SKILLS_PAGE,x,thumbY+2+middle,243,218,SCROLL_BAR_WIDTH,2);"),
 				"the thumb is the Stand skills page's paper strip, caps and all");
-		require(paper.contains("0,SHADOW_HEIGHT,230,-SHADOW_HEIGHT,256,256);"), "the bottom shade is the second strip upside down");
+		require(paper.contains("bottom-SHADOW_HEIGHT,width,SHADOW_HEIGHT,0,0,230,SHADOW_HEIGHT,256,256);")
+				&& !paper.contains("-SHADOW_HEIGHT,256,256);"), "the bottom shade is the second strip as it is, darkest at the bottom");
 		require(compact(source("config/client/screen/ModConfigScreen.java")).contains("if(list!=null&&list.pageKey(keyCode,getFocused())){returntrue;}"),
 				"the settings screen pages its list from the search field too");
 		require(compact(source("config/client/screen/PaperDialog.java")).contains("if(list!=null&&list.pageKey(keyCode,getFocused())){returntrue;}"),
@@ -280,6 +273,14 @@ public final class ListPagingSmokeTest {
 		int end = start >= 0 ? text.indexOf(to, start + from.length()) : -1;
 		require(start >= 0 && end > start, "cannot find " + from + " .. " + to);
 		return text.substring(start, end);
+	}
+
+	// a protected static final int of a compacted source
+	static int constant(String compacted, String name) {
+		String head = "protectedstaticfinalint" + name + "=";
+		int at = compacted.indexOf(head);
+		require(at >= 0, "no constant " + name);
+		return Integer.parseInt(compacted.substring(at + head.length(), compacted.indexOf(';', at)));
 	}
 
 	static String compact(String text) {

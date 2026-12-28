@@ -58,7 +58,8 @@ public class VanillaGuiHelper {
 		boolean renderHighlight = hudHp.healthBlinkTime > (long) tickCount && (hudHp.healthBlinkTime - (long) tickCount) / 3L % 2L == 1L;
 
 		long time = Util.getMillis();
-		if (hp < hudHp.lastHealth) {
+		// as in Gui: only a blow makes the hearts blink, not a maximum that shrinks with the body
+		if (hp < hudHp.lastHealth && entity.invulnerableTime > 0) {
 			hudHp.lastHealthTime = time;
 			hudHp.healthBlinkTime = (long)(tickCount + 20);
 		} else if (hp > hudHp.lastHealth) {
@@ -311,6 +312,20 @@ public class VanillaGuiHelper {
 			RenderSystem.disableBlend();
 			gui.rightHeight += 10;
 		}
+	}
+
+	/** How many effect icons {@link #renderStatusEffects} draws for the entity: beneficial, then harmful. */
+	public static int[] statusEffectIcons(LivingEntity entity, Minecraft mc) {
+		int[] icons = new int[2];
+		if (mc.screen != null && _Screen.showsActiveEffects(mc.screen)) {
+			return icons;
+		}
+		for (MobEffectInstance effect : entity.getActiveEffects()) {
+			if (effect.showIcon() && IClientMobEffectExtensions.of(effect).isVisibleInGui(effect)) {
+				icons[effect.getEffect().value().isBeneficial() ? 0 : 1]++;
+			}
+		}
+		return icons;
 	}
 
 	public static void renderStatusEffects(LivingEntity entity, GuiGraphics guiGraphics, GuiAccessor gui, Minecraft mc, int color) {

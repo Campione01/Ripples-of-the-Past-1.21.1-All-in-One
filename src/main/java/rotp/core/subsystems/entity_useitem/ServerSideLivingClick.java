@@ -3,6 +3,8 @@ package rotp.core.subsystems.entity_useitem;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
+import java.util.function.Supplier;
 
 import javax.annotation.Nullable;
 
@@ -19,14 +21,18 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.InteractionResultHolder;
 import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Leashable;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.OwnableEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.BucketItem;
 import net.minecraft.world.item.ItemCooldowns;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.LeadItem;
 
+import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entity_playerwrapper.ServerPlayerLivingWrapper;
 import rotp.core.util.functions.AttributeUtil;
 import rotp.core.compat.v1_21_4.missingmethods._ItemStack;
@@ -45,6 +51,8 @@ import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 
 public class ServerSideLivingClick {
+	/** Mods that add slots for worn things: an item fits into one of theirs by a tag in this namespace. */
+	private static final Set<String> WORN_THINGS_NAMESPACES = Set.of("accessories", "curios", "trinkets");
 	
 	public static boolean rightClick(LivingEntity entity, @Nullable ServerPlayer actualPlayer, 
 			HitResult hitResult, InteractionHand... hands) {
@@ -55,8 +63,17 @@ public class ServerSideLivingClick {
 			actualPlayer.resetLastActionTime();
 		}
 		for (InteractionHand hand : orderedDistinctHands(hands)) {
-			ItemStack item = entity.getItemInHand(hand);
+			// A locked hand still gets its empty-hand interaction, including opening doors.
+			ItemStack item = entityWrapper.getItemInHand(hand);
 			if (!item.isItemEnabled(level.enabledFeatures())) {
+				continue;
+			}
+
+			// A main hand that cannot reach this block must not veto placement by the off hand; at the user's side it never does (outOfReach).
+			if (hand == InteractionHand.MAIN_HAND && entity instanceof StandEntity && actualPlayer != null && entityWrapper.whoAims() == entityWrapper
+					&& !(item.getItem() instanceof BlockItem) && entityWrapper.getOffhandItem().getItem() instanceof BlockItem
+					&& hitResult instanceof BlockHitResult block && block.getType() == HitResult.Type.BLOCK
+					&& !canInteractWithBlock(entity, block.getBlockPos(), 1.0)) {
 				continue;
 			}
 
@@ -73,16 +90,39 @@ public class ServerSideLivingClick {
 				result = _useItemNoTarget(entity, entityWrapper, item, hand);
 			}
 
-			if (result != null && result.shouldSwing()) {
+			if (result != null && (result.shouldSwing() || isStandUseAtOnce(entity, result))) {
 //			if (success.swingSource() == InteractionResult.SwingSource.SERVER) {
 				entity.swing(hand, true);
 			}
 			entityWrapper.checkInventoryChanges();
 			if (!shouldTryNextHand(result)) {
+				if (entity instanceof StandEntity stand) stand.syncHandItems();
 				return true;
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * What vanilla does at once (a placed block, a poured bucket) answers CONSUME on the server and leaves the swing to the player's
+	 * client, which a Stand has not; so does the beginning of a use over time, which shows a clip of its own.
+	 */
+	private static boolean isStandUseAtOnce(LivingEntity entity, InteractionResult result) {
+		return result == InteractionResult.CONSUME && entity instanceof StandEntity && !entity.isUsingItem();
+	}
+
+	/**
+	 * For a target farther than the body reaches. A Stand at its user's side, whose own hand would reach it, leaves the target alone
+	 * and uses what it holds by itself, as a player who points at nothing; otherwise the click ends.
+	 */
+	private static InteractionResult outOfReach(ServerPlayerLivingWrapper hands, HitResult target) {
+		ServerPlayer aiming = hands.whoAims();
+		double userReachBlocks = target instanceof EntityHitResult ? aiming.entityInteractionRange() : aiming.blockInteractionRange();
+		return aiming != hands && isWithinReach(aiming, target, userReachBlocks) ? InteractionResult.PASS : InteractionResult.FAIL;
+	}
+
+	private static boolean isWithinReach(ServerPlayer user, HitResult target, double reachBlocks) {
+		return target.getLocation().closerThan(user.getEyePosition(), reachBlocks);
 	}
 
 	@ApiStatus.Internal
@@ -117,7 +157,7 @@ public class ServerSideLivingClick {
 		return orderedHands;
 	}
 
-	public static InteractionResult _interactWithTarget(LivingEntity entity, Player entityWrapper, 
+	public static InteractionResult _interactWithTarget(LivingEntity entity, ServerPlayerLivingWrapper entityWrapper,
 			@Nullable ServerPlayer actualPlayer, ItemStack item, InteractionHand hand, HitResult hitResult) {
 		Level level = entity.level();
 		ItemStack originalItemCopy = item.copy();
@@ -132,14 +172,22 @@ public class ServerSideLivingClick {
 				}
 	
 				if (!canInteractWithEntity(entity, targetEntity, 3.0)) {
-					yield InteractionResult.FAIL;
+					yield outOfReach(entityWrapper, entityHitResult);
+				}
+
+				// with no player behind the hands it would be tamed for nobody, and its food would be gone
+				if (actualPlayer == null && targetEntity instanceof OwnableEntity wild && wild.getOwnerUUID() == null) {
+					yield InteractionResult.PASS;
 				}
 	
 	
+				BlockPos around = targetEntity.blockPosition();
+				passLeads(entity, entityWrapper, around);
 				Vec3 localHitPos = entityHitResult.getLocation().subtract(targetEntity.getX(), targetEntity.getY(), targetEntity.getZ());
 				InteractionResult interactionResult = CommonHooks.onInteractEntityAt(entityWrapper, targetEntity, localHitPos, hand);
 				if (interactionResult == null) {
-					interactionResult = targetEntity.interactAt(entityWrapper, localHitPos, hand);
+					interactionResult = touch(entityWrapper, targetEntity,
+							() -> targetEntity.interactAt(entityWrapper, localHitPos, hand));
 				}
 	
 				if (actualPlayer != null && /*interactionResult instanceof InteractionResult.Success success*/interactionResult.consumesAction()) {
@@ -152,7 +200,7 @@ public class ServerSideLivingClick {
 					interactionResult = null;
 					interactionResult = CommonHooks.onInteractEntity(entityWrapper, targetEntity, hand);
 					if (interactionResult == null) {
-						interactionResult = targetEntity.interact(entityWrapper, hand);
+						interactionResult = touch(entityWrapper, targetEntity, () -> targetEntity.interact(entityWrapper, hand));
 						
 						if (interactionResult.consumesAction()) {
 							if (item.isEmpty()) {
@@ -161,7 +209,8 @@ public class ServerSideLivingClick {
 						}
 						else {
 							if (!item.isEmpty() && targetEntity instanceof LivingEntity targetLiving) {
-								interactionResult = item.interactLivingEntity(entityWrapper, targetLiving, hand);
+								interactionResult = touch(entityWrapper, targetEntity,
+										() -> item.interactLivingEntity(entityWrapper, targetLiving, hand));
 								if (interactionResult.consumesAction()) {
 									level.gameEvent(GameEvent.ENTITY_INTERACT, targetEntity.position(), GameEvent.Context.of(entityWrapper));
 									if (item.isEmpty()) {
@@ -182,6 +231,7 @@ public class ServerSideLivingClick {
 					}
 				}
 	
+				passLeads(entityWrapper, entity, around);
 				yield interactionResult;
 			}
 			case BLOCK -> {
@@ -191,8 +241,14 @@ public class ServerSideLivingClick {
 					yield InteractionResult.FAIL;
 				}
 	
-				if (!canInteractWithBlock(entity, blockPos, 1.0)) {
-					yield InteractionResult.FAIL;
+				if (entity instanceof StandEntity && actualPlayer != null && item.getItem() instanceof BlockItem) {
+					// Match the player's crosshair pick, including reach modifiers, at the clicked face.
+					if (!isWithinReach(actualPlayer, blockHitResult, actualPlayer.blockInteractionRange())) {
+						yield InteractionResult.FAIL;
+					}
+				}
+				else if (!canInteractWithBlock(entity, blockPos, 1.0)) {
+					yield outOfReach(entityWrapper, blockHitResult);
 				}
 	
 				Vec3 localHitPos = blockHitResult.getLocation().subtract(Vec3.atCenterOf(blockPos));
@@ -212,7 +268,9 @@ public class ServerSideLivingClick {
 				}
 	
 	
+				passLeads(entity, entityWrapper, blockPos);
 				InteractionResult interactionResult = _useItemOnBlock(entity, entityWrapper, actualPlayer, level, item, hand, blockHitResult);
+				passLeads(entityWrapper, entity, blockPos);
 				if (actualPlayer != null && interactionResult.consumesAction()) {
 					CriteriaTriggers.ANY_BLOCK_USE.trigger(actualPlayer, blockHitResult.getBlockPos(), item.copy());
 				}
@@ -233,7 +291,22 @@ public class ServerSideLivingClick {
 		};
 	}
 
-	public static InteractionResult _useItemOnBlock(LivingEntity entity, Player entityWrapper, 
+	/** What lives keeps in mind who touched it; other things may take hold of the body, and find it by its id. */
+	private static InteractionResult touch(ServerPlayerLivingWrapper hands, Entity target, Supplier<InteractionResult> touch) {
+		return target instanceof LivingEntity ? hands.inThePlayersName(touch) : touch.get();
+	}
+
+	/**
+	 * The body holds its leads, for the wrapper stays where it was made; but an animal, a fence and the knot on it ask for those
+	 * of the player who touches them. Nobody else needs to hear of it: both have the same id.
+	 */
+	private static void passLeads(Entity from, Entity to, BlockPos around) {
+		for (Leashable led : LeadItem.leashableInArea(to.level(), around, animal -> animal.getLeashHolder() == from)) {
+			led.setLeashedTo(to, false);
+		}
+	}
+
+	public static InteractionResult _useItemOnBlock(LivingEntity entity, ServerPlayerLivingWrapper entityWrapper,
 			@Nullable ServerPlayer actualPlayer, Level level, ItemStack item, InteractionHand hand, BlockHitResult targetBlock) {
 		BlockPos blockPos = targetBlock.getBlockPos();
 		BlockState blockState = level.getBlockState(blockPos);
@@ -250,13 +323,17 @@ public class ServerSideLivingClick {
 			InteractionResult result = item.onItemUseFirst(context);
 			if (result != InteractionResult.PASS) return result;
 		}
-		boolean hasAnItem = !entity.getMainHandItem().isEmpty() || !entity.getOffhandItem().isEmpty();
+		boolean hasAnItem = !entityWrapper.getMainHandItem().isEmpty() || !entityWrapper.getOffhandItem().isEmpty();
 		boolean shift = (entityWrapper.isSecondaryUseActive() && hasAnItem) && !(
-				entity.getMainHandItem().doesSneakBypassUse(level, blockPos, entityWrapper)
-				&& entity.getOffhandItem().doesSneakBypassUse(level, blockPos, entityWrapper));
+				entityWrapper.getMainHandItem().doesSneakBypassUse(level, blockPos, entityWrapper)
+				&& entityWrapper.getOffhandItem().doesSneakBypassUse(level, blockPos, entityWrapper));
 		ItemStack originalItemCopy = item.copy();
-		if (event.getUseBlock().isTrue() || (event.getUseBlock().isDefault() && !shift)) {
-			ItemInteractionResult _itemInteractionResult = blockState.useItemOn(entity.getItemInHand(hand), level, entityWrapper, hand, targetBlock);
+		// Only placement inherits the player reach. Opening a block still uses the Stand reach.
+		boolean inBlockReach = !(entity instanceof StandEntity && actualPlayer != null && item.getItem() instanceof BlockItem)
+				|| canInteractWithBlock(entity, blockPos, 1.0);
+		if (inBlockReach && (event.getUseBlock().isTrue() || event.getUseBlock().isDefault() && !shift)) {
+			ItemInteractionResult _itemInteractionResult = entityWrapper.inThePlayersName(
+					() -> blockState.useItemOn(item, level, entityWrapper, hand, targetBlock));
 			InteractionResult interactionResult = _itemInteractionResult.result();
 			if (interactionResult.consumesAction()) {
 				if (actualPlayer != null) {
@@ -296,7 +373,20 @@ public class ServerSideLivingClick {
 		if (cooldowns != null && _ItemStack.isOnCooldown(item, cooldowns)) {
 			return InteractionResult.PASS;
 		} else {
+			ItemStack before = item.copy();
 			InteractionResult interactionResult = CommonHooks.onItemRightClick(entityWrapper, hand);
+			if (isWornThing(before)) {
+				boolean done = interactionResult != null && interactionResult.consumesAction();
+				ItemStack left = entityWrapper.getItemInHand(hand);
+				if (done || !left.is(before.getItem()) || left.getCount() < before.getCount()) {
+					// those mods put it on whoever right-clicks with it, and what the wrapper wears is gone with the wrapper
+					entity.setItemInHand(hand, before);
+					item = before;
+				}
+				if (done) {
+					interactionResult = null;
+				}
+			}
 			if (interactionResult != null) {
 				return interactionResult;
 			}
@@ -304,6 +394,7 @@ public class ServerSideLivingClick {
 			Level level = entity.level();
 			int itemCount = item.getCount();
 			int damage = item.getDamageValue();
+			if (entity instanceof StandEntity stand) stand.setUsedItemHand(hand);
 //			interactionResult = item.use(level, entityWrapper, hand);
 			InteractionResultHolder<ItemStack> _holder = item.use(level, entityWrapper, hand);
 			interactionResult = _holder.getResult();
@@ -341,10 +432,9 @@ public class ServerSideLivingClick {
 		}
 	}
 	
-	public static boolean isEntityHoldingAnItem(LivingEntity entity) {
-		return entity != null && (!entity.getMainHandItem().isEmpty() || !entity.getOffhandItem().isEmpty());
+	private static boolean isWornThing(ItemStack item) {
+		return item.getTags().anyMatch(tag -> WORN_THINGS_NAMESPACES.contains(tag.location().getNamespace()));
 	}
-
 
 	public static boolean canInteractWithEntity(LivingEntity entity, Entity target, double distance) {
 		if (target.isRemoved()) return false;

@@ -21,6 +21,7 @@ import rotp.core.entityattachment.TickingEntityData;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.history.apply.HeldByTimeStop;
 import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.util.functions.MathUtil;
 import rotp.core.util.functions.UtilFunctions;
@@ -256,7 +257,8 @@ public class LivingComponentGrab implements TickingEntityData {
 	private void positionInGrip(@Nullable TimeStopState timeStop, boolean frozen) {
 
 		HumanoidArm grabbingArm = HumanoidArm.LEFT;
-		double neckY = -thisEntity.getBbHeight() * 0.8 - 0.125;
+		double gripScale = grabbingEntity.getScale();
+		double neckY = -thisEntity.getBbHeight() * 0.8 - 0.125 * gripScale;
 		Vec3 grabOffset = new Vec3(0, neckY, 0);
 
 		boolean useModelArmPos = grabbingEntity.level().isClientSide();
@@ -273,7 +275,9 @@ public class LivingComponentGrab implements TickingEntityData {
 		}
 
 		if (!useModelArmPos) {
-			grabOffset = grabOffset.add(new Vec3(grabbingArm == HumanoidArm.LEFT ? 0.2 : -0.2, 1.5, 0.875).yRot(yRot));
+			// The client model returns a scaled hand position. Only the fallback uses this fixed arm vector.
+			grabOffset = grabOffset.add(new Vec3(grabbingArm == HumanoidArm.LEFT ? 0.2 : -0.2, 1.5, 0.875)
+					.scale(gripScale).yRot(yRot));
 		}
 
 		Vec3 grabbedPos = grabbingEntity.position().add(grabOffset);
@@ -489,10 +493,17 @@ public class LivingComponentGrab implements TickingEntityData {
 			GrabContext context = target.stoppedGrabContext();
 			if (context != null && context.level() == event.getLevel()
 					&& (region.intersects(target.thisEntity.getBoundingBox()) || region.intersects(context.grabber().getBoundingBox())
-							|| region.intersects(context.carrier().getBoundingBox()))) {
+							|| region.intersects(context.carrier().getBoundingBox()))
+					&& !target.wasLeftInGrip(event, context.carrier())) {
 				target.cancelStoppedGrab();
 			}
 		}
+	}
+
+	// A stop that goes on holds the target where the grip had it; any other target the rewind may have put elsewhere.
+	private boolean wasLeftInGrip(RewindAppliedEvent event, LivingEntity carrier) {
+		return event.sparesTimeAbilityOf(carrier) && HeldByTimeStop.of(event.getLevel(), event.getRewindPoint(),
+				event.getRegion(), event::sparesTimeAbilityOf).holds(thisEntity);
 	}
 
 	@SubscribeEvent(priority = EventPriority.LOWEST)

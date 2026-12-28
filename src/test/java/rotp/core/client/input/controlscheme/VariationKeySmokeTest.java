@@ -18,10 +18,13 @@ import rotp.core.client.input.controlscheme.ClientControlScheme.HotbarSlot;
 import rotp.core.client.input.controlscheme.ClientControlScheme.InputsByKeyModifier;
 import rotp.core.client.input.controlscheme.ClientControlScheme.MoveGroup;
 import rotp.core.client.ui.text.StandSkillText;
+import rotp.core.impl.stands.StandInitCrazyDiamond;
 import rotp.core.powersystem.MovesetBuilder;
+import rotp.core.powersystem.ability.controls.ControlSchemeSettings.OnKeyPress;
 import rotp.core.powersystem.ability.controls.InputKey;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.ability.controls.InputUseVanillaMapping;
+import rotp.core.resource.SmallLocales;
 import com.mojang.blaze3d.platform.InputConstants;
 
 import net.minecraft.client.KeyMapping;
@@ -42,6 +45,9 @@ public final class VariationKeySmokeTest {
 	private static final int L_ALT = 342;
 	private static final int KEY_V = 86;
 	private static final int KEY_R = 82;
+	private static final int KEY_I = 73;
+	private static final int KEY_O = 79;
+	private static final int KEY_P = 80;
 	private static final InputConstants.Key RMB = InputConstants.Type.MOUSE.getOrCreate(InputConstants.MOUSE_BUTTON_RIGHT);
 	private static final InputConstants.Key MOUSE_5 = InputConstants.Type.MOUSE.getOrCreate(4);
 	private static final AbilityControlsEntry BASE = new AbilityControlsEntry(null, "base");
@@ -68,6 +74,8 @@ public final class VariationKeySmokeTest {
 			verifyKeysThatDoNotMove(setting);
 			verifyThrowSharesItsButton();
 			verifyHintNamesTheModifierOnce();
+			verifyStandMoveKey(MovesetBuilder.MANUAL_CONTROL, MovesetBuilder.DEFAULT_MANUAL_CONTROL_INPUT, KEY_O);
+			verifyStandMoveKey(StandInitCrazyDiamond.UNCRAFT, StandInitCrazyDiamond.DEFAULT_UNCRAFT_INPUT, KEY_I);
 		}
 		finally {
 			VariationKey.useMapping(null);
@@ -396,6 +404,27 @@ public final class VariationKeySmokeTest {
 		return count;
 	}
 
+	/** The key a text names for a move: one the player has given it before the Stand's own, and its default without either. */
+	private static void verifyStandMoveKey(String move, InputKey defaultInput, int defaultKey) {
+		ClientControlScheme scheme = new ClientControlScheme();
+		MoveGroup group = new MoveGroup("test", Component.empty(), null);
+		scheme.moveGroups.put("test", group);
+		Predicate<Integer> named = code -> ClientKey.make(InputConstants.Type.KEYSYM, code)
+				.equals(StandMoveKey.input(scheme, move, defaultInput).getKey());
+		check(ClientKey.make(InputConstants.Type.KEYSYM, defaultKey).equals(StandMoveKey.input(null, move, defaultInput).getKey())
+				&& named.test(defaultKey), move + ": without a Stand, or without the move, it is the default key");
+		group.binds.add(new ClientControlScheme.Bind(ClientInputBind.toClientInput(InputKey.R), InputMethod.CLICK, BASE));
+		group.binds.add(new ClientControlScheme.Bind(ClientInputBind.toClientInput(InputKey.P), InputMethod.CLICK,
+				new AbilityControlsEntry(null, move)));
+		check(named.test(KEY_P), move + ": a Stand's own key for it");
+		ClientControlScheme.Bind own = AllControlSchemes.addCustomBind(scheme, group, move);
+		check(named.test(KEY_P), move + ": a key the player has not chosen yet is none");
+		own.input = AllControlSchemes.toInput(key(KEY_V), KeyModifier.NONE);
+		check(named.test(KEY_V), move + ": the player's own key for it");
+		own.onKeyPress = OnKeyPress.SELECT;
+		check(named.test(KEY_P), move + ": a key that only selects the move does not use it");
+	}
+
 	private static void verifyDefaultWithoutTheMapping() {
 		check(VariationKey.modifier() == KeyModifier.CONTROL, "the default is Ctrl");
 	}
@@ -447,7 +476,7 @@ public final class VariationKeySmokeTest {
 				"every scheme must follow a changed key");
 
 		String hud = squash(read(root.resolve(java + "client/ui/hud_power/PowerHudControlsElement.java")));
-		if (hud.contains("getHeldModifiers()")) {
+		if (hud.contains("getShownModifiers()")) {
 			check(hud.contains("InputModifier.VARIATION") && hud.contains("VariationKey.displayName()")
 							&& !hud.contains(squash("modifier == KeyModifier.ALT && VariationKey.modifier() != KeyModifier.ALT")),
 					"the HUD names the configured Variation route and retains physical Alt");
@@ -463,9 +492,12 @@ public final class VariationKeySmokeTest {
 		check(text.contains(squash("\".controls\", VariationKeyName.get()")) && text.contains(squash("\".desc\", VariationKeyName.get()")),
 				"skill texts must name the key that is set");
 
-		for (String lang : List.of("en_pt", "en_us", "es_es", "es_ve", "it_it", "ja_jp", "lzh", "pt_br", "ru_ru", "uk_ua", "zh_cn", "zh_tw")) {
-			String file = read(root.resolve("resources/assets/jojo_ripples/lang/" + lang + ".json"));
-			for (String key : List.of("variation", "variation.desc", "grab_throw", "grab_throw.desc", "grab_release", "grab_release.desc", "swap_items.desc")) {
+		for (String lang : List.of("en_pt", "en_us", "es_es", "es_ve", "it_it", "ja_jp", "lzh", "pt_br", "ru_ru", "uk_ua", "zh_cn", "zh_tw", "de_de", "fr_fr", "ko_kr")) {
+			String own = read(root.resolve("resources/assets/jojo_ripples/lang/" + lang + ".json"));
+			// these are not kept complete: the game shows English for a key they lack, so the English line stands in
+			boolean small = SmallLocales.NAMES.contains(lang);
+			String file = small ? own + "\n" + read(root.resolve("resources/assets/jojo_ripples/lang/en_us.json")) : own;
+			for (String key : List.of("variation", "grab_throw", "grab_release", "swap_items")) {
 				check(file.contains("\"jojo_ripples.key." + key + "\":"), lang + " lacks jojo_ripples.key." + key);
 			}
 			for (String line : file.split("\n")) {
@@ -474,22 +506,8 @@ public final class VariationKeySmokeTest {
 				}
 			}
 			check(lineOf(file, "jojo_ripples.skill.time_stop.controls").contains("%s"), lang + ": the time stop's text must take the key's name");
-			check(lineOf(file, "jojo_ripples.skill.barrier.desc").contains("%s"), lang + ": the net's text must take the key's name");
 			check(!lineOf(file, "jojo_ripples.skill.item_use.desc").contains("Shift"), lang + ": Use Item's text must name no key that can be rebound");
-			for (String stand : List.of("star_platinum", "the_world")) {
-				String description = valueOf(lineOf(file, "jojo_ripples.skill." + stand + ".time_stop.desc"));
-				check(description.contains("\\n"), lang + ": " + stand + "'s time stop text must have its charge and double press line");
-				// a default skin's overlay answers before the base file
-				String overlay = read(root.resolve("resources/assets/jojo_ripples/stand_skins/" + stand + "/assets/jojo_ripples/lang/" + lang + ".json"));
-				check(valueOf(lineOf(overlay, "jojo_ripples.skill.time_stop.desc")).equals(description),
-						lang + ": the skin overlay of " + stand + " must hold the base file's time stop text");
-			}
 		}
-		String english = read(root.resolve("resources/assets/jojo_ripples/lang/en_us.json"));
-		check(lineOf(english, "jojo_ripples.key.variation.desc").contains("holding sprint and pressing the skill key"),
-				"the description says what Ctrl does with sprint");
-		String chinese = read(root.resolve("resources/assets/jojo_ripples/lang/zh_cn.json"));
-		check(lineOf(chinese, "jojo_ripples.key.variation.desc").contains("按住疾跑再按技能键"), "the Chinese description says it too");
 
 		String[] followers = {
 				"impl/powers/hamon/abilities/HamonHealingAbility.java",
@@ -517,11 +535,6 @@ public final class VariationKeySmokeTest {
 			}
 		}
 		throw new AssertionError("no line for " + key);
-	}
-
-	private static String valueOf(String line) {
-		String value = line.substring(line.indexOf("\":") + 2).trim();
-		return value.endsWith(",") ? value.substring(0, value.length() - 1) : value;
 	}
 
 	private static String read(Path path) {

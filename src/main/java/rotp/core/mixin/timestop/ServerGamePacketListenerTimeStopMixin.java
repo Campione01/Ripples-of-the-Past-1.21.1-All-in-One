@@ -14,6 +14,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.protocol.game.ClientboundMoveVehiclePacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
@@ -27,6 +28,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import rotp.core.api.gravity.DirectionalGravityApi;
 import rotp.core.api.gravity.DirectionalGravityTransforms;
+import rotp.core.api.time.TimeFlowFields;
 import rotp.core.api.time.EntityTimeRates;
 import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.subsystems.timestop.TimeStopTravel;
@@ -45,11 +47,6 @@ public abstract class ServerGamePacketListenerTimeStopMixin {
     @Shadow private boolean clientVehicleIsFloating;
     @Shadow public abstract void teleport(double x, double y, double z, float yaw, float pitch);
 
-    @Shadow
-    private boolean noBlocksAround(Entity entity) {
-        throw new AssertionError();
-    }
-
     @Unique private static final double MOVE_EPSILON = 1.0E-5;
     @Unique private final AirMovementBudget jojo_ripples$airBudget = new AirMovementBudget();
     @Unique private MovePermit jojo_ripples$suppressedFloating;
@@ -62,8 +59,10 @@ public abstract class ServerGamePacketListenerTimeStopMixin {
             ci.cancel();
         }
         else if (EntityTimeRates.isPersonallyFrozen(player)) {
-            player.setYRot(Mth.wrapDegrees(packet.getYRot(player.getYRot())));
-            player.setXRot(Mth.wrapDegrees(packet.getXRot(player.getXRot())));
+            if (!TimeFlowFields.isStill(player)) {
+                player.setYRot(Mth.wrapDegrees(packet.getYRot(player.getYRot())));
+                player.setXRot(Mth.wrapDegrees(packet.getXRot(player.getXRot())));
+            }
             if (packet.hasPosition() && (packet.getX(player.getX()) != player.getX()
                     || packet.getY(player.getY()) != player.getY() || packet.getZ(player.getZ()) != player.getZ())) {
                 teleport(player.getX(), player.getY(), player.getZ(), player.getYRot(), player.getXRot());
@@ -171,12 +170,13 @@ public abstract class ServerGamePacketListenerTimeStopMixin {
     @Unique
     private boolean jojo_ripples$noFlightSupport() {
         Direction gravity = DirectionalGravityApi.getEffectiveDirection(player);
-        if (gravity == Direction.DOWN) {
-            return noBlocksAround(player);
-        }
         Vec3 down = Vec3.atLowerCornerOf(gravity.getNormal()).scale(0.55);
         AABB probe = player.getBoundingBox().inflate(0.0625).expandTowards(down);
-        return player.level().getBlockStates(probe).allMatch(state -> state.isAir());
+        var chunks = player.level().getChunkSource();
+        return BlockPos.betweenClosedStream(probe).allMatch(pos -> {
+            var chunk = chunks.getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+            return chunk == null || chunk.getBlockState(pos).isAir();
+        });
     }
 
     // Native validation has established that this vehicle is the tracked vehicle of the direct controller.

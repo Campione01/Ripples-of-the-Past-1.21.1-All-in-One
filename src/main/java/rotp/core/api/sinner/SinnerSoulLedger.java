@@ -23,6 +23,19 @@ public final class SinnerSoulLedger {
 
 	/** Credits a kill to a vessel on the logical server. */
 	public static Result credit(ItemStack vessel, LivingEntity victim) {
+		Result result = preview(vessel, victim);
+		if (result == Result.CREDITED_WILDCARD) {
+			addWildcard(vessel, 1);
+		}
+		else if (result == Result.CREDITED_KIND) {
+			Kind kind = SinnerQuotas.current().kindOf(victim.getType()).orElseThrow();
+			setKind(vessel, kind.id(), have(read(vessel), kind) + 1);
+		}
+		return result;
+	}
+
+	/** What {@link #credit} would return for this kill, without changing the vessel. */
+	public static Result preview(ItemStack vessel, LivingEntity victim) {
 		Quotas quotas = SinnerQuotas.current();
 		Kind kind = quotas.kindOf(victim.getType()).orElse(null);
 		if (kind == null) {
@@ -33,15 +46,9 @@ public final class SinnerSoulLedger {
 			return Result.ALREADY_COMPLETE;
 		}
 		if (kind.wildcard()) {
-			addWildcard(vessel, 1);
 			return Result.CREDITED_WILDCARD;
 		}
-		int count = have(souls, kind);
-		if (count >= kind.count()) {
-			return Result.KIND_FULL;
-		}
-		setKind(vessel, kind.id(), count + 1);
-		return Result.CREDITED_KIND;
+		return have(souls, kind) >= kind.count() ? Result.KIND_FULL : Result.CREDITED_KIND;
 	}
 
 	public static int effective(ItemStack vessel) {

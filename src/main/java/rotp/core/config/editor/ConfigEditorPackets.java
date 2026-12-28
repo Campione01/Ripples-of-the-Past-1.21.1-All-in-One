@@ -28,6 +28,7 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 import net.neoforged.neoforge.server.ServerLifecycleHooks;
 import rotp.core.JojoModConfig;
+import rotp.core.api.stand.StandWorldRecords;
 import rotp.core.config.editor.ConfigEditResult.Change;
 import rotp.core.config.editor.ConfigEditResult.Status;
 import rotp.core.config.editor.ConfigEntry.Bounds;
@@ -47,6 +48,9 @@ public final class ConfigEditorPackets {
 	private static final int NUMBER_CHARS = 64;
 	private static final int LIST_LIMIT = 1024;
 	private static final int SYNCED_LIST_LIMIT = 64;
+	// the lists of Stand ids, which sync as many as the list may hold (JojoModConfig's MAX_SYNCED_STAND_IDS, 1024)
+	private static final java.util.Set<String> STAND_ID_LISTS = java.util.Set.of(StandConfigCatalog.BANNED_STANDS,
+			"standBodyScale.bodyScaleExemptStands");
 	// about 480 settings with today's add-ons and 18 or more for each of the 76 Stands, and a Reset All can change them all
 	private static final int ENTRY_LIMIT = 4096;
 	private static final int CHOICE_LIMIT = 32;
@@ -179,7 +183,8 @@ public final class ConfigEditorPackets {
 			return;
 		}
 		if (request.operation() == Operation.READ) {
-			List<ConfigEntry> entries = CommonConfigEditor.entries().stream().filter(ConfigEditorPackets::fitsOrWarns).toList();
+			List<ConfigEntry> entries = java.util.stream.Stream.concat(CommonConfigEditor.entries().stream(),
+					StandWorldRecords.entries(server).stream()).filter(ConfigEditorPackets::fitsOrWarns).toList();
 			Reply reply = new Reply(request.id(), request.operation(), canEdit, ConfigEditResult.ok(List.of()), entries);
 			if (entries.size() > ENTRY_LIMIT || !fitsWire(reply, player)) {
 				refuse(request, context, player, canEdit, Status.UNAVAILABLE);
@@ -188,8 +193,13 @@ public final class ConfigEditorPackets {
 			context.reply(reply);
 			return;
 		}
+		if (StandWorldRecords.isRecordList(request.key())) {
+			ConfigEditResult edit = StandWorldRecords.remove(server, request.key(), request.value());
+			context.reply(new Reply(request.id(), request.operation(), true, edit, List.of()));
+			return;
+		}
 		if (request.value() instanceof JsonArray list && list.size() > SYNCED_LIST_LIMIT
-				&& !"Stand settings.bannedStands".equals(request.key()) && !AddonConfigKeys.isAddonKey(request.key())) {
+				&& !STAND_ID_LISTS.contains(request.key()) && !AddonConfigKeys.isAddonKey(request.key())) {
 			refuse(request, context, player, true, Status.INVALID_VALUE);
 			return;
 		}

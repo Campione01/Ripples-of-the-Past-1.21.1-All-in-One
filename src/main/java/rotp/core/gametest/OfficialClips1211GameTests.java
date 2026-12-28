@@ -70,6 +70,11 @@ public final class OfficialClips1211GameTests {
 			+ " and the rest on body, so the chest's own turn stays; the head gives way by its share (the owner: 為了動作流暢性優先級可以下調)";
 	private static final String RULE_11 = "rule 11 (2026-11-12, the owner: 推廣，視線固定，頭部轉動範圍不能超出): the official head over this clip's own trunk"
 			+ " and timing, the gaze held on head_rot's look, the neck within the official clips' own range (official_head.py)";
+	private static final String CROSSBOW_USES = "R775: the official port plays no clip for a crossbow; the marks split it into the loading, the hold and the shot,"
+			+ " and name the hand it is made for";
+	private static final String BOW_PITCH = "R775 (2026-12-23): the bow in the left hand goes up and down with the look, as the clip's right-hand one does;"
+			+ " the official sign turned it the other way, in stand_default's bow_shoot too, which has no table here";
+	private static final String CROSSBOW_AIM = "R775 (2026-12-23): the crossbow is turned in the hand, so it points along the look and not 9.6 degrees beside it";
 	private static final String R148_MIRROR ="af972e0c (R148): the clip mirrored for the hand it is played with";
 	private static final String R148_ARM_LOOK = "af972e0c (R148): the arms follow the look pitch up to 60 degrees";
 
@@ -120,8 +125,11 @@ public final class OfficialClips1211GameTests {
 			new Difference("crazy_diamond", "blood_cutter", "bones/head_rot", Change.CHANGES, HEAD_RULE),
 			new Difference("crazy_diamond", "bearing_shot", "bones/head", Change.CHANGES, HEAD_RULE),
 			new Difference("crazy_diamond", "bearing_shot", "bones/head_rot", Change.CHANGES, HEAD_RULE),
+			new Difference("star_platinum", "bow_shoot", "bones/left_arm_xrot", Change.CHANGES, BOW_PITCH),
 			new Difference("crazy_diamond", "bow_shoot", "bones/head", Change.CHANGES, HEAD_RULE),
 			new Difference("crazy_diamond", "bow_shoot", "bones/head_rot", Change.CHANGES, HEAD_RULE),
+			new Difference("crazy_diamond", "crossbow_shoot", "timeline", Change.ADDS, CROSSBOW_USES),
+			new Difference("crazy_diamond", "crossbow_shoot", "bones/right_item", Change.ADDS, CROSSBOW_AIM),
 			new Difference("crazy_diamond", "crossbow_shoot", "bones/head", Change.CHANGES, HEAD_RULE),
 			new Difference("crazy_diamond", "crossbow_shoot", "bones/head_rot", Change.CHANGES, HEAD_RULE),
 			new Difference("crazy_diamond", "grab", "bones/head", Change.CHANGES, HEAD_RULE),

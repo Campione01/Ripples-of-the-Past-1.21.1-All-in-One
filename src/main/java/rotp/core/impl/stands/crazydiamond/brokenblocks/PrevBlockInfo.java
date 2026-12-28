@@ -23,11 +23,32 @@ import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
 public class PrevBlockInfo {
 	public final BlockPos pos;
 	public final BlockState state;
+
+	// Only in-place elemental changes have an expected result. The client still receives
+	// the original state via the existing preview packet. The server authorizes placement.
+	@Nullable private BlockState elementResult;
+
+	public static PrevBlockInfo elementChange(BlockPos pos, BlockState before, BlockState after) {
+		PrevBlockInfo info = new PrevBlockInfo(pos.immutable(), before, List.of());
+		info.elementResult = after;
+		return info;
+	}
+
+	public boolean isElementChange() {
+		return elementResult != null;
+	}
+
+	public boolean matchesElementResult(BlockState current) {
+		// Vanilla frosted ice ages several times before thawing.
+		return elementResult == current || elementResult != null && elementResult.is(Blocks.FROSTED_ICE)
+				&& current.is(Blocks.FROSTED_ICE);
+	}
 
 	public final List<ItemStack> drops;
 	public boolean hasAnchorDrop;
@@ -83,6 +104,11 @@ public class PrevBlockInfo {
 				tag -> nbt.put("Pos", tag));
 		BlockState.CODEC.encodeStart(NbtOps.INSTANCE, state).ifSuccess(
 				tag -> nbt.put("State", tag));
+		if (elementResult != null) {
+			Tag result = BlockState.CODEC.encodeStart(NbtOps.INSTANCE, elementResult).result().orElse(null);
+			if (result == null) return null;
+			nbt.put("ElementResult", result);
+		}
 		nbt.putBoolean("Keep", alwaysKeepNBT);
 		
 		ListTag itemsNBT = new ListTag();
@@ -123,6 +149,10 @@ public class PrevBlockInfo {
 		if (state == null) return null;
 
 		PrevBlockInfo block = new PrevBlockInfo(pos, state, drops);
+		if (nbt.contains("ElementResult")) {
+			block.elementResult = BlockState.CODEC.parse(NbtOps.INSTANCE, nbt.get("ElementResult")).result().orElse(null);
+			if (block.elementResult == null) return null;
+		}
 		block.alwaysKeepNBT = keepNBT;
 		block.xp = nbt.getInt("Xp");
 		return block;

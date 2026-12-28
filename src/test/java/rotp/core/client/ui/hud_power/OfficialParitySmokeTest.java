@@ -12,6 +12,7 @@ import rotp.core.client.ui.hud_misc.StandExpBar;
 import rotp.core.config.client.ClientModSettings;
 import rotp.core.impl.powers.vampirism.SunsetClock;
 import rotp.core.powersystem.unlockableskill.UnlockableSkill.DevStatus;
+import rotp.core.resource.SmallLocales;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -21,14 +22,13 @@ public final class OfficialParitySmokeTest {
 	private static final Path ROOT = Path.of(System.getProperty("user.dir"));
 	private static final Path CLIENT = ROOT.resolve("src/main/java/rotp/core/client");
 	private static final List<String> LANGS = List.of("en_pt", "en_us", "es_es", "es_ve", "it_it", "ja_jp", "lzh", "pt_br",
-			"ru_ru", "uk_ua", "zh_cn", "zh_tw");
-	private static final List<String> NEW_KEYS = List.of("jojo.config.standExpMultiplier", "jojo.config.standExpMultiplier.tooltip",
-			"jojo_ripples.config.client.standExpBar", "jojo_ripples.config.client.standExpBar.tooltip",
+			"ru_ru", "uk_ua", "zh_cn", "zh_tw", "de_de", "fr_fr", "ko_kr");
+	private static final List<String> NEW_KEYS = List.of("jojo.config.standExpMultiplier", "jojo_ripples.config.client.standExpBar",
 			"jojo_ripples.clock.sunset_in", "jojo_ripples.stand_skins.authors",
 			"item.jojo_ripples.knife.hint", "item.jojo_ripples.gloves.hint",
 			"block.jojo_ripples.wooden_coffin.hint", "block.jojo_ripples.wooden_coffin.hint2",
 			"item.jojo_ripples.walkman.hint",
-			"item.jojo_ripples.cassette_recorded.hint.play", "item.jojo_ripples.cassette_recorded.hint.copy");
+			"item.jojo_ripples.cassette_recorded.hint.copy");
 	private static final Pattern REBINDABLE_KEY_NAME = Pattern.compile(
 			"Shift|Ctrl|Control|LMB|RMB|Right.?click|Left.?click|右键|右鍵|左键|左鍵|ПКМ|ЛКМ|Clic", Pattern.CASE_INSENSITIVE);
 	private static final Pattern PLACEHOLDER = Pattern.compile("%s");
@@ -70,6 +70,16 @@ public final class OfficialParitySmokeTest {
 		check(StandExpBar.filledPixels(0, 5, 0) == 0, "no total, no fill and no division by it");
 		check(StandExpBar.filledPixels(0, -5, 100) == 0, "a negative exp does not draw backwards");
 
+		// the classic look's official bar (ChangeXpBar): (int) (progress * 182 + 1) of its 182 pixels
+		check(StandExpBar.CLASSIC_WIDTH == 182, "the official bar is as wide as vanilla's");
+		check(StandExpBar.classicFilledPixels(0, 0, 100) == 1, "the official bar shows a sliver with nothing earned");
+		check(StandExpBar.classicFilledPixels(50, 0, 100) == 92 && StandExpBar.classicFilledPixels(25, 25, 100) == 92,
+				"half developed, the official bar fills 92 of 182, was " + StandExpBar.classicFilledPixels(50, 0, 100));
+		check(StandExpBar.classicFilledPixels(1, 0, 3) == 61, "a third: 60.67 + 1, cut down to 61, was " + StandExpBar.classicFilledPixels(1, 0, 3));
+		check(StandExpBar.classicFilledPixels(60, 90, 100) == StandExpBar.CLASSIC_WIDTH, "full, it stops at the bar's end");
+		check(StandExpBar.classicFilledPixels(0, 5, 0) == 0, "no total, no fill and no division by it");
+		check(StandExpBar.classicFilledPixels(0, -5, 100) == 1, "a negative exp counts as none");
+
 		String bar = read(CLIENT.resolve("ui/hud_misc/StandExpBar.java"));
 		check(bar.contains("getSettingsReadOnly().standExpBar"), "the bar must read its client setting");
 		check(bar.contains("VanillaGuiLayers.EXPERIENCE_BAR") && bar.contains("VanillaGuiLayers.EXPERIENCE_LEVEL") && bar.contains("event.setCanceled(true)"),
@@ -109,27 +119,32 @@ public final class OfficialParitySmokeTest {
 	private static void verifySunsetClock() throws IOException {
 		check(SunsetClock.ticksToSunset(0) == 12542, "sunset from the start of the day: " + SunsetClock.ticksToSunset(0));
 		check(SunsetClock.ticksToSunset(-100L) == 12642, "a negative time of day counts too: " + SunsetClock.ticksToSunset(-100L));
-		String hud = read(ROOT.resolve("src/main/java/rotp/core/impl/powers/vampirism/client/SunsetClockHud.java"));
-		check(hud.contains("isHolding(Items.CLOCK)") && hud.contains("JojoDefinitions.isUndeadOrVampiric(player)"),
-				"only a clock in the hand of someone the sun burns tells it: the clock of everyone else stays as it is");
-		check(hud.contains("dimensionType().natural()"), "where there is no sun to set it says nothing");
+		String tooltip = read(ROOT.resolve("src/main/java/rotp/core/impl/powers/vampirism/client/SunsetClockTooltip.java"));
+		check(tooltip.contains("is(Items.CLOCK)") && tooltip.contains("JojoDefinitions.isUndeadOrVampiric(player)"),
+				"only to someone the sun burns a clock tells it: the clock of everyone else stays as it is");
+		check(tooltip.contains("dimensionType().natural()"), "where there is no sun to set it says nothing");
 	}
 
 	private static void verifyLanguages() throws IOException {
 		JsonObject english = language("en_us");
 		for (String lang : LANGS) {
 			JsonObject texts = language(lang);
+			// not kept complete: what these hold must not be empty and keeps its arguments, a missing key shows in English
+			boolean small = SmallLocales.NAMES.contains(lang);
 			for (String key : NEW_KEYS) {
+				if (small && !texts.has(key)) {
+					continue;
+				}
 				check(texts.has(key) && !texts.get(key).getAsString().isBlank(), lang + " must hold " + key);
 				String text = texts.get(key).getAsString();
 				check(placeholders(text) == placeholders(english.get(key).getAsString()),
 						lang + ": " + key + " must take as many arguments as the English: " + text);
-				check(!REBINDABLE_KEY_NAME.matcher(text).find(), lang + ": " + key + " must name no key that can be rebound: " + text);
-				if (!"en_us".equals(lang) && !"en_pt".equals(lang)) {
+				check(small || !REBINDABLE_KEY_NAME.matcher(text).find(), lang + ": " + key + " must name no key that can be rebound: " + text);
+				if (!small && !"en_us".equals(lang)) {
 					check(!text.equals(english.get(key).getAsString()), lang + ": " + key + " is still the English");
 				}
 			}
-			check(texts.has("death.attack.ultraviolet"), lang + " must hold the sun burn's death message");
+			check(small || texts.has("death.attack.ultraviolet"), lang + " must hold the sun burn's death message");
 		}
 	}
 

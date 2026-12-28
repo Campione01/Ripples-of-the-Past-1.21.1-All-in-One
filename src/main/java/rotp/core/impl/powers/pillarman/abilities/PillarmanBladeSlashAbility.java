@@ -1,5 +1,6 @@
 package rotp.core.impl.powers.pillarman.abilities;
 
+import rotp.core.api.damage.LimitBreakingHits;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.mechanics.KnockbackCollisionImpact;
 import rotp.core.powersystem.Power;
@@ -20,7 +21,6 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.level.Level;
 
 public class PillarmanBladeSlashAbility extends PillarmanActionAbility {
@@ -114,8 +114,8 @@ public class PillarmanBladeSlashAbility extends PillarmanActionAbility {
 				return;
 			}
 			DamageSource damageSource = meleeDamageSource(level, user);
-			float damage = (float) user.getAttributeValue(Attributes.ATTACK_DAMAGE) + 5.0F;
-			if (targetLiving.hurt(damageSource, DamageUtil.addArmorPiercing(damage, 15.0F, targetLiving, damageSource))) {
+			float damage = meleeDamage(user, 5.0F);
+			if (LimitBreakingHits.hurt(targetLiving, damageSource, DamageUtil.addArmorPiercing(damage, 15.0F, targetLiving, damageSource))) {
 				sparkEffect(targetLiving, 9);
 				level.playSound(null, targetLiving, ModSoundEvents.THE_WORLD_PUNCH_HEAVY_ENTITY.get(),
 						targetLiving.getSoundSource(), 1.2F, 0.8F);

@@ -105,6 +105,8 @@ public class SPStarFingerRenderer extends EntityRenderer<SPStarFingerEntity> {
 		poseStack.scale(1.0F, -1.0F, -1.0F);
 		poseStack.mulPose(Axis.YP.rotationDegrees(MathUtil.yRotDegFromVec(extentVec)));
 		poseStack.mulPose(Axis.XP.rotationDegrees(MathUtil.xRotDegFromVec(extentVec)));
+		float size = entity.getSizeScale();
+		poseStack.scale(size, size, 1.0F);
 		RenderType renderType = alpha > 0.0F
 				? ModRenderTypes.standTranslucentCull(getTextureLocation(entity))
 				: buffer instanceof OutlineBufferSource ? RenderType.outline(getTextureLocation(entity)) : null;

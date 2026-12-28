@@ -54,7 +54,7 @@ public final class WalkmanScreenLayout {
 	}
 
 	public static Component missingTrackName() {
-		return Component.literal("ERROR").withStyle(ChatFormatting.RED, ChatFormatting.BOLD);
+		return Component.translatable("walkman.track.missing").withStyle(ChatFormatting.RED, ChatFormatting.BOLD);
 	}
 
 	// left-button drags go to the focused widget (the volume wheel), as in 1.16

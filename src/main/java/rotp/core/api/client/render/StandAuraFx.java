@@ -29,6 +29,19 @@ public final class StandAuraFx {
         StandAuraFxClient.queue(entity, auraColor & 0xFFFFFF, Objects.requireNonNull(style, "style"));
     }
 
+    /**
+     * Requests this frame's aura as {@link #renderAura(Entity, int, Style)} does, but only a share of it, so that it can come
+     * and go. Client, render thread, in every frame before the entity is drawn.
+     *
+     * @param entity    whose aura it is; null asks for nothing
+     * @param auraColor 0xRRGGBB
+     * @param style     never null
+     * @param strength  the share of its usual opacity, 0 to 1: 1 is the aura of the other requests, 0 is none
+     */
+    public static void renderAura(Entity entity, int auraColor, Style style, float strength) {
+        StandAuraFxClient.queue(entity, auraColor & 0xFFFFFF, Objects.requireNonNull(style, "style"), strength);
+    }
+
     public enum Style {
         /** The flame-edged band round the silhouette. */
         NORMAL,

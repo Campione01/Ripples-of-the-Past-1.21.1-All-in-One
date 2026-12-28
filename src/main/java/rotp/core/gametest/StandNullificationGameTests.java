@@ -38,6 +38,7 @@ import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.entity_grab.LivingComponentGrab;
 import rotp.core.subsystems.entity_possessionv2.LivingComponentPossession;
 import rotp.core.subsystems.entity_puppetcontrol.EntityComponentController;
+import rotp.core.subsystems.nullification.StandStatusOrigins;
 import rotp.core.subsystems.timestop.TimeStopLearning;
 import rotp.core.subsystems.timestop.TimeStopState;
 import com.mojang.authlib.GameProfile;
@@ -250,6 +251,40 @@ public final class StandNullificationGameTests {
 		}
 	}
 
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void onlyStandHarmReleasesOneSealedPlayerAlive(GameTestHelper helper) {
+		Scene scene = new Scene(helper);
+		try {
+			var user = scene.place(new AngeloRockPossessionGameTests.RecordingPlayer(scene.level, "RockZero"), CENTRE);
+			Vec3 besideUser = new Vec3(2.5D, 2.0D, 2.5D);
+			var other = scene.place(new AngeloRockPossessionGameTests.RecordingPlayer(scene.level, "RockBeside"), besideUser);
+			user.setGameMode(GameType.SURVIVAL);
+			other.setGameMode(GameType.SURVIVAL);
+			var power = PowerClass.STAND.attachGet(user);
+			power.setStand(JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc("gold_experience")));
+			var stand = power.getStandInstance().orElseThrow();
+			var rock = scene.place(new AngeloRockEntity(ModEntityTypes.ANGELO_ROCK.get(), scene.level), CENTRE);
+			var beside = scene.place(new AngeloRockEntity(ModEntityTypes.ANGELO_ROCK.get(), scene.level), besideUser);
+			LivingComponentPossession.setPossessionTarget(user, rock, LivingComponentPossession.ANGELO_ROCK);
+			LivingComponentPossession.setPossessionTarget(other, beside, LivingComponentPossession.ANGELO_ROCK);
+			StandNullificationEvent.postStandTarget(other, user, SOURCE);
+			helper.assertTrue(user.isSpectator() && LivingComponentPossession.getEntityPossessedBy(user) == rock,
+					"Ordinary target nullification opened the rock");
+			StandNullificationEvent.postStandHarm(user, user, SOURCE);
+			helper.assertTrue(user.isAlive() && user.hurtSources.isEmpty() && !user.noPhysics
+							&& user.gameMode.getGameModeForPlayer() == GameType.SURVIVAL
+							&& !LivingComponentPossession.isHeldByPossession(user)
+							&& StandPower.get(user).getStandInstance().orElseThrow() == stand,
+					"Undoing the seal did not return the living player and Stand");
+			helper.assertTrue(other.isSpectator() && LivingComponentPossession.getEntityPossessedBy(other) == beside,
+					"Releasing one player opened the other rock");
+			helper.succeed();
+		}
+		finally {
+			scene.close();
+		}
+	}
+
 	/*
 	 * Status effects (owner decisions 1 and 3): a player in range loses every effect, a hostile creature its beneficial
 	 * ones; the caster's, a passive creature's and a player's above the range stay. A creature an answer let go of high in
@@ -271,6 +306,10 @@ public final class StandNullificationGameTests {
 				living.addEffect(new MobEffectInstance(MobEffects.GLOWING, 400, 0));
 			}
 			letGoHigh.fallDistance = 6.0F;
+			Player layered = scene.player(new Vec3(1.5D, 2.0D, 0.5D));
+			StandStatusOrigins.apply(layered, new MobEffectInstance(MobEffects.WEAKNESS, 400, 0), caster);
+			layered.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 100, 1));
+			helper.assertTrue(layered.getEffect(MobEffects.WEAKNESS).getAmplifier() == 1, "Missing stronger layer");
 			scene.listen(StandNullificationEvent.Others.class, EventPriority.NORMAL, event -> {
 				if (event.getCaster() == caster) {
 					event.protectLanding(letGoHigh);
@@ -285,6 +324,9 @@ public final class StandNullificationGameTests {
 
 			helper.assertTrue(player.getActiveEffects().isEmpty(),
 					"A player in range kept effects: " + player.getActiveEffects());
+			helper.assertTrue(layered.hasEffect(MobEffects.WEAKNESS)
+							&& layered.getEffect(MobEffects.WEAKNESS).getAmplifier() == 0,
+					"The protected Stand's effect alone should remain: " + layered.getActiveEffects());
 			helper.assertTrue(!zombie.hasEffect(MobEffects.MOVEMENT_SPEED) && zombie.hasEffect(MobEffects.WEAKNESS)
 							&& zombie.hasEffect(MobEffects.GLOWING),
 					"A zombie in range must lose its buff only: " + zombie.getActiveEffects());
@@ -555,6 +597,32 @@ public final class StandNullificationGameTests {
 		finally {
 			scene.close();
 		}
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "_distant_stop")
+	public static void harmOnlyLeavesTheTargetInADistantStop(GameTestHelper helper) {
+		Scene scene = new Scene(helper);
+		try {
+			Player target = scene.player(CENTRE);
+			Player stopper = scene.timeStopUser(CENTRE.add(1, 0, 0));
+			ChunkPos distant = new ChunkPos(target.chunkPosition().x + 5, target.chunkPosition().z);
+			new GameTestChunkTickets(helper).holdChunk(distant);
+			stopper.setPos(distant.getMiddleBlockX() + 0.5, target.getY(), distant.getMiddleBlockZ() + 0.5);
+			scene.startStop(stopper, target.chunkPosition());
+			TimeStopState state = scene.timeStops();
+			helper.assertTrue(stopper.chunkPosition().getChessboardDistance(target.chunkPosition()) > 4
+					&& state.shouldFreeze(target), "the distant user's stop must cover the target");
+			StandNullificationEvent.postStandHarm(target, target, SOURCE);
+			helper.assertTrue(state.getInstance(stopper.getId()).isPresent() && state.shouldFreeze(target),
+					"the harm post released the target from a continuing stop");
+			StandNullificationEvent.postStandTarget(target, target, SOURCE);
+			helper.assertTrue(state.getInstance(stopper.getId()).isPresent() && !state.shouldFreeze(target),
+					"ordinary target nullification must still release just that body");
+		}
+		finally {
+			scene.close();
+		}
+		helper.succeed();
 	}
 
 	private static final class Scene {

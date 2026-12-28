@@ -3,6 +3,7 @@ package rotp.core.impl.stands.goldexperience.client;
 import java.util.List;
 import java.util.Optional;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientPowerCache;
 import rotp.core.client.creature.ClientCreatureSquad;
 import rotp.core.client.standskin.StandSkin;
@@ -78,7 +79,7 @@ public class GoldExperienceLifeformMarker extends MarkerRenderer {
             GECreatedLifeformEffect aimed = highlightLookedAt
                     ? GoldExperienceRevertLifeformAbility.findAimedLifeform(stand, mc.player).orElse(null) : null;
             UserStandEffects.getEffectsInRange(stand, ModStandAbilities.EFFECT_GE_CREATED_LIFEFORM.get(),
-                    LIFEFORM_MARKER_RANGE, mc.player).forEach(effect -> list.add(new MarkerInstance(
+                    LIFEFORM_MARKER_RANGE * StandUserSize.stand(mc.player).rangeScale(), mc.player).forEach(effect -> list.add(new MarkerInstance(
                             entityMarkerPos(effect.getTarget(), partialTick),
                             effect == aimed || effect.countsTowardLimit(mc.player.level().getGameTime())
                                     && ClientCreatureSquad.contains(effect.getTarget()), Optional.of(effect))));

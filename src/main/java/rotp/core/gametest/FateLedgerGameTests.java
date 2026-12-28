@@ -404,6 +404,42 @@ public final class FateLedgerGameTests {
 		});
 	}
 
+	// A rewind that took back only some of what has happened says what: what came before its mark, and what it left as it
+	// was, stays in the recording.
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "taken_back")
+	public static void whatARewindOfAPartUndidLeavesTheRecording(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.floor(2);
+		Cow attacker = cow(helper, 2, 2);
+		UUID attackerId = attacker.getUUID();
+		Pig undone = pig(helper, 3, 3);
+		Pig hurt = pig(helper, 3, 1);
+		LedgerRecording recording = record(scene, "taken_back", null);
+		int[] mark = new int[1];
+
+		helper.runAfterDelay(1, () -> hit(undone, attacker, 1.0F));
+		// hits of one creature within ten ticks are one node
+		helper.runAfterDelay(20, () -> mark[0] = recording.offset());
+		helper.runAfterDelay(21, () -> {
+			hit(undone, attacker, 2.0F);
+			hit(hurt, attacker, 2.0F);
+		});
+		helper.runAfterDelay(22, () -> {
+			int before = recording.nodes();
+			long markGameTime = scene.server.overworld().getGameTime() - (recording.offset() - mark[0]);
+			int gone = FateLedger.takeBack(scene.server, markGameTime, node -> undone.getUUID().equals(node.subject()));
+			helper.assertTrue(gone > 0 && recording.nodes() == before - gone, gone + " of " + before + " nodes left it");
+			Ledger ledger = recording.cut();
+			List<FateNode> injuries = nodes(ledger, undone.getUUID(), FateKinds.INJURY);
+			helper.assertTrue(injuries.size() == 1 && injuries.getFirst().offset() <= mark[0],
+					"of the one who went back only the injury from before the mark is left: " + injuries);
+			List<FateNode> left = nodes(ledger, hurt.getUUID(), FateKinds.INJURY);
+			helper.assertTrue(left.size() == 1 && attackerId.equals(left.getFirst().cause().attacker()),
+					"the injury of the other one is still there: " + left);
+			helper.succeed();
+		});
+	}
+
 	// The ways a node does not come due: its subject is exempt from the start or from some moment on, he died for real
 	// earlier in the loop, he is a player in Creative, or the fate was ended. What came due before the end stands.
 	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "ends")

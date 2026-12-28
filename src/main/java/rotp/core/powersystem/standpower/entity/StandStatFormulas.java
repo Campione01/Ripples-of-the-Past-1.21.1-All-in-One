@@ -5,6 +5,7 @@ import java.util.Random;
 import javax.annotation.Nullable;
 
 import rotp.core.JojoModConfig;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.standpower.StandPower;
 
 import net.minecraft.core.BlockPos;
@@ -36,12 +37,30 @@ public class StandStatFormulas {
 		return 0.5F + (float) ordinaryPower(strength) / 16 * finisherMeter;
 	}
 
+	/** @deprecated Use {@link #getHeavyPunchBlastRadius(StandEntity)} for a live Stand. */
+	@Deprecated
 	public static float getHeavyPunchBlastRadius(double strength) {
 		return Math.min((float) ordinaryPower(strength) * 0.175f, 10);
 	}
 
+	/** The blast uses the move's scale once, independently of the damage multiplier. */
+	public static float getHeavyPunchBlastRadius(StandEntity stand) {
+		return getHeavyPunchBlastRadius(stand.getUnscaledAttackDamage()) * StandUserSize.of(stand).moveSizeScale();
+	}
+
+	/** A wall impact loses half a block at normal size, in the same units as the punch's scaled blast. */
+	public static float getHeavyImpactBlastRadius(StandEntity stand, float blastRadius) {
+		return Math.max(blastRadius - 0.5F * StandUserSize.of(stand).moveSizeScale(), 0F);
+	}
+
+	/** @deprecated Use {@link #getChargedHeavyBlastRadius(StandEntity)} for a live Stand. */
+	@Deprecated
 	public static float getChargedHeavyBlastRadius(double strength) {
 		return Math.min((float) ordinaryPower(strength) * 0.25F, 10);
+	}
+
+	public static float getChargedHeavyBlastRadius(StandEntity stand) {
+		return getChargedHeavyBlastRadius(stand.getUnscaledAttackDamage()) * StandUserSize.of(stand).moveSizeScale();
 	}
 
 	public static float getBlockShardVelocity(double strength) {
@@ -294,10 +313,17 @@ public class StandStatFormulas {
 	/**
 	 * The owner's reach rule for close-range Stands (2026-10-30): past the base reach, the larger of the user's reach and
 	 * the Stand's max range, a margin of a quarter of it, at least a block, or of half of it under remote control, at least
-	 * two blocks.
+	 * two blocks at normal size.
+	 * @deprecated Use {@link #meleeReachMargin(double, boolean, double)} with the Stand's reach scale.
 	 */
+	@Deprecated
 	public static double meleeReachMargin(double baseReach, boolean remoteControl) {
-		return remoteControl ? Math.max(baseReach * 0.5, 2) : Math.max(baseReach * 0.25, 1);
+		return meleeReachMargin(baseReach, remoteControl, 1.0D);
+	}
+
+	/** The base reach already includes size. Only the minimum margin still needs scaling. */
+	public static double meleeReachMargin(double baseReach, boolean remoteControl, double reachScale) {
+		return remoteControl ? Math.max(baseReach * 0.5, 2 * reachScale) : Math.max(baseReach * 0.25, reachScale);
 	}
 
 	/** Full strength up to the base reach, then down in a line to a quarter at the end of the margin. */
@@ -308,7 +334,34 @@ public class StandStatFormulas {
 		double past = Math.min((distance - baseReach) / margin, 1);
 		return (float) (1 - 0.75 * past);
 	}
-	
+
+	/**
+	 * The owner's melee rule (2026-12-17): full strength up to the full-strength range; when that is short of the base reach
+	 * (the user's reach), 85% from there to it; then down in a line to a quarter at the max reach.
+	 */
+	public static float meleeReachStrengthFactor(double distance, double fullStrengthRange, double baseReach, double maxReach) {
+		if (distance <= fullStrengthRange) {
+			return 1F;
+		}
+		double start = fullStrengthRange < baseReach ? 0.85D : 1D;
+		if (distance <= baseReach || maxReach <= baseReach) {
+			return (float) start;
+		}
+		double past = Math.min((distance - baseReach) / (maxReach - baseReach), 1);
+		return (float) (start - (start - 0.25D) * past);
+	}
+
+	/**
+	 * The server's strict melee distance (owner, 2026-12-17): full strength up to the full-strength range, then 50 points
+	 * less a block (scaled with the Stand's size), a tenth at least.
+	 */
+	public static float strictMeleeStrengthFactor(double distance, double fullStrengthRange, double reachScale) {
+		if (distance <= fullStrengthRange) {
+			return 1F;
+		}
+		return (float) Math.max(1 - 0.5D * (distance - fullStrengthRange) / reachScale, 0.1D);
+	}
+
 	public static double getKnockedOutToothSpeed(double strength) {
 		return Math.max(ordinaryPower(strength), 2.0D) * 0.05D;
 	}

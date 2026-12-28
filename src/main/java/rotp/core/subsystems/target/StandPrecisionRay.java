@@ -5,8 +5,12 @@ import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.stand.StandSkillWalls;
+import rotp.core.api.stand.StandUserSize;
+import rotp.core.impl.stands._entitybase.StandEntityPunchAbility;
 import rotp.core.mechanics.resolve.ResolveCounter;
+import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.util.functions.AttributeUtil;
 
@@ -85,16 +89,68 @@ public final class StandPrecisionRay {
 				aiming, 0, wallsHideEntities, 0, ClipContext.Block.OUTLINE);
 	}
 
+	/**
+	 * For a Stand's skill that takes only what its user's client picked: that pick; where it met nothing and the Stand is
+	 * out, what the Stand's own aim meets on the same line (1.16 EntityStandType.clientHitResult); where that meets
+	 * nothing as well, the entity further on, as in {@link #powerPickBySize}, whose rules hold here too.
+	 */
+	public static ActionTarget pickBySize(LivingEntity user) {
+		ActionTarget pick = LivingComponentAction.getAimTarget(user);
+		if (ActionTargetRange.standPerformer(user) instanceof StandEntity out && !pickedMissingEntity(user)) {
+			pick = StandEntityPunchAbility.cameraStandAim(out, aimingEntity(user), pick);
+		}
+		return furtherPick(user, pick, StandUserSize.stand(user).reachScale());
+	}
+
+	/**
+	 * For a move of the user's own powers that takes only what their client picked: that pick, and where it met nothing,
+	 * the entity further on the crosshair line, as far as the size of a big user lengthens vanilla's entity reach. A small
+	 * user keeps vanilla's reach. The line starts at the eyes of the Stand while its user controls it manually, where the
+	 * client picks from as well. Walls hide an entity, the user's own Stand does not. Right on the server and on the
+	 * user's own client only: other clients know no aim of the user.
+	 * @param user not null
+	 * @return never null, {@link ActionTarget#EMPTY} for no target
+	 */
+	public static ActionTarget powerPickBySize(LivingEntity user) {
+		return furtherPick(user, LivingComponentAction.getAimTarget(user), StandUserSize.power(user).reachScale());
+	}
+
+	// 1.16 PowerBaseImpl.checkTarget: a press on an entity the server no longer has is a press on nothing
+	private static boolean pickedMissingEntity(LivingEntity user) {
+		var aim = LivingComponentAction.getAim(user);
+		return aim != null && aim.isClientEntityMissing();
+	}
+
+	private static LivingEntity aimingEntity(LivingEntity user) {
+		return ActionTargetRange.standPerformer(user) instanceof StandEntity out && out.isManuallyControlled() ? out : user;
+	}
+
+	private static ActionTarget furtherPick(LivingEntity user, ActionTarget pick, double scale) {
+		AttributeInstance entityReach = user.getAttribute(Attributes.ENTITY_INTERACTION_RANGE);
+		if (pick.getType() != ActionTarget.TargetType.EMPTY || scale <= 1 || entityReach == null || pickedMissingEntity(user)) {
+			return pick;
+		}
+		LivingEntity aiming = aimingEntity(user);
+		double reach = entityReach.getValue() * scale;
+		ActionTarget further = HitResultUtil.clip(aiming.getEyePosition(), aiming.getLookAngle(), reach, reach, aiming.level(),
+				entity -> !entity.isSpectator() && entity.isPickable() && entity.getRootVehicle() != aiming.getRootVehicle()
+						&& !(TargetContacts.owner(entity) instanceof StandEntity stand && stand.getUser() == user),
+				aiming, 0, true, 0, ClipContext.Block.OUTLINE);
+		// a steered Stand can look at its user, who is no target of their own (1.16 Action.checkTarget)
+		return further.getType() == ActionTarget.TargetType.ENTITY && further.getMainEntity() != user ? further : pick;
+	}
+
 	/** 1.16 StandEntity.canTarget: any entity that is alive but the Stand, its user and the Stand's own projectiles. */
 	public static Predicate<Entity> canTarget(StandEntity stand) {
-		return entity -> entity != stand && entity != stand.getUser() && entity.isAlive()
+		return entity -> TargetContacts.owner(entity) != stand && TargetContacts.owner(entity) != stand.getUser()
+				&& entity.isAlive() && TargetContacts.owner(entity).isAlive()
 				&& !(entity instanceof Projectile projectile && projectile.getOwner() == stand);
 	}
 
 	// 1.16 StandEntity.canTarget, and canHarm without friendly fire
 	private static Predicate<Entity> targetFilter(StandEntity stand, boolean friendlyFire) {
 		Predicate<Entity> filter = canTarget(stand);
-		return friendlyFire ? filter : filter.and(stand::canAttackEntity);
+		return friendlyFire ? filter : filter.and(entity -> stand.canAttackEntity(TargetContacts.owner(entity)));
 	}
 
 	/**
@@ -118,8 +174,8 @@ public final class StandPrecisionRay {
 		Vec3 from = aiming.getEyePosition();
 		Vec3 to = from.add(aiming.getLookAngle().normalize().scale(reach));
 		double wallDistanceSqr = wallDistanceSqr(aiming, from, to);
-		List<ActionTarget> targets = HitResultUtil.clipMultipleEntities(aiming, reach, entityFilter, rayTraceInflate,
-				standPrecision).stream().filter(target -> isBeforeWall(target, from, to, wallDistanceSqr)).toList();
+		List<ActionTarget> targets = HitResultUtil.clipContacts(from, aiming.getLookAngle(), reach, aiming.level(),
+				aiming, entityFilter, rayTraceInflate, standPrecision, target -> isBeforeWall(target, from, to, wallDistanceSqr));
 		return targets.isEmpty() ? HitResultUtil.clipMultipleTargets(aiming, reach, entity -> false, 0.0D, 0.0D) : targets;
 	}
 
@@ -134,7 +190,7 @@ public final class StandPrecisionRay {
 		ActionTarget[] closestWithPriority = new ActionTarget[4];
 		int priority = 3;
 		for (ActionTarget target : targets) {
-			Entity entity = target.getEntity();
+			Entity entity = target.getMainEntity();
 			if (entity instanceof LivingEntity) {
 				if (entity instanceof Player || entity instanceof StandEntity) {
 					priority = 0;
@@ -162,23 +218,24 @@ public final class StandPrecisionRay {
 	private static final ResourceLocation CREATIVE_BLOCK_RANGE = ResourceLocation.withDefaultNamespace("creative_mode_block_range");
 
 	/**
-	 * 1.16 StandEntity.getAimDistance: the aiming user's REACH_DISTANCE, 5 for a player in either game mode. The 1.21
-	 * attribute is the Survival pick range, half a block less, plus a Creative bonus that is left out here, so the
-	 * reach does not depend on the game mode or on when the game last updated that bonus.
+	 * 1.16 StandEntity.getAimDistance: the aiming user's REACH_DISTANCE, 5 for a player in either game mode, longer or
+	 * shorter by the user's size. The 1.21 attribute is the Survival pick range, half a block less, plus a Creative bonus
+	 * that is left out here, so the reach does not depend on the game mode or on when the game last updated that bonus. A
+	 * mob has no such attribute and takes the Stand's own reach, which has the size in it.
 	 */
 	public static double reach(LivingEntity user, StandEntity stand) {
 		AttributeInstance reach = user.getAttribute(Attributes.BLOCK_INTERACTION_RANGE);
 		if (reach == null) {
 			return stand.getAttributeValue(Attributes.BLOCK_INTERACTION_RANGE);
 		}
-		return AttributeUtil.calcValueWithoutModifiers(reach, CREATIVE_BLOCK_RANGE) + 0.5D;
+		return (AttributeUtil.calcValueWithoutModifiers(reach, CREATIVE_BLOCK_RANGE) + 0.5D) * StandUserSize.of(stand).reachScale();
 	}
 
 	private static double wallDistanceSqr(Entity aiming, Vec3 from, Vec3 to) {
 		BlockHitResult wall = HitResultUtil.clipBlocks(new ClipContext(from, to,
 				ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, CollisionContext.of(aiming)), aiming.level());
 		if (wall.getType() == HitResult.Type.MISS) {
-			return Double.MAX_VALUE;
+			return wall.getLocation().equals(to) ? Double.MAX_VALUE : from.distanceToSqr(wall.getLocation());
 		}
 		Vec3 wallPos = new AABB(wall.getBlockPos()).clip(from, to).orElse(wall.getLocation());
 		return from.distanceToSqr(wallPos);

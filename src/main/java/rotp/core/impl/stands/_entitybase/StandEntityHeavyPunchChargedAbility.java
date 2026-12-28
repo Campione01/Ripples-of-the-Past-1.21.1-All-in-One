@@ -1,5 +1,9 @@
 package rotp.core.impl.stands._entitybase;
 
+import javax.annotation.Nullable;
+
+import rotp.core.api.stand.StandBlow;
+import rotp.core.api.stand.StandWeaponProfiles;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.client.sound.sounds.EntityLingeringSoundInstance;
@@ -30,6 +34,7 @@ import rotp.core.subsystems.target.HitResultUtil;
 import rotp.core.util.functions.JojoModUtil;
 import rotp.core.impl.stands._entitybase.StandEntityHeavyPunchAbility.HeavyPunchExplosion;
 import rotp.core.impl.stands._entitybase.StandEntityPunchAbility.CrosshairRule;
+import rotp.core.powersystem.standpower.entity.StandWeaponHands;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -37,8 +42,8 @@ import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Explosion;
 import net.minecraft.world.level.Level;
@@ -99,10 +104,15 @@ public class StandEntityHeavyPunchChargedAbility extends StandEntityAbility {
 	}
 
 	public static float calcExplosionRadius(StandEntity stand) {
-		return StandStatFormulas.getChargedHeavyBlastRadius(stand.getAttackDamage());
+		return StandStatFormulas.getChargedHeavyBlastRadius(stand);
 	}
 
 	public static class StandEntityChargedHeavy extends EntityActionInstance implements SyncedDataHolderExtended {
+		@Override
+		protected boolean usesStandAttackContacts() {
+			return true;
+		}
+
 		// the key went up during BUTTON_CHARGE; synced, as the user's client asks it too (isHeldSincePress)
 		private static final EntityDataAccessor<Boolean> RELEASED_IN_CHARGE = SynchedEntityData.defineId(
 				StandEntityChargedHeavy.class, EntityDataSerializers.BOOLEAN);
@@ -112,6 +122,22 @@ public class StandEntityHeavyPunchChargedAbility extends StandEntityAbility {
 
 		public StandEntityChargedHeavy(EntityActionType ability) {
 			super(ability);
+		}
+
+		// its clip names no hand, so only a weapon that gives the heavy blow to one takes a turn here
+		@Override
+		public void onActionSet(EntityActionInstance prevAction) {
+			super.onActionSet(prevAction);
+			if (performer instanceof StandEntity stand && !isRestoringInputLifecycle() && StandWeaponProfiles.held(stand) != null) {
+				stand.alternateHands(StandBlow.HEAVY);
+			}
+		}
+
+		@Override
+		@Nullable
+		public InteractionHand getStrikingHand() {
+			return performer instanceof StandEntity stand && StandWeaponProfiles.held(stand) != null
+					? stand.getCurrentPunchingHand() : null;
 		}
 
 		// no performer yet (the starting phase is set before the action is): not pressed, so not let go either
@@ -185,12 +211,15 @@ public class StandEntityHeavyPunchChargedAbility extends StandEntityAbility {
 
 				if (level.isClientSide() && ClientGlobals.canHearStand(stand)) {
 					ClientsideSoundsHelper.playNonVanillaClassSound(new EntityLingeringSoundInstance(ClientsideSoundsHelper.withStandSkin(
-							ModSoundEvents.STAND_PUNCH_HEAVY_SWING.get(), stand),
+							StandWeaponHands.swingSound(stand, StandBlow.HEAVY, getStrikingHand(),
+									ModSoundEvents.STAND_PUNCH_HEAVY_SWING.get()), stand),
 							stand.getSoundSource(), 1, 1, stand, stand.level()));
 
-					ClientsideSoundsHelper.playNonVanillaClassSound(new EntityLingeringSoundInstance(ClientsideSoundsHelper.withStandSkin(
-							ModSoundEvents.STAND_PUNCH_HEAVY_CRY.get(), stand),
-							stand.getSoundSource(), 1, 1, stand, stand.level()));
+					if (ClientsideSoundsHelper.hasSample(ModSoundEvents.STAND_PUNCH_HEAVY_CRY.get(), stand)) {
+						ClientsideSoundsHelper.playNonVanillaClassSound(new EntityLingeringSoundInstance(ClientsideSoundsHelper.withStandSkin(
+								ModSoundEvents.STAND_PUNCH_HEAVY_CRY.get(), stand),
+								stand.getSoundSource(), 1, 1, stand, stand.level()));
+					}
 				}
 			}
 			aimAs = AimingEntity.STAND;
@@ -221,7 +250,8 @@ public class StandEntityHeavyPunchChargedAbility extends StandEntityAbility {
 					// an entity's only if the hit landed, as the heavy punch's
 					if (impactSoundPos != null && (target.getType() != TargetType.ENTITY || entityHitLanded)) {
 						StandUtil.broadcastSound((ServerLevel) level, impactSoundPos,
-								ModSoundEvents.STAND_PUNCH_HEAVY_CHARGED, true, standPower,
+								StandWeaponHands.hitSound(stand, StandBlow.HEAVY, getStrikingHand(),
+										ModSoundEvents.STAND_PUNCH_HEAVY_CHARGED), true, standPower,
 								stand.getSoundSource(), 1, 1);
 					}
 
@@ -274,10 +304,9 @@ public class StandEntityHeavyPunchChargedAbility extends StandEntityAbility {
 
 		protected void hitEntity(ActionTarget target, Level level, StandEntity stand,
 				DamageSource dmgSource, float dmgAmount) {
-			Entity targetEntity = target.getMainEntity();
-			if (targetEntity instanceof LivingEntity targetLiving) {
+			if (target.getMainEntity() instanceof LivingEntity) {
 				addKnockback(dmgSource);
-				entityHitLanded = standEntityAttack(stand, targetLiving, dmgSource, dmgAmount);
+				entityHitLanded = standEntityAttack(stand, target.getEntity(), dmgSource, dmgAmount);
 			}
 		}
 
@@ -291,7 +320,7 @@ public class StandEntityHeavyPunchChargedAbility extends StandEntityAbility {
 			BlockPos blockPos = target.getBlockPos();
 			Direction face = target.getFace();
 			Vec3 pos = Vec3.atCenterOf(blockPos).add(Vec3.atLowerCornerOf(face.getNormal()).scale(0.6));
-			DamageSource aoeDmgSource = dmgSource;
+			DamageSource aoeDmgSource = stand.blockBlastSource(dmgSource);
 			float aoeDmg = dmgAmount * 0.5F;
 			HeavyPunchExplosion explosion = new HeavyPunchExplosion(level, stand,
 					new ActionTarget(blockPos, face), stand.getLookAngle(),

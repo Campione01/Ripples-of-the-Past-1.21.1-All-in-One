@@ -2,18 +2,13 @@ package rotp.core.impl.stands.goldexperience.client;
 
 import java.util.List;
 
-import rotp.core.config.client.screen.PaperKit;
-
 /**
- * A Stand user's life points as his client last heard them: how many are held of his cap, and by which records (each with
- * the ticks it had left then). The picker, the lifeform menu and the follower panel ask it how a creature of so many points
- * stands and what the points meter shows; it knows no game, the screens turn its answers into text and pixels.
+ * A Stand user's life points as their client last heard them: how many are held of their cap, and by which records (each
+ * with the ticks it had left then). The picker asks it how a creature of so many points stands; it knows no game, the
+ * screens turn its answers into text and pixels.
  */
 public record LifeformBudgetView(int used, int cap, List<Held> held, long heardAt) {
     public static final LifeformBudgetView NONE = new LifeformBudgetView(0, 0, List.of(), 0L);
-    /** The meter marks every point up to this cap, every {@link #TICK_STEP} points above it. */
-    public static final int EVERY_POINT_UP_TO = 16;
-    public static final int TICK_STEP = 10;
 
     public LifeformBudgetView {
         held = List.copyOf(held);
@@ -53,23 +48,13 @@ public record LifeformBudgetView(int used, int cap, List<Held> held, long heardA
             };
         }
 
-        /** A list row's "12 points" on paper: ink, amber while it waits, faint when out of reach, purple for a humanoid. */
-        public int paperColor() {
+        /** The colour of its line in a vanilla tooltip, as 1.16's: green, gold, red, light purple. */
+        public int tooltipColor() {
             return switch (this) {
-                case FITS -> PaperKit.INK;
-                case WAITS, OVER -> PaperKit.PENDING;
-                case TOO_BIG -> PaperKit.INK_FAINT;
-                case HUMANOID -> PaperKit.ACCENT;
-            };
-        }
-
-        /** The words' colour beside the chosen one and in the tooltip. */
-        public int statusColor() {
-            return switch (this) {
-                case FITS -> PaperKit.ON;
-                case WAITS -> PaperKit.PENDING;
-                case TOO_BIG, OVER -> PaperKit.ERROR;
-                case HUMANOID -> PaperKit.ACCENT;
+                case FITS -> 0x55FF55;
+                case WAITS -> 0xFFAA00;
+                case TOO_BIG, OVER -> 0xFF5555;
+                case HUMANOID -> 0xFF55FF;
             };
         }
 
@@ -111,50 +96,5 @@ public record LifeformBudgetView(int used, int cap, List<Held> held, long heardA
             return Fit.WAITS;
         }
         return Fit.FITS;
-    }
-
-    /**
-     * What the meter fills, as shares of its length: the held points solid; a chosen creature's points after them at 40%
-     * (red when they do not fit, cut at the cap); everything red once more is held than the cap.
-     */
-    public record Meter(float solid, float pendingFrom, float pendingTo, boolean pendingRed, boolean allRed) {
-        public boolean hasPending() {
-            return pendingTo > pendingFrom;
-        }
-    }
-
-    /** @param chosen the chosen creature's points, 0 for none */
-    public Meter meter(int chosen, Fit fit) {
-        if (!known()) {
-            return new Meter(0, 0, 0, false, false);
-        }
-        if (over()) {
-            return new Meter(1, 0, 0, false, true);
-        }
-        float solid = (float) used / cap;
-        if (chosen <= 0 || fit == Fit.HUMANOID) {
-            return new Meter(solid, 0, 0, false, false);
-        }
-        float to = (float) Math.min(cap, used + chosen) / cap;
-        return new Meter(solid, solid, to, fit != Fit.FITS, false);
-    }
-
-    /** The points the meter marks between its ends: each one for a small cap, each {@link #TICK_STEP} for a large one. */
-    public static int[] ticks(int cap) {
-        int step = cap <= EVERY_POINT_UP_TO ? 1 : TICK_STEP;
-        int count = cap > 0 ? (cap - 1) / step : 0;
-        int[] ticks = new int[count];
-        for (int i = 0; i < count; i++) {
-            ticks[i] = (i + 1) * step;
-        }
-        return ticks;
-    }
-
-    /**
-     * The column (from the meter's left) of the mark after {@code point} points: where their fill ends, rounded down, so
-     * a mark near the cap stays off the bar's one-pixel end.
-     */
-    public static int tickColumn(int length, int point, int cap) {
-        return (int) Math.floor(1 + (length - 2) * (double) point / cap);
     }
 }

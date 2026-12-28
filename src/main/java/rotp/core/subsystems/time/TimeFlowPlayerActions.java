@@ -147,7 +147,8 @@ public final class TimeFlowPlayerActions {
 
 	private static float fieldOrNormal(Channel channel, Entity entity) {
 		float field = EntityTimeRates.fieldRate(channel, entity);
-		return Float.isNaN(field) ? 1.0F : field;
+		// The zero-clock packet freezes the body. Attribute and motion conversions need positive factors.
+		return Float.isNaN(field) || field == 0 ? 1.0F : field;
 	}
 
 	public static float syncedPersonalRate(Entity entity) {

@@ -58,7 +58,7 @@ public final class StandDiscTakenCountGameTests {
 		List<StandType> pool = List.of(a, b);
 		// other tests' records of a and b: freed here, put back in finally
 		Map<UUID, ResourceLocation> displaced = new HashMap<>();
-		Map<ResourceLocation, Integer> onDiscBefore = new HashMap<>();
+		CompoundTag onDiscBefore = holdersBefore.getCompound("OnDisc");
 		List<FakePlayer> players = new ArrayList<>();
 		FakePlayer ejector = fakePlayer(helper, "DiscCountEjector", players);
 		FakePlayer receiver = fakePlayer(helper, "DiscCountReceiver", players);
@@ -73,7 +73,6 @@ public final class StandDiscTakenCountGameTests {
 			}
 			displaced.keySet().forEach(playerId -> holders.setHeld(playerId, null));
 			for (ResourceLocation id : List.of(A_ID, B_ID)) {
-				onDiscBefore.put(id, holders.getOnDisc(id));
 				while (holders.takeFromDisc(id)) {
 				}
 			}
@@ -158,8 +157,11 @@ public final class StandDiscTakenCountGameTests {
 			for (ResourceLocation id : List.of(A_ID, B_ID)) {
 				while (holders.takeFromDisc(id)) {
 				}
-				for (int i = onDiscBefore.getOrDefault(id, 0); i > 0; i--) {
-					holders.putOnDisc(id);
+			}
+			for (String key : onDiscBefore.getAllKeys()) {
+				ResourceLocation standId = ResourceLocation.tryParse(onDiscBefore.getString(key));
+				if (A_ID.equals(standId) || B_ID.equals(standId)) {
+					holders.putOnDisc(UUID.fromString(key), standId);
 				}
 			}
 			displaced.forEach(holders::setHeld);

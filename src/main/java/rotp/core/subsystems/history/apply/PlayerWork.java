@@ -1,5 +1,6 @@
 package rotp.core.subsystems.history.apply;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import javax.annotation.Nullable;
@@ -13,10 +14,18 @@ import rotp.core.api.history.HistoryParticipant;
 import rotp.core.api.history.HistoryParticipants;
 import rotp.core.api.history.HistorySession;
 import rotp.core.api.history.RewindRequest;
+import rotp.core.api.history.StandHands;
+import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.subsystems.history.HistoryRuntime;
+import rotp.core.subsystems.history.copy.EntityCopies;
+import rotp.core.subsystems.history.copy.Leftovers;
 import rotp.core.subsystems.history.image.AttachmentHistory;
 import rotp.core.subsystems.history.image.EntityImage;
 import rotp.core.subsystems.history.image.EntityImages;
+import rotp.core.subsystems.history.image.LooseStacks;
+import rotp.core.subsystems.timestop.TimeStopState;
+import rotp.core.subsystems.uniqueness.StandUniqueness;
 
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -67,6 +76,7 @@ public final class PlayerWork {
 		private final CompoundTag saved;
 		@Nullable private final HistorySession session;
 		@Nullable private final RewindRequest request;
+		private final Recovery participantCalls = new Recovery();
 		private boolean loaded;
 
 		private Reload(ServerPlayer old, ServerLevel level, Vec3 pos, float yRot, float xRot, CompoundTag saved,
@@ -83,27 +93,121 @@ public final class PlayerWork {
 	}
 
 	/**
-	 * @param session with its request: the rewind this belongs to, for the participants; both null when the reload
-	 *                takes a rewind back or serves a player who was offline at his rewind
-	 * @return the player's new object, or the same one if his level is gone
+	 * A player who was put back.
+	 *
+	 * @param player their object now
+	 * @param hands  what their Stand held then; the caller hands it over with {@link StandLinks#returnHands} once the Stand
+	 *               is out again, or will not be
 	 */
-	public static ServerPlayer reload(HistoryRuntime runtime, ServerPlayer player, EntityImage image,
-			@Nullable HistorySession session, @Nullable RewindRequest request) {
+	public record Reloaded(ServerPlayer player, StandHands hands) {}
+
+	/**
+	 * Puts back a player who was offline at the rewind. One who cannot be put back goes on as they logged in.
+	 *
+	 * @return the player's object now
+	 */
+	public static ServerPlayer reloadAtLogin(HistoryRuntime runtime, ServerPlayer player, EntityImage image) {
+		EntityImage before = null;
+		try {
+			before = EntityImages.image(player);
+			List<ItemStack> over = new ArrayList<>();
+			Reloaded back = reload(runtime, player, image, null, null, over);
+			ServerPlayer fresh = back.player();
+			TimeStopState.repinOrReleaseOnServer(fresh);
+			StandLinks.returnHands(fresh, back.hands(), StandHands.EMPTY);
+			Leftovers.lay(fresh.serverLevel(), fresh.position(), over);
+			// the login has recorded what the file held
+			recordStand(fresh);
+			return fresh;
+		}
+		catch (RuntimeException failure) {
+			ServerPlayer now = online(runtime, player);
+			if (before != null) {
+				try {
+					now = undo(runtime, now, before);
+				}
+				catch (RuntimeException inverse) {
+					failure.addSuppressed(inverse);
+					now = online(runtime, player);
+				}
+			}
+			LOGGER.error("World history: {} could not be put back to the rewound world at the login and goes on with what the "
+					+ "player's file held", player.getGameProfile().getName(), failure);
+			return now;
+		}
+	}
+
+	/** The taken count and the uniqueness rules' registry say from here on what the player's data says now. */
+	static void recordStand(ServerPlayer player) {
+		StandPower power = StandPower.get(player);
+		StandUtil.trackTakenStand(player, power != null ? power.getPowerType() : null);
+		StandUniqueness.sync(player);
+	}
+
+	private static ServerPlayer online(HistoryRuntime runtime, ServerPlayer player) {
+		ServerPlayer online = runtime.server.getPlayerList().getPlayer(player.getUUID());
+		return online != null ? online : player;
+	}
+
+	/**
+	 * @param session with its request: the rewind this belongs to, for the participants; both null when the reload serves a
+	 *                player who was offline at his rewind
+	 * @param over    gets the stacks that find no free slot: of the image, and items proof against Stands
+	 */
+	public static Reloaded reload(HistoryRuntime runtime, ServerPlayer player, EntityImage image,
+			@Nullable HistorySession session, @Nullable RewindRequest request, List<ItemStack> over) {
+		CompoundTag saved = image.data().decode();
+		StandHands hands = LooseStacks.takeHands(saved, player.registryAccess());
+		EntityImages.turnPlayerBack(saved, EntityImages.savePlayer(player), player.registryAccess(), over);
+		List<ItemStack> crafting = player.inventoryMenu.getCraftSlots().getItems().stream()
+				.map(stack -> staysThere(stack, over)).toList();
+		StandPower power = StandPower.get(player);
+		if (power != null) {
+			// all else that waits for them is where it was then
+			power.takeKeptItems().forEach(stack -> over.addAll(StandProofHistory.looseStacks(stack)));
+		}
+		return new Reloaded(replace(runtime, player, image, saved, session, request,
+				staysThere(player.containerMenu.getCarried(), over), crafting), hands);
+	}
+
+	/** What is proof against Stands stays on the cursor and in the crafting grid, but nothing else, not even a box around it. */
+	private static ItemStack staysThere(ItemStack stack, List<ItemStack> over) {
+		List<ItemStack> proof = StandProofHistory.looseStacks(stack);
+		ItemStack first = proof.isEmpty() ? ItemStack.EMPTY : proof.removeFirst();
+		over.addAll(proof);
+		return first;
+	}
+
+	/**
+	 * Takes a {@link #reload} back: the player is what the image says, with every item proof against Stands in it. Only what
+	 * their Stand held is left out: whoever called it back has that, see {@link StandLinks#giveHands}.
+	 */
+	public static ServerPlayer undo(HistoryRuntime runtime, ServerPlayer player, EntityImage image) {
+		CompoundTag saved = image.data().decode();
+		LooseStacks.takeHands(saved, player.registryAccess());
+		AttachmentHistory.keepPlayerData(saved, EntityImages.savePlayer(player));
+		List<ItemStack> over = LooseStacks.intoInventory(saved, player.registryAccess(), false);
+		ServerPlayer fresh = replace(runtime, player, image, saved, null, null, ItemStack.EMPTY, List.of());
+		Leftovers.lay(fresh.serverLevel(), fresh.position(), over);
+		return fresh;
+	}
+
+	/**
+	 * @param image    where the player goes
+	 * @param saved    what the player is then
+	 * @param carried  what the player holds on the cursor then
+	 * @param crafting what lies in the crafting grid then
+	 */
+	private static ServerPlayer replace(HistoryRuntime runtime, ServerPlayer player, EntityImage image, CompoundTag saved,
+			@Nullable HistorySession session, @Nullable RewindRequest request, ItemStack carried, List<ItemStack> crafting) {
 		MinecraftServer server = runtime.server;
 		ServerLevel level = server.getLevel(image.dimension());
 		if (level == null) {
-			LOGGER.warn("World history: {} is left as he is, his level {} is gone", player.getGameProfile().getName(),
-					image.dimension().location());
-			return player;
+			throw new IllegalStateException("Missing history player level " + image.dimension().location());
 		}
-		CompoundTag saved = image.data().decode();
-		CompoundTag before = EntityImages.savePlayer(player);
-		StandProofHistory.restoreSlots(saved, before, player.registryAccess());
-		AttachmentHistory.keepPlayerData(saved, before);
-		ListTag place = saved.getList("Pos", Tag.TAG_DOUBLE);
+		Vec3 place = EntityCopies.positionOf(saved);
 		ListTag rotation = saved.getList("Rotation", Tag.TAG_FLOAT);
-		Vec3 pos = place.size() == 3 ? new Vec3(place.getDouble(0), place.getDouble(1), place.getDouble(2))
-				: player.position();
+		Vec3 pos = place != null ? place : player.position();
 		float yRot = rotation.size() == 2 ? rotation.getFloat(0) : player.getYRot();
 		float xRot = rotation.size() == 2 ? rotation.getFloat(1) : player.getXRot();
 
@@ -114,13 +218,6 @@ public final class PlayerWork {
 		}
 		// what he carries on the cursor and in the crafting grid would be dropped or kept by the removal; it is
 		// replaced with the rest of what he holds
-		ItemStack carried = player.containerMenu.getCarried();
-		List<ItemStack> crafting = new java.util.ArrayList<>();
-		var craftingSlots = player.inventoryMenu.getCraftSlots();
-		for (int slot = 0; slot < craftingSlots.getContainerSize(); slot++) {
-			ItemStack stack = craftingSlots.getItem(slot);
-			crafting.add(StandProofHistory.keepsStack(stack) ? stack : ItemStack.EMPTY);
-		}
 		player.containerMenu.setCarried(ItemStack.EMPTY);
 		player.inventoryMenu.setCarried(ItemStack.EMPTY);
 		player.inventoryMenu.getCraftSlots().clearContent();
@@ -141,9 +238,10 @@ public final class PlayerWork {
 			}
 		}
 		finally {
-			ServerPlayer online = server.getPlayerList().getPlayer(player.getUUID());
-			ServerPlayer holder = online != null ? online : fresh;
-			if (StandProofHistory.keepsStack(carried)) {
+			ServerPlayer holder = online(runtime, fresh);
+			// a respawn that failed half-way has put another object there, and what the client sends is for that one
+			holder.connection.player = holder;
+			if (!carried.isEmpty()) {
 				holder.inventoryMenu.setCarried(carried);
 			}
 			for (int slot = 0; slot < crafting.size(); slot++) {
@@ -153,6 +251,8 @@ public final class PlayerWork {
 				}
 			}
 		}
+		// Let vanilla finish registering the replacement first so the inverse has a live player to reload.
+		reload.participantCalls.throwIfFailed();
 		fresh.inventoryMenu.broadcastFullState();
 		// Whoever watches him was sent his data when he was added, before it was the saved data. Mods send theirs when
 		// a player starts tracking an entity; that is due again, now that every respawn listener has run.
@@ -233,13 +333,8 @@ public final class PlayerWork {
 
 		if (reload.session != null && reload.request != null) {
 			for (HistoryParticipant participant : HistoryParticipants.all()) {
-				try {
-					participant.afterPlayerRestored(fresh, reload.session, reload.request);
-				}
-				catch (RuntimeException exception) {
-					LOGGER.error("World history: participant {} failed after a player was restored", participant.id(),
-							exception);
-				}
+				reload.participantCalls.attempt(() ->
+						participant.afterPlayerRestored(fresh, reload.session, reload.request));
 			}
 		}
 	}

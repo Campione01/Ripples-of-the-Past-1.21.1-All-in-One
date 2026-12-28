@@ -107,6 +107,7 @@ public class AnimationSet {
 
 	public final Map<String, List<RotpAnimDefinition>> namedAnimations;
 	private final Map<RotpAnimDefinition, RotpAnimDefinition> implicitHandMirrors = new IdentityHashMap<>();
+	private final Map<String, Boolean> variants = new HashMap<>();
 	@Nullable public List<AnimFramePose> coolPoses;
 	@Nullable public RotpAnimDefinition idleAnim;
 //	@Nullable protected AnimWithExtras curAnim;
@@ -183,6 +184,31 @@ public class AnimationSet {
 	}
 
 	/**
+	 * The clip for something a Stand does with an item in one hand: its own for that hand, else its own for the other one, else
+	 * the generic set's if its body has hands.
+	 *
+	 * @param request the clip's name with its side
+	 * @return null for a Stand that cannot show it
+	 */
+	@Nullable
+	public static String itemClipName(String request, Predicate<String> own, Predicate<String> generic, boolean hasHands) {
+		String anyHand = request.substring(0, request.lastIndexOf('_'));
+		for (String name : List.of(request, anyHand)) {
+			if (own.test(name)) {
+				return name;
+			}
+		}
+		if (hasHands) {
+			for (String name : List.of(request, anyHand)) {
+				if (generic.test(name)) {
+					return name;
+				}
+			}
+		}
+		return null;
+	}
+
+	/**
 	 * 1.16 posed one-sided Stand actions (Crazy Diamond's repair reach) by the user's main arm: a base-name
 	 * request of a mirrored clip takes that side. Null when the base clip exists or that side is missing.
 	 */
@@ -195,7 +221,9 @@ public class AnimationSet {
 		return hasKey.test(key) ? key : null;
 	}
 
-	private static final String ARMORLESS_PREFIX = "no_armor_";
+	private static final String ARMS_ONLY_PREFIX = "armsOnly_";
+	static final String RAPIERLESS_PREFIX = "no_rapier_";
+	static final String ARMORLESS_PREFIX = "no_armor_";
 	private static final String ARMORLESS_IDLE = ARMORLESS_PREFIX + "idle";
 
 	/**
@@ -272,6 +300,24 @@ public class AnimationSet {
 	private RotpAnimDefinition getAliasedNamedAnim(String name, int index) {
 		String key = aliasedKey(name, this::hasNamedAnim);
 		return key != null ? getNamedAnim(key, index) : null;
+	}
+
+	/** The clip of exactly this name, its armsOnly_ one first where only the arms show; null if the set has none. */
+	@Nullable
+	RotpAnimDefinition getExactAnim(String name, int index, boolean armsOnly) {
+		RotpAnimDefinition armsOnlyAnim = armsOnly ? getNamedAnim(ARMS_ONLY_PREFIX + name, index) : null;
+		return armsOnlyAnim != null ? armsOnlyAnim : getNamedAnim(name, index);
+	}
+
+	/** Whether the set itself has a clip of this name, for either hand or for one. */
+	boolean hasClip(String name) {
+		return hasNamedAnim(name) || mirroredBaseFallback(name, this::hasNamedAnim) != null;
+	}
+
+	/** Whether any clip of the set is one of this variant ({@code <variant>_<clip>}). */
+	boolean hasVariant(String variant) {
+		return variants.computeIfAbsent(variant, __ -> namedAnimations.keySet().stream().anyMatch(
+				name -> name.startsWith(variant + "_") || name.startsWith(ARMS_ONLY_PREFIX + variant + "_")));
 	}
 
 	private boolean hasNamedAnim(String name) {

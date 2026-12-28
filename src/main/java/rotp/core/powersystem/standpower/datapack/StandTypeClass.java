@@ -42,8 +42,12 @@ public class StandTypeClass<T extends StandType> {
 	
 	public static void addClassToJson(JsonObject json, Class<? extends StandType> standTypeJavaClass) {
 		if (standTypeJavaClass != StandType.class) {
-			StandTypeClass<?> standClass = byClass(standTypeJavaClass);
-			json.addProperty("standClassUnconfigurable", standClass.alias);
+			try {
+				json.addProperty("standClassUnconfigurable", byClass(standTypeJavaClass).alias);
+			}
+			catch (ReflectiveOperationException e) {
+				throw new IllegalStateException(standTypeJavaClass.getName() + " cannot be made from a data pack", e);
+			}
 		}
 	}
 	
@@ -53,45 +57,36 @@ public class StandTypeClass<T extends StandType> {
 		return jsonElement != null ? jsonElement.getAsString() : null;
 	}
 
+	/** Throws when there is no such class, it is no Stand's, or it has no public constructor a data pack can fill. */
 	@ApiStatus.Internal
-	static <T extends StandType> StandTypeClass<?> byName(String name) {
+	static StandTypeClass<?> byName(String name) throws ReflectiveOperationException {
 		if (name == null) {
 			return DEFAULT_CLASS;
 		}
 		StandTypeClass<?> standClass = BY_NAME.get(name);
 		if (standClass == null) {
-			try {
-				@SuppressWarnings("unchecked")
-				Class<T> standTypeJavaClass = (Class<T>) Class.forName(name);
-				Constructor<T> c = standTypeJavaClass.getConstructor(StandStats.class, MovesetBuilder.class, ResourceLocation.class);
-				StandTypeFactory<T> constructor = new StandTypeFactory.FromConstructor<>(c);
-				standClass = registerStandClass(standTypeJavaClass, name, constructor);
-			}
-			catch (Exception e) {
-				return null;
-			}
+			standClass = registerFromConstructor(Class.forName(name).asSubclass(StandType.class), name);
 		}
 		return standClass;
 	}
 
+	/** Throws when the class has no public constructor a data pack can fill. */
 	@ApiStatus.Internal
-	static <T extends StandType> StandTypeClass<?> byClass(Class<T> standTypeClass) {
+	static StandTypeClass<?> byClass(Class<? extends StandType> standTypeClass) throws ReflectiveOperationException {
 		if (standTypeClass == null || standTypeClass == StandType.class) {
 			return DEFAULT_CLASS;
 		}
 		StandTypeClass<?> standClass = BY_CLASS.get(standTypeClass);
 		if (standClass == null) {
-			try {
-				String className = standTypeClass.getName();
-				Constructor<T> c = standTypeClass.getConstructor(StandStats.class, MovesetBuilder.class, ResourceLocation.class);
-				StandTypeFactory<T> constructor = new StandTypeFactory.FromConstructor<>(c);
-				standClass = registerStandClass(standTypeClass, className, constructor);
-			}
-			catch (Exception e) {
-				return null;
-			}
+			standClass = registerFromConstructor(standTypeClass, standTypeClass.getName());
 		}
 		return standClass;
+	}
+
+	private static <T extends StandType> StandTypeClass<T> registerFromConstructor(Class<T> standTypeClass, String alias)
+			throws ReflectiveOperationException {
+		return registerStandClass(standTypeClass, alias, new StandTypeFactory.FromConstructor<>(
+				standTypeClass.getConstructor(StandStats.class, MovesetBuilder.class, ResourceLocation.class)));
 	}
 	
 	public T createStand(StandStats stats, MovesetBuilder moveset, ResourceLocation id) {

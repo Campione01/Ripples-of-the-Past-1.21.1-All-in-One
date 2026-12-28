@@ -9,9 +9,12 @@ import java.util.Objects;
 import javax.annotation.Nullable;
 
 import org.jetbrains.annotations.ApiStatus;
+import org.lwjgl.system.MemoryStack;
 
+import rotp.core.client.rendertype.TransformingVertexWriter;
 import rotp.core.core.JojoMod;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.blaze3d.vertex.VertexFormat;
 
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemDisplayContext;
@@ -129,7 +132,7 @@ public final class ItemMaterialTintPolicies {
 			ItemMaterialTint tint) {}
 
 	private static final class TintingVertexConsumer
-			implements VertexConsumer {
+			implements VertexConsumer, TransformingVertexWriter.Transform {
 		private final VertexConsumer delegate;
 		private final ResolvedTint resolved;
 		private boolean tintFailed;
@@ -150,31 +153,35 @@ public final class ItemMaterialTintPolicies {
 		@Override
 		public VertexConsumer setColor(
 				int red, int green, int blue, int alpha) {
-			int original = alpha << 24
+			int transformed = tint(alpha << 24
 					| red << 16
 					| green << 8
-					| blue;
-			int transformed = original;
-			if (!tintFailed) {
-				try {
-					transformed = resolved.tint()
-							.transformArgb(original);
-				}
-				catch (RuntimeException error) {
-					tintFailed = true;
-					JojoMod.getLogger().error(
-							"Item material tint {} failed; "
-									+ "the remaining model is untinted.",
-							resolved.owner(),
-							error);
-				}
-			}
+					| blue);
 			delegate.setColor(
 					transformed >> 16 & 0xFF,
 					transformed >> 8 & 0xFF,
 					transformed & 0xFF,
 					transformed >>> 24);
 			return this;
+		}
+
+		private int tint(int original) {
+			if (tintFailed) {
+				return original;
+			}
+			try {
+				return resolved.tint()
+						.transformArgb(original);
+			}
+			catch (RuntimeException error) {
+				tintFailed = true;
+				JojoMod.getLogger().error(
+						"Item material tint {} failed; "
+								+ "the remaining model is untinted.",
+						resolved.owner(),
+						error);
+				return original;
+			}
 		}
 
 		@Override
@@ -199,6 +206,49 @@ public final class ItemMaterialTintPolicies {
 		public VertexConsumer setNormal(float x, float y, float z) {
 			delegate.setNormal(x, y, z);
 			return this;
+		}
+
+		@Override
+		public void transform(TransformingVertexWriter.Vertex vertex) {
+			vertex.color = tint(vertex.color);
+		}
+
+		// Sodium's VertexBufferWriter, which the core's mixin plugin adds
+		// to this class when Sodium is present (sodium$-prefixed in newer
+		// Sodium, plain in older): its raw writes are tinted as the
+		// vertex-by-vertex ones are.
+		public boolean sodium$canUseIntrinsics() {
+			return true;
+		}
+
+		public boolean sodium$canUseIntrinsics(VertexFormat format) {
+			return TransformingVertexWriter.canUse(delegate, format);
+		}
+
+		public void sodium$push(
+				MemoryStack stack,
+				long pointer,
+				int count,
+				VertexFormat format) {
+			TransformingVertexWriter.push(
+					delegate, stack, pointer, count, format, this);
+		}
+
+		public boolean canUseIntrinsics() {
+			return true;
+		}
+
+		public boolean canUseIntrinsics(VertexFormat format) {
+			return TransformingVertexWriter.canUse(delegate, format);
+		}
+
+		public void push(
+				MemoryStack stack,
+				long pointer,
+				int count,
+				VertexFormat format) {
+			TransformingVertexWriter.push(
+					delegate, stack, pointer, count, format, this);
 		}
 	}
 }

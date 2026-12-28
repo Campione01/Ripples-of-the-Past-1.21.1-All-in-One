@@ -96,6 +96,10 @@ public final class ScreenSplashSmokeTest {
 		String bleeding = Files.readString(root.resolve("java/rotp/core/mechanics/BleedingEffect.java"));
 		check(bleeding.contains("ScreenSplashes.blood((ServerLevel) level, splashPos, radius, bleedAmount, ownerEntity);"),
 				"every blood splash must offer itself to the screen");
+		// R775 pin 13 O1: official 1.21.1 draws a blood drop however near the eye, and so does the core again.
+		String particle = Files.readString(root.resolve("java/rotp/core/client/particle/type/BloodParticle.java"));
+		check(!particle.contains("void render(") && !particle.contains("nearTheEye"),
+				"a blood drop must be drawn as any particle, however near the eye");
 
 		BufferedImage art = ImageIO.read(root.resolve("resources/assets/jojo_ripples/textures/hud/screen_splash.png").toFile());
 		check(art.getWidth() == ScreenSplash.TEXTURE_SIZE && art.getHeight() == ScreenSplash.TEXTURE_SIZE, "the texture's size");
@@ -109,11 +113,11 @@ public final class ScreenSplashSmokeTest {
 		check((art.getRGB(32, 32) >>> 24) > 200 && (art.getRGB(32, 32) >> 16 & 255) > (art.getRGB(32, 32) & 255) * 3,
 				"the middle of a big blood splat must be solid and red");
 
-		String[] languages = { "en_pt", "en_us", "es_es", "es_ve", "it_it", "ja_jp", "lzh", "pt_br", "ru_ru", "uk_ua", "zh_cn", "zh_tw" };
+		// the locales kept complete; the others may lack a text and show the English one
+		String[] languages = { "en_us", "es_es", "ja_jp", "ru_ru", "uk_ua", "zh_cn", "zh_tw", "de_de", "fr_fr", "ko_kr" };
 		for (String language : languages) {
 			String text = Files.readString(root.resolve("resources/assets/jojo_ripples/lang/" + language + ".json"));
-			check(text.contains("\"jojo_ripples.config.client.screenSplash\": \"")
-					&& text.contains("\"jojo_ripples.config.client.screenSplash.tooltip\": \""), language + " lacks the setting's text");
+			check(text.contains("\"jojo_ripples.config.client.screenSplash\": \""), language + " lacks the setting's name");
 		}
 
 		System.out.println("Screen splash smoke test passed");

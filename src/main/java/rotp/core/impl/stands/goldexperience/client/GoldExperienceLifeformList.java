@@ -11,11 +11,16 @@ import javax.annotation.Nullable;
 
 import org.joml.Matrix4f;
 
+import rotp.core.client.ui.hamonkit.HamonLayout;
+import rotp.core.client.ui.hamonkit.HamonList;
+import rotp.core.client.ui.hamonkit.HamonTheme;
+import rotp.core.client.ui.hamonkit.HamonWindow;
 import rotp.core.client.ui.screen.follower.FollowerRosterList;
 import rotp.core.config.client.screen.PaperKit;
 import rotp.core.impl.stands.goldexperience.GECreatedLifeformEffect;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformRoster.Row;
 import rotp.core.network.s2c.TrGELifeformRosterPacket;
+import rotp.core.util.mc.entitysubtype.EntitySubtype;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 
@@ -23,33 +28,40 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractButton;
+import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.ContainerObjectSelectionList;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.narration.NarratableEntry;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * The rows of the lifeform menu: one a lifeform, nearest first, with its portrait in ROTP's slot frame, where it is, how
- * old it is, and while it counts the time it still holds its points (a gene copy: until it turns back into its item).
+ * The rows of the lifeform menu: one a lifeform, nearest first, the creature in a Hamon slot, where it is, how old it
+ * is, and while it counts the time it still holds its points (a gene copy: until it turns back into its item).
  */
-final class GoldExperienceLifeformList extends PaperKit.PaperListBase<GoldExperienceLifeformList.Entry> {
-    static final int ROW_HEIGHT = 26;
-    private static final int PORTRAIT = 16;
-    private static final int TEXT_X = PaperKit.SLOT_FRAME + 6;
+final class GoldExperienceLifeformList extends HamonList<GoldExperienceLifeformList.Entry> {
+    static final int ROW_HEIGHT = HamonLayout.SLOT_PITCH;
+    /** A row's slot starts 1 above the row's top, which is 4 below the list's: its first slot is 3 below the list's top. */
+    static final int SLOT_TOP = 3;
+    private static final int SLOT = HamonLayout.SLOT;
+    private static final int TEXT_X = SLOT + 4;
     private static final String TEXT = GoldExperienceLifeformText.TEXT;
     // narrower than this, a row drops the words around its numbers
     private static final int ROOMY_WIDTH = 236;
-    private static final int ACTION_HEIGHT = 16;
+    private static final int ACTION_HEIGHT = 20;
+    // the words stop this short of the scroll bar
+    private static final int BAR_GAP = 4;
 
     private final GoldExperienceLifeformsScreen screen;
 
     GoldExperienceLifeformList(Minecraft minecraft, GoldExperienceLifeformsScreen screen, int x, int y, int width, int height) {
-        super(minecraft, x, y, width, height, ROW_HEIGHT);
+        super(minecraft, x, y, width, height, ROW_HEIGHT, screen::theme);
         this.screen = screen;
     }
 
@@ -136,7 +148,7 @@ final class GoldExperienceLifeformList extends PaperKit.PaperListBase<GoldExperi
     final class Entry extends ContainerObjectSelectionList.Entry<Entry> {
         private Row row;
         private final RowButton button = new RowButton();
-        private final PaperKit.Action action = new PaperKit.Action(0, 0, 0, ACTION_HEIGHT, Component.empty(), this::act);
+        private final Button action = Button.builder(Component.empty(), pressed -> act()).bounds(0, 0, 0, ACTION_HEIGHT).build();
 
         private Entry(Row row) {
             this.row = row;
@@ -165,6 +177,12 @@ final class GoldExperienceLifeformList extends PaperKit.PaperListBase<GoldExperi
             return kind.getString().isEmpty() ? Component.translatable(TEXT + "unknown_kind") : kind;
         }
 
+        @Nullable
+        private EntitySubtype<?> subtype() {
+            EntityType<?> type = row.type() != null ? BuiltInRegistries.ENTITY_TYPE.getOptional(row.type()).orElse(null) : null;
+            return type != null ? EntitySubtype.base(type) : null;
+        }
+
         private RowAction rowAction() {
             return RowAction.of(revertible(), permanent());
         }
@@ -187,64 +205,62 @@ final class GoldExperienceLifeformList extends PaperKit.PaperListBase<GoldExperi
         public void render(GuiGraphics graphics, int index, int top, int left, int width, int height,
                 int mouseX, int mouseY, boolean hovering, float partialTick) {
             Font font = screen.font();
+            HamonTheme theme = screen.theme();
             boolean revertible = revertible();
             boolean pending = screen.isPending(row.id());
             RowAction rowAction = rowAction();
-            int rowRight = left + width;
-            button.setRectangle(width + 4, ROW_HEIGHT - 2, left - 2, top - 2);
-            // the Revert or Forget button at the row's right; the row's words end before it
+            int slotY = top - 1;
+            int rowRight = left + width - BAR_GAP;
+            button.setRectangle(width - BAR_GAP, SLOT, left, slotY);
+            // the Revert or Remove button at the row's right; the row's words end before it
             action.visible = rowAction != RowAction.NONE;
             if (action.visible) {
                 Component label = Component.translatable(rowAction.key());
                 action.setMessage(label);
-                action.setWidth(font.width(label) + 10);
-                action.setPosition(rowRight - action.getWidth(), top + (ROW_HEIGHT - 2 - ACTION_HEIGHT) / 2 - 1);
+                action.setWidth(font.width(label) + 12);
+                action.setPosition(rowRight - action.getWidth(), slotY + (SLOT - ACTION_HEIGHT) / 2);
                 action.render(graphics, mouseX, mouseY, partialTick);
-                rowRight = action.getX() - 4;
+                rowRight = action.getX() - 6;
             }
 
-            // the portrait in ROTP's slot frame; one that cannot be reverted from where the user is sinks into the slot
-            int frameY = top - 1;
-            int portraitX = left + 2;
-            int portraitY = frameY + 2;
-            PaperKit.slotFrame(graphics, left, frameY);
-            LifeformPortrait.render(graphics, screen.liveEntity(row), row.type(), portraitX, portraitY, PORTRAIT, false,
-                    partialTick);
-            if (!row.place().revertible()) {
-                LifeformFrame.fade(graphics, left, frameY, PaperKit.SLOT_FRAME, PaperKit.SLOT_FRAME, false, portraitX, portraitY,
-                        portraitX + PORTRAIT, portraitY + PORTRAIT);
+            // the creature in a Hamon slot: open while it can be reverted, closed while it cannot (from here, or any more)
+            HamonWindow.slot(graphics, theme, left, slotY, revertible ? HamonWindow.Slot.OPEN : HamonWindow.Slot.CLOSED);
+            boolean cursorOn = hovering || button.isFocused();
+            if (cursorOn) {
+                HamonWindow.slotHover(graphics, theme, left, slotY);
             }
+            LifeformSlotIcon.render(graphics, subtype(), screen.liveEntity(row), left, slotY);
 
             boolean roomy = width >= ROOMY_WIDTH;
             int textX = left + TEXT_X;
-            int lineOne = top + 1;
-            int lineTwo = top + 12;
-            int strong = revertible ? PaperKit.INK : PaperKit.INK_SOFT;
-            int soft = revertible ? PaperKit.INK_SOFT : PaperKit.INK_FAINT;
+            int lineOne = slotY + 4;
+            int lineTwo = slotY + 15;
+            int strong = cursorOn ? theme.heading : revertible ? theme.text : theme.soft;
+            int soft = theme.soft;
 
-            int oneRight = rowRight - 3;
+            int oneRight = rowRight;
             Vec3 pos = screen.livePos(row, partialTick);
             LocalPlayer player = minecraft.player;
             if (pending) {
                 String dots = "...";
-                PaperKit.text(graphics, font, Component.literal(dots), oneRight - font.width(dots), lineOne, soft);
+                text(graphics, font, theme, dots, oneRight - font.width(dots), lineOne, soft);
                 oneRight -= font.width(dots) + 6;
             }
             else if (sameDimension() && pos != null && player != null) {
                 double distance = Math.sqrt(pos.distanceToSqr(player.position()));
                 String text = Component.translatable(TEXT + "distance", Math.round(distance)).getString();
-                PaperKit.text(graphics, font, Component.literal(text), oneRight - font.width(text), lineOne, soft);
+                text(graphics, font, theme, text, oneRight - font.width(text), lineOne, soft);
                 oneRight -= font.width(text) + 4;
                 if (distance >= 1.5) {
                     float yaw = GoldExperienceLifeformText.relativeYaw(player.getX(), player.getZ(), player.getYRot(), pos.x, pos.z);
-                    arrow(graphics, oneRight - 4, lineOne + 3.5F, yaw, soft);
+                    arrow(graphics, oneRight - 4, lineOne + 3.5F, yaw, 0xFF000000 | soft);
                     oneRight -= 11;
                 }
             }
             else {
                 String dimension = PaperKit.oneLine(font, GoldExperienceLifeformText.dimensionName(row.dimension()).getString(),
                         Math.max(width / 3, 40));
-                PaperKit.text(graphics, font, Component.literal(dimension), oneRight - font.width(dimension), lineOne, soft);
+                text(graphics, font, theme, dimension, oneRight - font.width(dimension), lineOne, soft);
                 oneRight -= font.width(dimension) + 6;
             }
             // a gene copy's Stand after its name: the Stand's head and name, when there is room for them
@@ -252,48 +268,44 @@ final class GoldExperienceLifeformList extends PaperKit.PaperListBase<GoldExperi
             String standName = stand != null ? LifeformStandHead.name(stand).getString() : null;
             int standWidth = standName != null ? LifeformStandHead.LINE_NAME_X + font.width(standName) : 0;
             boolean standShown = standName != null && oneRight - textX - standWidth - 6 >= 40;
-            int titleEnd = drawTitle(graphics, font, textX, lineOne,
+            int titleEnd = drawTitle(graphics, font, theme, textX, lineOne,
                     oneRight - textX - (standShown ? standWidth + 6 : 0), strong, soft);
             if (standShown) {
                 int standX = titleEnd + 6;
                 LifeformStandHead.render(graphics, stand, standX, lineOne - 1, LifeformStandHead.LINE_SIZE);
-                PaperKit.text(graphics, font, Component.literal(standName), standX + LifeformStandHead.LINE_NAME_X, lineOne, soft);
+                text(graphics, font, theme, standName, standX + LifeformStandHead.LINE_NAME_X, lineOne, soft);
             }
 
-            int twoRight = rowRight - 3;
+            int twoRight = rowRight;
             String age = roomy
                     ? Component.translatable(TEXT + "age", GoldExperienceLifeformText.age(screen.liveAge(row))).getString()
                     : GoldExperienceLifeformText.age(screen.liveAge(row));
-            PaperKit.text(graphics, font, Component.literal(age), twoRight - font.width(age), lineTwo, soft);
+            text(graphics, font, theme, age, twoRight - font.width(age), lineTwo, soft);
             twoRight -= font.width(age) + 6;
-            // while it holds points: the time icon, how long, and how many; purple while it can be reverted
+            // while it holds points: the time icon, how long, and how many; in the heading's colour while it can be reverted
             Component holds = screen.holdsText(row, roomy);
             if (holds != null) {
                 boolean holding = screen.liveCounts(row) || screen.copyTicksLeft(row) >= 0;
-                PaperKit.text(graphics, font, holds, twoRight - font.width(holds), lineTwo,
-                        holding && revertible ? PaperKit.ACCENT : PaperKit.INK_FAINT);
+                HamonWindow.text(graphics, font, theme, holds, twoRight - font.width(holds), lineTwo,
+                        holding && revertible ? theme.heading : soft);
                 twoRight -= font.width(holds) + 6;
             }
             String place = PaperKit.oneLine(font, placeText(pos).getString(), twoRight - textX);
-            PaperKit.text(graphics, font, Component.literal(place), textX, lineTwo, soft);
-
-            if (button.isFocused()) {
-                graphics.renderOutline(left - 2, top - 2, width + 4, ROW_HEIGHT - 2, PaperKit.INK);
-            }
+            text(graphics, font, theme, place, textX, lineTwo, soft);
         }
 
         // the name, then the kind if there is room; where the text ends
-        private int drawTitle(GuiGraphics graphics, Font font, int x, int y, int room, int strong, int soft) {
+        private int drawTitle(GuiGraphics graphics, Font font, HamonTheme theme, int x, int y, int room, int strong, int soft) {
             FollowerRosterList.Title title = FollowerRosterList.title(row.name(), this::kind);
             String name = PaperKit.oneLine(font, title.name().getString(), room);
-            PaperKit.text(graphics, font, Component.literal(name), x, y, strong);
+            text(graphics, font, theme, name, x, y, strong);
             if (title.kind() == null) {
                 return x + font.width(name);
             }
             int kindX = x + font.width(name) + 6;
             if (room - (kindX - x) > 20) {
                 String kind = PaperKit.oneLine(font, title.kind().getString(), room - (kindX - x));
-                PaperKit.text(graphics, font, Component.literal(kind), kindX, y, soft);
+                text(graphics, font, theme, kind, kindX, y, soft);
                 return kindX + font.width(kind);
             }
             return x + font.width(name);
@@ -326,8 +338,11 @@ final class GoldExperienceLifeformList extends PaperKit.PaperListBase<GoldExperi
                 case ELSEWHERE -> Component.translatable(TEXT + "tooltip.elsewhere", dimension, coordinates);
                 case UNLOADED -> Component.translatable(TEXT + "tooltip.unloaded", dimension, coordinates);
             });
-            lines.add(GoldExperienceLifeformsScreen.holdsLine(screen.copyTicksLeft(row), screen.liveCounts(row),
-                    GECreatedLifeformEffect.COUNTED_TICKS - screen.liveAge(row), row.lifeformPoints()));
+            Component holds = GoldExperienceLifeformsScreen.holdsLine(screen.copyTicksLeft(row), screen.liveCounts(row),
+                    GECreatedLifeformEffect.COUNTED_TICKS - screen.liveAge(row), row.lifeformPoints());
+            if (holds != null) {
+                lines.add(holds);
+            }
             if (permanent()) {
                 lines.add(Component.translatable(TEXT + "tooltip.permanent"));
             }
@@ -347,7 +362,7 @@ final class GoldExperienceLifeformList extends PaperKit.PaperListBase<GoldExperi
 
         private final class RowButton extends AbstractButton {
             private RowButton() {
-                super(0, 0, 100, ROW_HEIGHT - 2, Component.empty());
+                super(0, 0, 100, SLOT, Component.empty());
             }
 
             @Override
@@ -370,6 +385,10 @@ final class GoldExperienceLifeformList extends PaperKit.PaperListBase<GoldExperi
                 defaultButtonNarrationText(output);
             }
         }
+    }
+
+    private static void text(GuiGraphics graphics, Font font, HamonTheme theme, String text, int x, int y, int rgb) {
+        HamonWindow.text(graphics, font, theme, Component.literal(text), x, y, rgb);
     }
 
     // a dart pointing where the lifeform is, turned from straight ahead (up) by the yaw

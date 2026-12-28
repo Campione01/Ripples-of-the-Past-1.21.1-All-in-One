@@ -67,6 +67,9 @@ assets/<ns>/lang/<locale>.json                          names
 - `authors`: optional. The item tooltip credits them ("Created by: ...").
 - `pieces`: any of `head`, `chest`, `legs`, `feet`. In each piece:
   - `asset_id` names both the model `geo/clothes/<path>.geo.json` and the texture `textures/clothes/<path>.png`;
+    it is optional: without it the piece uses the core's skin-shaped model `jojo_ripples:default_skin` (skin and outer
+    layer cubes on a 128x128 texture, vanilla skin layout in the top-left 64x64; see the model for the slim arms and the
+    feet), so such a piece needs a `texture_id`;
   - `texture_id`, if given, takes the texture from another id;
   - `equip_sound` is optional;
   - `split_into` lets a player right-click the piece to split it into a `top` and a `bottom`, and combine them back.

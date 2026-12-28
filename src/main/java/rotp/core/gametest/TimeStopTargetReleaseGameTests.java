@@ -135,7 +135,7 @@ public final class TimeStopTargetReleaseGameTests {
         helper.succeed();
     }
 
-    @GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+    @GameTest(template = "empty", batch = GameTestBatches.ABSOLUTE_TIME_STOP)
     public static void standTargetReleaseRespectsOwnCasterOwnedAndAbsoluteStops(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         TimeStopState state = level.getData(ModDataAttachmentTypes.TIME_STOP.get());

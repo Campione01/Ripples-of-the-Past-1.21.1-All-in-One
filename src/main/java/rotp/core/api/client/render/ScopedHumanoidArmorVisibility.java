@@ -11,6 +11,7 @@ import rotp.core.core.JojoMod;
 
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import net.neoforged.bus.api.EventPriority;
@@ -58,6 +59,13 @@ public final class ScopedHumanoidArmorVisibility {
 		}
 	}
 
+	/** Whether that part is hidden for the body drawn now, for a layer that draws another body in its place. */
+	@ApiStatus.Internal
+	public static boolean isPartAway(Part part) {
+		OwnerScope scope = activeOwner;
+		return scope != null && scope.parts.contains(part);
+	}
+
 	@ApiStatus.Internal
 	public static void applyForArmorPiece(
 			LivingEntity owner, HumanoidModel<?> model) {
@@ -85,7 +93,11 @@ public final class ScopedHumanoidArmorVisibility {
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST, receiveCanceled = true)
 	public static void beforeLivingRender(RenderLivingEvent.Pre<?, ?> event) {
-		clearCurrentRender();
+		OwnerScope scope = activeOwner;
+		// A player's render has posted RenderPlayerEvent.Pre by now, where his parts are asked for.
+		if (scope == null || !(event.getEntity() instanceof Player player) || !scope.matches(player)) {
+			clearCurrentRender();
+		}
 	}
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST, receiveCanceled = true)

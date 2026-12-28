@@ -5,7 +5,9 @@ import rotp.core.core.JojoMod;
 import rotp.core.init.ModStatusEffects;
 
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EquipmentSlotGroup;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
@@ -17,6 +19,7 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.event.ItemAttributeModifierEvent;
 import net.neoforged.neoforge.event.entity.EntityEvent;
+import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
@@ -100,6 +103,15 @@ public final class MrPresidentPlayerEvents {
 	@SubscribeEvent
 	public static void onServerTick(ServerTickEvent.Post event) {
 		MrPresidentRoomStateOwner.get(event.getServer()).tickKidnapped(event.getServer());
+	}
+
+	@SubscribeEvent
+	public static void onEntityLeaveLevel(EntityLeaveLevelEvent event) {
+		Entity.RemovalReason reason = event.getEntity().getRemovalReason();
+		// not whoever logs out or unloads inside, nor whoever changes dimension
+		if (event.getLevel() instanceof ServerLevel level && reason != null && reason.shouldDestroy()) {
+			MrPresidentRoomStateOwner.get(level.getServer()).forgetEnded(event.getEntity());
+		}
 	}
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)

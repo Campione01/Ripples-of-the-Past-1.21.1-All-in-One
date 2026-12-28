@@ -257,18 +257,28 @@ public final class ClientRegionalTimeDilationPoliciesSmokeTest {
 		check(particles.contains("method = \"tickParticle\"")
 				&& particles.contains("at = @At(\"HEAD\")")
 				&& particles.contains("cancellable = true")
-				&& particles.contains("new WeakHashMap<>()")
-				&& particles.contains("computeIfAbsent")
-				&& particles.contains("accumulator.advance(factor)")
+				&& particles.contains("if (RegionalParticleTicks.skipsTick(")
 				&& particles.contains(
 						"jojo_ripples$stabilizeSkippedTick")
 				&& particles.contains("ci.cancel()"),
 				"particle hook no longer owns fractional tick scheduling");
-		check(particles.contains("method = \"clearParticles\"")
-				&& particles.contains(
-						"jojo_ripples$regionalTickAccumulators.clear()")
-				&& particles.contains("!particle.isAlive()"),
-				"particle scheduler lifecycle cleanup is incomplete");
+		check(particles.contains("!particle.isAlive()")
+				&& !particles.contains("Map<")
+				&& !particles.contains("WeakHashMap")
+				&& !particles.contains("method = \"clearParticles\"")
+				&& !particles.contains("@At(\"TAIL\")"),
+				"particle tick budget moved back into an engine table");
+		String particleState = read(root.resolve(
+				"src/main/java/rotp/core/mixin/"
+				+ "client/time/"
+				+ "ParticleRegionalTimeDilationStateMixin.java"));
+		check(particleState.contains("@Mixin(Particle.class)")
+				&& particleState.contains("implements RegionalParticleTicks.Holder")
+				&& particleState.replace("\r\n", "\n").contains(
+						"@Unique\n\t@Nullable\n"
+								+ "\tprivate ClientRegionalTimeDilationTickAccumulator "
+								+ "jojo_ripples$regionalTickBudget;"),
+				"particle tick budget is no longer a unique particle field");
 		check(!particles.contains("* factor")
 				&& !particles.contains("Velocity")
 				&& !particles.contains("method = \"render")
@@ -305,7 +315,8 @@ public final class ClientRegionalTimeDilationPoliciesSmokeTest {
 				"client.time.DeltaTrackerTimerRegionalTimeDilationMixin",
 				"client.time.ParticleEngineRegionalTimeDilationMixin",
 				"client.time."
-						+ "ParticleRegionalTimeDilationInterpolationAccessor")) {
+						+ "ParticleRegionalTimeDilationInterpolationAccessor",
+				"client.time.ParticleRegionalTimeDilationStateMixin")) {
 			check(contains(client, name),
 					name + " is not client-scoped");
 			check(!contains(common, name),

@@ -5,6 +5,15 @@ final class CompactStandHotbarWindow {
 	/** Room an overflow arrow takes beside the bar: the 3-pixel arrow, 2 pixels off the frame and 1 off the key. */
 	static final int MARKER_WIDTH = 6;
 	static final int MARKER_HEIGHT = 5;
+	/**
+	 * The R775 look's room for an arrow (SkillSprite), 2 pixels off the row; the other 2 keep it off the key, or are the rail
+	 * that closes the row on the right.
+	 */
+	static final int STEEL_MARKER_WIDTH = SkillSprite.ARROW_LEFT.width + SkillSprite.ARROW_GAP + 2;
+
+	static int markerWidth(boolean classic) {
+		return classic ? MARKER_WIDTH : STEEL_MARKER_WIDTH;
+	}
 
 	static Range visibleRange(int slotCount, int selectedIndex, boolean compact) {
 		int count = Math.max(slotCount, 0);

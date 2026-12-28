@@ -30,6 +30,7 @@ import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
+import rotp.core.api.stand.StandBlockBreaking;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entity_possessionv2.LivingComponentPossession;
@@ -42,6 +43,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.game.ClientboundStopSoundPacket;
@@ -187,12 +189,14 @@ public class JojoModUtil {
 			}
 		}
 
+		var hits = StandBlockBreaking.areaHits(world, entity instanceof StandEntity ? entity : null);
 		Iterator<BlockPos> iter = blocks.iterator();
 		while (iter.hasNext()) {
 			BlockPos blockPos = iter.next();
 			BlockState blockState = world.getBlockState(blockPos);
 			if (world.isOutsideBuildHeight(blockPos) || blockState.isAir()
-					|| !JojoModUtil.canEntityDestroy(world, blockPos, blockState, entity)) {
+					|| !JojoModUtil.canEntityDestroy(world, blockPos, blockState, entity)
+					|| !hits.test(blockPos)) {
 				iter.remove();
 			}
 		}
@@ -504,10 +508,24 @@ public class JojoModUtil {
 		});
 	}
 
+	/** Whether the player's real game mode lets them build, also while possession makes them a spectator. */
+	public static boolean mayBuildConsiderPossessing(Player player) {
+		return getActualGameModeWhilePossessing(player)
+				.map(gameMode -> !gameMode.isBlockPlacingRestricted())
+				.orElseGet(player::mayBuild);
+	}
+
 	public static boolean seesInvisibleAsSpectator(Player player) {
 		return getActualGameModeWhilePossessing(player)
 				.map(gameMode -> gameMode == GameType.SPECTATOR)
 				.orElse(player.isSpectator());
+	}
+
+	/** One line above the hotbar for the player this entity is; nothing for any other entity. Server side. */
+	public static void sendOverlayMsg(LivingEntity entity, Component message) {
+		if (entity instanceof ServerPlayer player) {
+			player.displayClientMessage(message, true);
+		}
 	}
 
 }

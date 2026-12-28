@@ -14,9 +14,9 @@ import rotp.core.subsystems.history.image.StandProofHistory;
 @Mixin(PersistentEntitySectionManager.class)
 public abstract class PersistentEntitySectionManagerHistoryMixin {
 	@Inject(method = "unloadEntity", at = @At("RETURN"))
-	private void jojo_ripples$preserveProtectedCarrier(EntityAccess stored, CallbackInfo ci) {
+	private void jojo_ripples$preserveProtectedItem(EntityAccess stored, CallbackInfo ci) {
 		if (HistoryRuntime.anySession && stored instanceof Entity entity && entity.level() instanceof ServerLevel level
-				&& StandProofHistory.hasProtectedContents(entity)) {
+				&& StandProofHistory.isItself(entity)) {
 			HistoryRuntime runtime = HistoryRuntime.of(level.getServer());
 			if (runtime != null) {
 				runtime.protectedEntityStored(entity);

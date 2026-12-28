@@ -3,6 +3,7 @@ package rotp.core.impl.powers.hamon.abilities;
 import java.util.List;
 import java.util.OptionalInt;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.client.sound.HamonSparksLoopSound;
 import rotp.core.init.ModParticles;
@@ -16,6 +17,7 @@ import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.subsystems.entityglow.EntityGlowChannel;
 import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.hamon.ModHamonSkills;
+import rotp.core.impl.powers.hamon.client.particle.HamonSparkParticle;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.Entity;
@@ -66,7 +68,7 @@ public class HamonDetectorAbility extends HamonActionRuntimeAbility {
 		double radius = ticksHeld * (controlRatio * 0.8D + 0.2D);
 		double maxRadius = 8.0D + controlRatio * 24.0D;
 		List<LivingEntity> entitiesAround = user.level().getEntitiesOfClass(LivingEntity.class,
-				user.getBoundingBox().inflate(Math.min(radius, maxRadius)),
+				user.getBoundingBox().inflate(Math.min(radius, maxRadius) * StandUserSize.power(user).rangeScale()),
 				entity -> isDetectorTarget(user, entity));
 		if (user.level().isClientSide()) {
 			applyClientDetectorFeedback(action, user, entitiesAround);
@@ -91,7 +93,8 @@ public class HamonDetectorAbility extends HamonActionRuntimeAbility {
 		}
 		Vec3 pos = user.position().add(0.0D, user.getBbHeight() * 0.5D, 0.0D);
 		HamonSparksLoopSound.playSparkSound(user, pos, 1.0F);
-		user.level().addParticle(ModParticles.HAMON_SPARK.get(), user.getX(), user.getY(0.5D), user.getZ(),
+		user.level().addParticle(HamonSparkParticle.scaled(ModParticles.HAMON_SPARK.get(), StandUserSize.power(user).fxScale()),
+				user.getX(), user.getY(0.5D), user.getZ(),
 				user.getRandom().nextGaussian() * 0.02D,
 				user.getRandom().nextGaussian() * 0.02D,
 				user.getRandom().nextGaussian() * 0.02D);

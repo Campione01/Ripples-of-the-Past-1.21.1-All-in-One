@@ -10,6 +10,9 @@ import java.util.Optional;
 import javax.annotation.Nullable;
 
 import rotp.core.JojoModConfig;
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.stand.StandBlockBreaking;
+import rotp.core.api.stand.StandBlow;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.client.sound.sounds.EntityLingeringSoundInstance;
@@ -53,6 +56,7 @@ import rotp.core.util.functions_network.StreamCodecs;
 import rotp.core.impl.stands.crazydiamond.CrazyDBlockBulletAbility;
 import rotp.core.impl.stands.crazydiamond.brokenblocks.BrokenBlocksChunkData;
 import rotp.core.impl.stands.crazydiamond.brokenblocks.PrevBlockInfo;
+import rotp.core.powersystem.standpower.entity.StandWeaponHands;
 
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.core.BlockPos;
@@ -64,6 +68,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -170,7 +175,7 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 	}
 
 	public static float calcExplosionRadius(StandEntity stand) {
-		return StandStatFormulas.getHeavyPunchBlastRadius(stand.getAttackDamage());
+		return StandStatFormulas.getHeavyPunchBlastRadius(stand);
 	}
 
 	public static float calcExplosionDamage(StandEntity stand) {
@@ -219,6 +224,11 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 	}
 
 	public static class StandEntityHeavyPunch extends EntityActionInstance {
+		@Override
+		protected boolean usesStandAttackContacts() {
+			return true;
+		}
+
 		protected LivingEntity punchTarget;
 		@Nullable private Entity keptEntity;
 		public float finisherValue;
@@ -241,7 +251,12 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 			if (performer instanceof StandEntity stand) {
 				// a failed input that puts this punch back keeps the hand it took
 				if (!isRestoringInputLifecycle()) {
-					stand.alternateHands();
+					if (isGrabVariation()) {
+						stand.alternateHands();
+					}
+					else {
+						stand.alternateHands(StandBlow.HEAVY);
+					}
 				}
 				double minOffset = Math.min(0.5, stand.getEffectiveRange());
 				double maxOffset = Math.min(2, stand.getMaxRange());
@@ -250,7 +265,7 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 								StandEntityPunchAbility.CrosshairRule.ENTITY, ability),
 						isRestoringInputLifecycle() ? null : prevAction, keptTargetRule()));
 				keptEntity = target.getType() == ActionTarget.TargetType.ENTITY
-						? target.copy().resolveEntityId(stand.level()).getMainEntity() : null;
+						? target.copy().resolveEntityId(stand.level()).getEntity() : null;
 				setStandFrontOffsetFromTarget(stand, windupPlacementTarget(), minOffset, maxOffset);
 				keepStandAimedAtTarget(target);
 				if (standRotationTarget == null) {
@@ -276,6 +291,14 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 					}
 				}
 			}
+		}
+
+		// not sent with the punch: a client reads it from the Stand's synced data. A kick is made of this class too
+		@Override
+		@Nullable
+		public InteractionHand getStrikingHand() {
+			boolean kicks = ability instanceof Ability heavy && heavy.isPartRequired(StandPart.LEGS);
+			return !kicks && !isGrabVariation() && performer instanceof StandEntity stand ? stand.getCurrentPunchingHand() : null;
 		}
 
 		protected boolean usesHeavyFinisherSetup() {
@@ -368,13 +391,14 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 					&& performer instanceof StandEntity stand && ClientGlobals.canHearStand(stand)) {
 				if (heavySwingSoundDue()) {
 					level.playLocalSound(stand.getX(), stand.getEyeY(), stand.getZ(), ClientsideSoundsHelper.withStandSkin(
-							ModSoundEvents.STAND_PUNCH_HEAVY_SWING.get(), stand), 
+							StandWeaponHands.swingSound(stand, StandBlow.HEAVY, getStrikingHand(),
+									ModSoundEvents.STAND_PUNCH_HEAVY_SWING.get()), stand),
 							stand.getSoundSource(), 1, getHeavySwingPitch(stand), false);
 					playedSwingSound = true;
 				}
 
 				if (!playedStandCrySound) {
-					if (!stand.isArmsOnlyMode()) {
+					if (!stand.isArmsOnlyMode() && ClientsideSoundsHelper.hasSample(getHeavyPunchCrySound(), stand)) {
 						ClientsideSoundsHelper.playNonVanillaClassSound(new EntityLingeringSoundInstance(ClientsideSoundsHelper.withStandSkin(
 								getHeavyPunchCrySound(), stand), 
 								stand.getSoundSource(), 1, 1, stand, stand.level()));
@@ -450,7 +474,8 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 					if (impactSoundPos != null && (target.getType() == TargetType.BLOCK
 							|| entityTarget && (impactSoundDue == null || impactSoundDue))) {
 						StandUtil.broadcastSound((ServerLevel) level, impactSoundPos, 
-								getHeavyPunchImpactSound(target), true, standPower,
+								StandWeaponHands.hitSound(stand, StandBlow.HEAVY, getStrikingHand(),
+										getHeavyPunchImpactSound(target)), true, standPower,
 								stand.getSoundSource(), 1, 1);
 					}
 
@@ -476,6 +501,7 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 		
 		protected void hitEntity(ActionTarget target, Level level, StandEntity stand, 
 				DamageSource dmgSource, float dmgAmount, float explRadius) {
+			Entity contact = target.getEntity();
 			Entity targetEntity = target.getMainEntity();
 			boolean hurt = false;
 			if (targetEntity instanceof LivingEntity targetLiving) {
@@ -488,8 +514,8 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 				}
 				float healthBeforeHit = targetLiving.getHealth();
 				hurt = usesDetachedPunchKnockback()
-						? attemptHeavyPunch(stand, targetLiving, targetEntity, dmgSource, dmgAmount, true)
-						: standEntityAttack(stand, targetLiving, dmgSource, dmgAmount);
+						? attemptHeavyPunch(stand, contact, contact, dmgSource, dmgAmount, true)
+						: standEntityAttack(stand, contact, dmgSource, dmgAmount);
 				lastDamageDealtToLiving = hurt ? Math.max(healthBeforeHit - targetLiving.getHealth(), 0) : 0;
 				afterHeavyPunchHit(stand, targetLiving, dmgSource, dmgAmount, hurt);
 
@@ -500,7 +526,7 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 			}
 			else if (targetEntity != null) {
 				if (usesDetachedPunchKnockback()) {
-					hurt = attemptHeavyPunch(stand, targetEntity, targetEntity, dmgSource, dmgAmount, true);
+					hurt = attemptHeavyPunch(stand, contact, contact, dmgSource, dmgAmount, true);
 				}
 				else {
 					// 1.16 StandEntityPunch.knockbackTarget: every heavy punch sets an admitted non-living target's
@@ -508,13 +534,13 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 					addKnockback(dmgSource);
 					DamageSourceModified knockback = (DamageSourceModified) dmgSource;
 					float halfAdditional = Math.max(knockback.jojo_ripples$addKnockback(), 0) * 0.5F
-							* StandMeleeReach.strikeFactor(stand, targetEntity);
+							* StandMeleeReach.strikeFactor(stand, contact);
 					float xRot = knockback.jojo_ripples$knockbackXRotDeg();
 					float yRot = knockback.jojo_ripples$knockbackYRotDeg();
 					boolean admitted = dmgAmount > 0 && stand.canAttackEntity(targetEntity);
-					hurt = standEntityAttack(stand, targetEntity, dmgSource, dmgAmount);
+					hurt = standEntityAttack(stand, contact, dmgSource, dmgAmount);
 					if (admitted) {
-						applyDetachedPunchKnockback(stand, targetEntity, targetEntity, halfAdditional, xRot, yRot, hurt);
+						applyDetachedPunchKnockback(stand, contact, targetEntity, halfAdditional, xRot, yRot, hurt);
 					}
 				}
 			}
@@ -533,7 +559,7 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 				if (kbImpact != null) {
 					kbImpact
 					.onPunchSetKnockbackImpact(_knockedBack.getDeltaMovement(), stand)
-					.withImpactExplosion(Math.max(explRadius - 0.5f, 0), null, 0);
+					.withImpactExplosion(StandStatFormulas.getHeavyImpactBlastRadius(stand, explRadius), null, 0);
 				}
 			}
 		}
@@ -542,15 +568,15 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 			return ability instanceof StandEntityHeavyPunchAbility heavy && heavy.detachedPunchKnockback;
 		}
 
-		protected boolean attemptHeavyPunch(StandEntity stand, Entity target, Entity primaryTarget,
+		protected boolean attemptHeavyPunch(StandEntity stand, Entity contact, Entity primaryTarget,
 				DamageSource source, float rawDamage, boolean mainTarget) {
 			addKnockback(source);
 			if (!usesDetachedPunchKnockback()) {
-				return standEntityAttack(stand, target, source, rawDamage, mainTarget);
+				return standEntityAttack(stand, contact, source, rawDamage, mainTarget);
 			}
 			DamageSourceModified modified = (DamageSourceModified) source;
 			float halfAdditional = Math.max(modified.jojo_ripples$addKnockback(), 0) * 0.5F
-					* (mainTarget ? StandMeleeReach.strikeFactor(stand, target) : 1F);
+					* (mainTarget ? StandMeleeReach.strikeFactor(stand, contact) : 1F);
 			float xRot = modified.jojo_ripples$knockbackXRotDeg();
 			float yRot = modified.jojo_ripples$knockbackYRotDeg();
 			modified.jojo_ripples$modifyKnockback(0, modified.jojo_ripples$knockbackMultiplier());
@@ -559,13 +585,14 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 			modified.jojo_ripples$setKnockbackXRotAppliedStrength(0);
 
 			// Read admission before the one virtual hurt call; its Stand raw-history gate is mutating.
+			Entity target = TargetContacts.owner(contact);
 			boolean admitted = rawDamage > 0 && stand.canAttackEntity(target)
 					&& (!(target instanceof LivingEntity living) || !StandEntity.isStandAttackInvulnerable(living));
-			boolean hurt = standEntityAttack(stand, target, source, rawDamage, mainTarget);
+			boolean hurt = standEntityAttack(stand, contact, source, rawDamage, mainTarget);
 			if (admitted) {
 				if (target instanceof LivingEntity living) {
 					if (hurt) {
-						applyDetachedPunchKnockback(stand, target, living, halfAdditional, xRot, yRot, true);
+						applyDetachedPunchKnockback(stand, contact, living, halfAdditional, xRot, yRot, true);
 					}
 					afterDetachedPunchHurt(stand, living, source, rawDamage, hurt);
 				}
@@ -696,12 +723,13 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 			float aoeDmg = calcExplosionDamage(stand);
 			HeavyPunchExplosion explosion = new HeavyPunchExplosion(level, stand,
 					new ActionTarget(blockPos, face), stand.getLookAngle(),
-					aoeDmgSource,
+					stand.blockBlastSource(aoeDmgSource),
 					pos.x, pos.y, pos.z,
 					explRadius, false,
 					JojoModUtil.breakingBlocksEnabled(level, stand) ? Explosion.BlockInteraction.DESTROY : Explosion.BlockInteraction.KEEP)
 					.aoeDamage(aoeDmg)
 					.createBlockShards(stand.getAttackDamage(), stand.getPrecision());
+			explosion.directHit = blockPos;
 			CustomExplosion.explode(explosion);
 		}
 
@@ -800,7 +828,7 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 		protected void storeTaskTarget(@Nullable ActionTarget target) {
 			setActionTargetSnapshot(target);
 			keptEntity = target != null && target.getType() == ActionTarget.TargetType.ENTITY
-					? target.copy().resolveEntityId(level()).getMainEntity() : null;
+					? target.copy().resolveEntityId(level()).getEntity() : null;
 			if (target == null) {
 				standRotationTarget = null;
 				aimAs = AimingEntity.CAMERA_ENTITY;
@@ -834,6 +862,7 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 		protected LivingEntity attacker;
 		@Nullable protected StandEntity attackerAsStand;
 		protected ActionTarget hitBlock;
+		@Nullable private BlockPos directHit;
 		protected Vec3 explosionDirection;
 		protected float aoeDamage;
 		public boolean dropBlocks;
@@ -877,7 +906,7 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 		}
 
 		public HeavyPunchExplosion entityNoDamage(Entity entityNoDamage) {
-			this.noDamage.add(entityNoDamage);
+			this.noDamage.add(TargetContacts.owner(entityNoDamage));
 			return this;
 		}
 
@@ -894,7 +923,8 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 
 		@Override
 		public boolean shouldBlockExplode(BlockGetter pLevel, BlockPos pPos, BlockState pBlockState, float pExplosionPower) {
-			return pBlockState.getBlock() != Blocks.SPAWNER;
+			return pBlockState.getBlock() != Blocks.SPAWNER
+					&& (attackerAsStand == null || StandBlockBreaking.handsMayBreak(attackerAsStand, pPos));
 		}
 
 
@@ -909,6 +939,8 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 			if (level instanceof ServerLevel world) {
 				List<BlockPos> toBlow = getToBlow();
 				LivingEntity standUser = StandUtil.getStandUser(attacker);
+				boolean scaled = attackerAsStand != null && StandBlockBreaking.usesPhysicalSize(attackerAsStand);
+				if (scaled && directHit != null) toBlow.removeIf(directHit::equals);
 
 				Map<BlockPos, BlockShardEntity[]> blockShardEntities = new HashMap<>();
 				if (createBlockShards) {
@@ -946,6 +978,7 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 
 				dropBlocks = JojoModUtil.dropBrokenBlock(standUser);
 				JojoModUtil.destroyBlocksInBulk(toBlow, world, attacker, dropBlocks);
+				if (scaled) blockShardEntities.keySet().retainAll(toBlow);
 
 				if (!blockShardEntities.isEmpty()) {
 					for (Map.Entry<BlockPos, BlockShardEntity[]> blockShards : blockShardEntities.entrySet()) {
@@ -972,7 +1005,7 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 		protected void filterEntities(List<Entity> entities) {
 			Iterator<Entity> iter = entities.iterator();
 			while (iter.hasNext()) {
-				Entity entity = iter.next();
+				Entity entity = TargetContacts.owner(iter.next());
 				if (!(entity instanceof LivingEntity && JojoModUtil.canHarm(attacker, entity)) || noDamage.contains(entity)) {
 					iter.remove();
 				}
@@ -980,10 +1013,11 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 		}
 
 		@Override
-		protected void hurtEntity(Entity entity, float damage, Vec3 knockback) {
+		protected void hurtEntity(Entity contact, float damage, Vec3 knockback) {
 			if (attackerAsStand != null) {
 				// 1.16 StandEntityHeavyAttack: the explosion used hurtTarget, no shield wear
-				hurtTarget(attackerAsStand, entity, damageSource, damage);
+				Entity entity = TargetContacts.owner(contact);
+				hurtTarget(attackerAsStand, contact, damageSource, damage);
 
 				entity.setDeltaMovement(entity.getDeltaMovement().add(knockback));
 				if (entity instanceof Player player) {
@@ -998,9 +1032,10 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 		 * 1.16 StandEntity.hurtTarget: the Stand damage multiplier through the target's hurt cooldown, without the
 		 * Stand-attack immunity the punches check and set, then the usual aggro and enchantment hooks.
 		 */
-		private static boolean hurtTarget(StandEntity stand, Entity target, DamageSource source, float damage) {
+		private static boolean hurtTarget(StandEntity stand, Entity contact, DamageSource source, float damage) {
+			Entity target = TargetContacts.owner(contact);
 			float multiplier = JojoModConfig.getCommonConfigInstance(false).standDamageMultiplier.get().floatValue();
-			boolean hurt = DamageUtil.hurtThroughInvulTicks(target, source, damage * multiplier);
+			boolean hurt = DamageUtil.hurtThroughInvulTicks(contact, source, damage * multiplier);
 			if (hurt && target.level() instanceof ServerLevel serverLevel) {
 				LivingEntity user = stand.getUser();
 				if (user != null && target instanceof LivingEntity targetLiving) {

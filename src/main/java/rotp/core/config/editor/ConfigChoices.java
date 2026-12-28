@@ -19,6 +19,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.server.ServerLifecycleHooks;
+import rotp.core.api.world.DimensionNames;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
 
@@ -69,7 +70,10 @@ public final class ConfigChoices {
 		}
 	}
 
-	/** Whether one mark may be set on an item, and the translation key that says why not (null when it may). */
+	/**
+	 * Whether one mark may be set on an item, and the translation key that says why not: null when it may, and when the
+	 * verdict's own line says it already.
+	 */
 	public record MarkUse(String prefix, boolean usable, @Nullable String reasonKey) {
 		public MarkUse {
 			Objects.requireNonNull(prefix, "prefix");
@@ -77,6 +81,11 @@ public final class ConfigChoices {
 
 		public static MarkUse usable(String prefix) {
 			return new MarkUse(prefix, true, null);
+		}
+
+		/** One the verdict's own line speaks for. */
+		public static MarkUse blocked(String prefix) {
+			return new MarkUse(prefix, false, null);
 		}
 
 		public static MarkUse blocked(String prefix, String reasonKey) {
@@ -99,10 +108,11 @@ public final class ConfigChoices {
 			return marks.stream().noneMatch(use -> use.prefix().equals(prefix) && !use.usable());
 		}
 
+		/** Why the mark is blocked, a translation key; null when it is not, or when this verdict's own line says it. */
 		@Nullable
 		public String reasonKey(String prefix) {
-			return marks.stream().filter(use -> use.prefix().equals(prefix) && !use.usable()).map(MarkUse::reasonKey).findFirst()
-					.orElse(null);
+			return marks.stream().filter(use -> use.prefix().equals(prefix) && !use.usable()).map(MarkUse::reasonKey)
+					.filter(Objects::nonNull).findFirst().orElse(null);
 		}
 	}
 
@@ -190,8 +200,7 @@ public final class ConfigChoices {
 	}
 
 	/**
-	 * The dimensions of the running server, the Overworld first, then by id. The name is the dimension's path in words; the
-	 * key is the core's own for the three of the base game, and {@code dimension.<namespace>.<path>} for the others.
+	 * The dimensions of the running server, the Overworld first, then by id, each with the name DimensionNames gives it.
 	 */
 	public static Source dimensions() {
 		return server -> {
@@ -202,10 +211,7 @@ public final class ConfigChoices {
 					.thenComparing(ResourceLocation::toString));
 			List<Choice> choices = new ArrayList<>(ids.size());
 			for (ResourceLocation id : ids) {
-				String key = "minecraft".equals(id.getNamespace()) && Set.of("overworld", "the_nether", "the_end").contains(id.getPath())
-						? JojoMod.MOD_ID + ".config.dimension." + id.getPath()
-						: "dimension." + id.getNamespace() + "." + id.getPath();
-				choices.add(new Choice(id.toString(), words(id.getPath()), key));
+				choices.add(new Choice(id.toString(), DimensionNames.words(id.getPath()), DimensionNames.key(id)));
 			}
 			return choices;
 		};

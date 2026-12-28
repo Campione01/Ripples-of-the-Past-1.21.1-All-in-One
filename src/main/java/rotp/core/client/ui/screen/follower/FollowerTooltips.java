@@ -9,54 +9,44 @@ import javax.annotation.Nullable;
 import rotp.core.api.creature.FollowerMode;
 import rotp.core.api.creature.FollowerRow;
 import rotp.core.api.creature.OrderView;
-import rotp.core.client.ui.utils.tooltip.TooltipParams;
-import rotp.core.config.client.screen.PaperKit;
 import rotp.core.impl.stands.goldexperience.client.GoldExperienceLifeformsScreen;
 import rotp.core.impl.stands.goldexperience.client.LifeformTooltip;
 
+import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
 
 /**
- * The follower panels' tooltips, drawn on paper as the settings screen's and the lifeform menu's: the buttons' (in ink)
- * and a row's, which says all the row cannot fit (its Stand, the points it holds, its health, where it is, its orders, and
- * what a click does).
+ * The follower panels' row tooltips, vanilla's as the lifeform menu's: all the row cannot fit (its Stand, the points it
+ * holds, its health, where it is, its orders, and what limits it).
  */
 final class FollowerTooltips {
 	private static final String TEXT = FollowerControls.TEXT;
+	/** A row title's kind name, after its own name: vanilla's grey. */
+	static final int KIND = 0xAAAAAA;
 
 	private FollowerTooltips() {}
-
-	/** A button's words in the paper's ink; the words' own colours stay. */
-	static MutableComponent ink(Component text) {
-		return Component.empty().withColor(PaperKit.INK & 0xFFFFFF).append(text);
-	}
-
-	/** The next tooltip drawn is the paper one. */
-	static void paper() {
-		TooltipParams.set(TooltipParams.paperStyle(1));
-	}
 
 	/**
 	 * A row's tooltip, {@code elapsed} ticks after the row came: its title, its Stand and Resolve, the life points it holds
 	 * (a lifeform's: until it turns permanent, a gene copy's until it turns back), its health, {@code place}, its orders
-	 * one a line, that it follows and its mode, and last what a click does (pick, drop, nothing for one away) or, for a
-	 * permanent lifeform, that it is view only.
+	 * one a line, that it follows and its mode, and last that it is too far for orders.
 	 */
 	static List<Component> row(FollowerRow row, long elapsed, Component title, Function<ResourceLocation, Component> standName,
-			Component place, boolean picked) {
+			Component place) {
 		List<Component> lines = new ArrayList<>();
 		lines.add(title);
 		ResourceLocation stand = row.standId();
 		if (stand != null) {
 			lines.add(Component.translatable(TEXT + "tooltip.stand", standName.apply(stand), row.standResolveLevel()));
 		}
-		if (row.lifeformPoints() > 0 || row.geneCopyTicksLeft() >= 0 || row.permanent()) {
-			long copyLeft = row.geneCopyTicksLeft() >= 0 ? Math.max(0L, row.geneCopyTicksLeft() - Math.max(0L, elapsed)) : -1L;
-			boolean counts = row.bondLeft() >= 0 && !row.permanent();
-			long countedLeft = Math.max(0L, row.bondLeft() - Math.max(0L, elapsed));
-			lines.add(GoldExperienceLifeformsScreen.holdsLine(copyLeft, counts, countedLeft, row.lifeformPoints()));
+		long copyLeft = row.geneCopyTicksLeft() >= 0 ? Math.max(0L, row.geneCopyTicksLeft() - Math.max(0L, elapsed)) : -1L;
+		boolean counts = row.bondLeft() >= 0 && !row.permanent();
+		long countedLeft = Math.max(0L, row.bondLeft() - Math.max(0L, elapsed));
+		Component holds = GoldExperienceLifeformsScreen.holdsLine(copyLeft, counts, countedLeft, row.lifeformPoints());
+		if (holds != null) {
+			lines.add(holds);
 		}
 		if (row.maxHealth() > 0) {
 			lines.add(Component.translatable(TEXT + "tooltip.health", LifeformTooltip.number(row.health()),
@@ -70,7 +60,10 @@ final class FollowerTooltips {
 		if (settings != null) {
 			lines.add(settings);
 		}
-		lines.add(hint(row, picked));
+		Component limit = limit(row);
+		if (limit != null) {
+			lines.add(limit);
+		}
 		return lines;
 	}
 
@@ -85,23 +78,17 @@ final class FollowerTooltips {
 		return mode != null ? text.append(FollowerRosterLine.SEPARATOR).append(mode) : text;
 	}
 
-	/** What a click on the row does: pick it or drop it; nothing for one away; a permanent lifeform's is view only. */
-	static Component hint(FollowerRow row, boolean picked) {
-		if (row.permanent()) {
-			return Component.translatable(TEXT + "forget.tooltip");
-		}
-		if (!row.loaded()) {
-			return Component.translatable(TEXT + "tooltip.away");
-		}
-		return Component.translatable(TEXT + (picked ? "tooltip.unpick" : "tooltip.pick"));
+	/** That one away takes no orders; null for one that is near, and for a permanent lifeform, which takes none anyway. */
+	@Nullable
+	static Component limit(FollowerRow row) {
+		return !row.permanent() && !row.loaded() ? Component.translatable(TEXT + "tooltip.away") : null;
 	}
 
-	/** The rows' tooltips in the paper's colours: the title in ink, the rest softer, the hint faint. */
+	/** The rows' tooltips in vanilla's colours, as the lifeform menu's: the title white, the rest grey. */
 	static List<Component> colored(List<Component> lines) {
 		List<Component> colored = new ArrayList<>(lines.size());
 		for (int i = 0; i < lines.size(); i++) {
-			int color = i == 0 ? PaperKit.INK : i == lines.size() - 1 ? PaperKit.INK_FAINT : PaperKit.INK_SOFT;
-			colored.add(lines.get(i).copy().withColor(color & 0xFFFFFF));
+			colored.add(lines.get(i).copy().withStyle(i == 0 ? ChatFormatting.WHITE : ChatFormatting.GRAY));
 		}
 		return colored;
 	}

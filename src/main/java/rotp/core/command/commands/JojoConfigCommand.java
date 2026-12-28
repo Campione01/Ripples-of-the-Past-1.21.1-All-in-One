@@ -41,6 +41,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.packs.PackType;
+import net.minecraft.server.packs.repository.PackRepository;
 import net.minecraft.world.level.storage.LevelResource;
 
 public final class JojoConfigCommand {
@@ -272,7 +273,10 @@ public final class JojoConfigCommand {
 				false);
 	}
 
-	/** The world's jojoconfig pack with its pack.mcmeta: what the settings screen's Stands page writes into too. */
+	/**
+	 * The world's jojoconfig pack with its pack.mcmeta: what the settings screen's Stands page writes into too. Server
+	 * thread.
+	 */
 	public static Path ensurePackBase(MinecraftServer server)
 			throws IOException {
 		Path packRoot = packRoot(server);
@@ -280,7 +284,28 @@ public final class JojoConfigCommand {
 		int packFormat = SharedConstants.getCurrentVersion()
 				.getPackVersion(PackType.SERVER_DATA);
 		writeJsonFile(packRoot.resolve("pack.mcmeta"), packMetadata(packFormat));
+		switchNewPackOn(server);
 		return packRoot;
+	}
+
+	/**
+	 * A pack the server first finds by a look at the folder (/datapack list) or by a reload that does not name it counts as
+	 * one an operator has switched off. So the new one is in use from the start; one that is switched off stays off.
+	 */
+	private static void switchNewPackOn(MinecraftServer server) {
+		PackRepository packs = server.getPackRepository();
+		String id = packId(server);
+		if (packs.isAvailable(id)
+				|| server.getWorldData().getDataConfiguration().dataPacks().getDisabled().contains(id)) {
+			return;
+		}
+		packs.reload();
+		packs.addPack(id);
+	}
+
+	/** What the server's data pack list calls the pack. */
+	public static String packId(MinecraftServer server) {
+		return "file/" + packRoot(server).getFileName();
 	}
 
 	public static Path packRoot(MinecraftServer server) {

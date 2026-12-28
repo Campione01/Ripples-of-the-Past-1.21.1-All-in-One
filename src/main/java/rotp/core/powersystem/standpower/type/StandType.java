@@ -61,10 +61,11 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.LivingEntity;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.api.distmarker.OnlyIn;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.common.util.Lazy;
 import net.neoforged.neoforge.network.PacketDistributor;
-import net.neoforged.neoforgespi.language.IConfigurable;
 
 public class StandType extends PowerType {
 	static {
@@ -183,6 +184,11 @@ public class StandType extends PowerType {
 		return checkNonEntityStandControlPolicy() ? nonEntityStandControlType : StandControlType.AUTOMATIC;
 	}
 
+	/** A colony keeps its own size and strength even when its user changes size. */
+	public boolean isExemptFromBodyScale() {
+		return getStandControlType() == StandControlType.COLONY || JojoModConfig.isBodyScaleExemptStand(getId());
+	}
+
 	public boolean canBeManuallyControlled() {
 		return checkNonEntityStandControlPolicy() && nonEntityManualControl;
 	}
@@ -263,19 +269,15 @@ public class StandType extends PowerType {
 
 	public void addAddonCredits() {
 		if (createdIn == StandCreationSource.REGISTRY) {
-			String modId = standTypeId.getNamespace();
-			if (!modId.equals(JojoMod.MOD_ID)) {
-				ModList.get().getModContainerById(modId)
-				.map(mod -> mod.getModInfo())
-				.flatMap(modInfo -> modInfo instanceof IConfigurable ? ((IConfigurable) modInfo).getConfigElement("authors") : Optional.empty())
-				.map(authorsString -> authorsString instanceof String ? (String) authorsString : null)
-				.ifPresent(authors -> {
-					authors = authors.replace(", StandoByte", "").replace("StandoByte, ", "");
-					discExtraTooltip.add(
+			var mods = ModList.get();
+			String namespace = standTypeId.getNamespace();
+			DiscAuthors.resolve(standTypeId.toString(),
+					mods.getMods().stream().map(mod -> mod.getModProperties()),
+					() -> mods.getModContainerById(namespace)
+							.flatMap(mod -> DiscAuthors.modAuthors(mod.getModInfo().getConfig())))
+					.ifPresent(authors -> discExtraTooltip.add(
 							Component.translatable("item.jojo_ripples.stand_disc.addon_author", authors)
-							.withStyle(ChatFormatting.ITALIC).withColor(0x00b0b0));
-				});
-			}
+							.withStyle(ChatFormatting.ITALIC).withColor(0x00b0b0)));
 		}
 	}
 	
@@ -407,11 +409,11 @@ public class StandType extends PowerType {
 		return switch (awakeningStage) {
 			case FULL_CONTROL -> true;
 			case PARTIALLY_AWAKENED -> {
-				user.sendSystemMessage(Component.translatable("stand_summon.not_in_full_control"));
+				JojoModUtil.sendOverlayMsg(user, Component.translatable("stand_summon.not_in_full_control"));
 				yield false;
 			}
 			case AWAKENING_PASSIVE -> {
-				user.sendSystemMessage(Component.translatable("stand_summon.dormant"));
+				JojoModUtil.sendOverlayMsg(user, Component.translatable("stand_summon.dormant"));
 				yield false;
 			}
 		};
@@ -585,6 +587,9 @@ public class StandType extends PowerType {
 	}
 	
 	
+	/** It stays for the add-ons that override it; {@code rotp.core.api.client.StandSkinViews} takes a Stand's own card. */
+	@Deprecated
+	@OnlyIn(Dist.CLIENT)
 	public StandSkinsScreen.SkinView makeSkinUIElement(StandSkin skin, StandSkinsScreen screen, int x, int y, int standY, int row, int column, boolean isBottomRow) {
 		return new StandSkinsScreen.SkinView(this, skin, screen, x, y, standY, row, column, isBottomRow);
 	}

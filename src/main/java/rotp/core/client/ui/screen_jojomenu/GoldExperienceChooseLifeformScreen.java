@@ -5,117 +5,164 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.ToIntFunction;
 
 import javax.annotation.Nullable;
 
 import org.lwjgl.glfw.GLFW;
 
-import rotp.core.api.creature.BirthOrder;
 import rotp.core.api.creature.CommanderProfile;
 import rotp.core.api.creature.CreatureOrders;
 import rotp.core.client.ClientProxy;
 import rotp.core.client.creature.ClientBirthPresets;
 import rotp.core.client.input.InputHandler;
 import rotp.core.client.input.controlscheme.ClientKey;
+import rotp.core.client.standskin.StandSkinsLoader;
 import rotp.core.client.textsymbols.IconSymbols;
 import rotp.core.client.ui.ScreenLetsUseWASD;
+import rotp.core.client.ui.hamonkit.HamonLayout;
+import rotp.core.client.ui.hamonkit.HamonLayout.Box;
+import rotp.core.client.ui.hamonkit.HamonSlotGrid;
+import rotp.core.client.ui.hamonkit.HamonTheme;
+import rotp.core.client.ui.hamonkit.HamonThemes;
+import rotp.core.client.ui.hamonkit.HamonWindow;
+import rotp.core.client.ui.hamonkit.ModGroups;
 import rotp.core.client.ui.utils.HoverTip;
+import rotp.core.client.ui.utils.ScrollGrip;
 import rotp.core.client.ui.utils.SearchQuery;
 import rotp.core.config.client.screen.PaperKit;
+import rotp.core.core.JojoMod;
 import rotp.core.impl.stands.goldexperience.GoldExperienceBirthOrders;
+import rotp.core.impl.stands.goldexperience.GoldExperienceExtractGeneAbility;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformState;
+import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformVariants;
+import rotp.core.impl.stands.goldexperience.GoldExperienceLifeforms;
 import rotp.core.impl.stands.goldexperience.client.LifeformBudgetData;
 import rotp.core.impl.stands.goldexperience.client.LifeformBudgetSync;
 import rotp.core.impl.stands.goldexperience.client.LifeformBudgetView;
 import rotp.core.impl.stands.goldexperience.client.LifeformBudgetView.Fit;
-import rotp.core.impl.stands.goldexperience.client.LifeformClearButton;
-import rotp.core.impl.stands.goldexperience.client.LifeformFrame;
 import rotp.core.impl.stands.goldexperience.client.LifeformPointsMeter;
+import rotp.core.impl.stands.goldexperience.client.LifeformSlotIcon;
 import rotp.core.impl.stands.goldexperience.client.LifeformStandHead;
 import rotp.core.impl.stands.goldexperience.client.LifeformTileLook;
 import rotp.core.impl.stands.goldexperience.client.LifeformTooltip;
+import rotp.core.impl.stands.goldexperience.client.LifeformVariantsView;
 import rotp.core.network.c2s.ClGELifeformUiPacket;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.util.mc.entitysubtype.EntitySubtype;
+import rotp.core.util.mc.entitysubtype.SubtypeResourceLocation;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.systems.RenderSystem;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.Util;
+import net.minecraft.client.InputType;
+import net.minecraft.ResourceLocationException;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.gui.navigation.ScreenRectangle;
+import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.gui.screens.inventory.tooltip.BelowOrAboveWidgetTooltipPositioner;
-import net.minecraft.network.chat.CommonComponents;
+import net.minecraft.client.gui.screens.inventory.tooltip.DefaultTooltipPositioner;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
- * Choose Lifeform: the lifeforms Gold Experience has met, to pick the one Create Lifeform makes. On paper like the
- * lifeform menu beside it: 1.16's framed portraits in a grid or a list, each with its life points as an item's count; a
- * search with mod: words; the All / Favourites / New filters, and Genes once the user may draw on them. The meter under
- * the title shows the points held and what the chosen one would take. A choice is only sent with Done; holding the key
- * that opened it and letting go closes it, as before.
+ * Choose Lifeform in the Hamon window, as 1.16 drew its lifeform grid: the creatures met in slots, grouped under their
+ * mods (Minecraft first), each drawn as its model; above them the life points and the one chosen, and on the long bar
+ * the points held and what the one under the cursor would add. Tabs at the left: All, Favourites, New (marked while there
+ * are new ones) and Genes once the user may draw on them. A click or Enter chooses and closes; a kind with variants or a
+ * baby form first opens a strip of them under its row. A right click marks a favourite, or in the Genes tab deletes a
+ * gene at its second press. Holding the key that opened the window and letting go chooses the one under the cursor, as
+ * 1.16 did. The New marks go when the window closes; a birth order is saved as it changes.
  */
 public class GoldExperienceChooseLifeformScreen extends Screen implements ScreenLetsUseWASD {
     private static final String TEXT = "jojo_ripples.choose_lifeform.";
     private static final String POINTS = LifeformPointsMeter.TEXT;
-    private static final long TOOLTIP_DELAY_MILLIS = 350;
+    static final ResourceLocation LIFEFORM_CHOOSE = JojoMod.resLoc("textures/gui/lifeform_choose.png");
+    private static final ResourceLocation TEXT_FIELD = ResourceLocation.withDefaultNamespace("widget/text_field");
+    private static final ResourceLocation TEXT_FIELD_FOCUSED = ResourceLocation.withDefaultNamespace("widget/text_field_highlighted");
+    private static final int TOOLTIP_WRAP = 200;
+    /** Over the creatures' models (an item is drawn at 150): the marks and the Stand heads. */
+    private static final float MARKS_Z = 300F;
+    private static final int PITCH = GoldExperienceChooseLifeformLayout.PITCH;
+    private static final int SLOT = GoldExperienceChooseLifeformLayout.SLOT;
+    private static final String ITEM_KEY = "item:";
+    private static final String STRIP_KEY = "strip:";
+    private static final String LEAD_KEY = "lead:";
     private static String savedSearchFilter = "";
     private static FilterMode savedFilterMode = FilterMode.ALL;
     private static ViewMode savedViewMode = ViewMode.GRID;
 
     @Nullable private final ClientKey keyHeld;
     private final LifeformBudgetData data = new LifeformBudgetSync(PacketDistributor::sendToServer);
+    private LifeformVariantsView variants = LifeformVariantsView.NONE;
     private SearchQuery query = SearchQuery.parse(savedSearchFilter);
-    private List<EntitySubtype<?>> visibleChoices = List.of();
     // the kinds of the list in force (the kinds met, or in creative mode every kind), whatever the filter and the search
     private final Set<String> listedIds = new HashSet<>();
-    private List<LifeformBudgetData.Gene> visibleGenes = List.of();
-    @Nullable private String selectedLifeformId;
-    @Nullable private String selectedGeneId;
+    private List<ModGroups.Group<Choice>> groups = List.of();
+    private List<Choice> choices = List.of();
+    private HamonSlotGrid grid = HamonSlotGrid.of(new int[0], 0, 1, PITCH, PITCH, SLOT, null, 1);
+    private int cursor = -1;
+    @Nullable private String openKind;
+    private List<LifeformVariantsView.Variant> openVariants = List.of();
+    private boolean baby;
+    private double scroll;
+    private boolean revealCursor = true;
+    private int lastMouseX = Integer.MIN_VALUE;
+    private int lastMouseY = Integer.MIN_VALUE;
+    // after an arrow key the mouse has no say until it moves
+    private boolean keysMoved;
     private int ticksKeyHeld;
     private boolean holdsButton = true;
     private boolean holdMode;
-    private boolean selectionDirty;
-    private boolean geneSelectionDirty;
-    // what the server had when the window opened: a choice that differs is shown as not saved until Done
-    @Nullable private String savedLifeformId;
-    @Nullable private String savedGeneId;
-    // the birth slots' orders while changed and not yet saved by Done; kept across a rebuild
-    @Nullable private List<BirthOrder> stagedBirth;
-    @Nullable private ResourceLocation birthProfileId;
+    // a key GLFW knows only by its scancode cannot be asked whether it is down: it is while the input handler holds its
+    // press (the window opens inside that press; a release before the window ends it there, one after comes here)
+    private boolean scancodeLetGo;
     private int rosterRevision = -1;
-    private boolean revealChosen = true;
     private boolean genesButton;
     private boolean newButton;
     private final TwoPress deletePress = new TwoPress();
     private GoldExperienceChooseLifeformLayout layout;
-    @Nullable private GoldExperienceChooseLifeformList list;
-    @Nullable private PaperKit.Field searchBox;
-    @Nullable private LifeformClearButton clearSearchButton;
-    private final List<FilterButton> filterButtons = new ArrayList<>();
+    private HamonTheme theme = HamonThemes.neutral();
+    private List<FilterMode> tabs = List.of();
+    @Nullable private EditBox searchBox;
     private final List<ViewButton> viewButtons = new ArrayList<>();
-    @Nullable private PaperKit.Action favoriteButton;
-    @Nullable private PaperKit.Action clearNewButton;
-    @Nullable private PaperKit.Action deleteGeneButton;
-    @Nullable private PaperKit.Action cancelButton;
-    @Nullable private PaperKit.Action doneButton;
-    @Nullable private ScreenRectangle meterBox;
-    @Nullable private ScreenRectangle geneCountBox;
-    @Nullable private Object hoverTarget;
-    private long hoverSince;
-    private final HoverTip hoverTip = HoverTip.onPaper();
     private final List<BirthOrderSlot> birthSlots = new ArrayList<>();
     private final BirthOrderMenu birthMenu = new BirthOrderMenu();
+    private final HoverTip hoverTip = new HoverTip(0x100010, 0x5000FF, 0xFFFFFF);
+    private final ScrollGrip grip = new ScrollGrip(new ScrollGrip.Target() {
+        @Override
+        public double amount() {
+            return scroll;
+        }
+
+        @Override
+        public double max() {
+            return maxScroll();
+        }
+
+        @Override
+        public double viewport() {
+            return layout.viewport();
+        }
+
+        @Override
+        public void scrollTo(double amount) {
+            scroll = Mth.clamp(amount, 0, maxScroll());
+        }
+    }, HamonLayout.MIN_THUMB);
+
+    /** One slot: a kind of the list in force, or a gene. */
+    record Choice(String id, Component name, String namespace, @Nullable EntitySubtype<?> kind,
+            @Nullable LifeformBudgetData.Gene gene) {}
 
     enum FilterMode {
         ALL("jojo.ui.lifeform_ui_mode.all"),
@@ -134,8 +181,8 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         }
 
         /**
-         * The filters shown: New only with the kinds met (the creative list marks none new), the Genes tab only while the
-         * user may draw on genes.
+         * The tabs shown: New only with the kinds met (the creative list marks none new), Genes only while the user may
+         * draw on genes.
          */
         static List<FilterMode> shown(boolean genes, boolean newMarks) {
             List<FilterMode> shown = new ArrayList<>(4);
@@ -150,22 +197,23 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
             return List.copyOf(shown);
         }
 
-        /** The filter in force: Genes falls back to All once genes may not be used, New in the creative list. */
+        /** The tab in force: Genes falls back to All once genes may not be used, New in the creative list. */
         static FilterMode inForce(FilterMode saved, boolean genes, boolean newMarks) {
             return saved == GENES && !genes || saved == NEW && !newMarks ? ALL : saved;
         }
     }
 
+    /** The grid or the list, by 1.16's two buttons (lifeform_choose.png, 20 x 20 at v 68). */
     enum ViewMode {
-        GRID("jojo.ge_lifeform.view.grid", LifeformFrame.VIEW_GRID),
-        LIST("jojo.ge_lifeform.view.list", LifeformFrame.VIEW_LIST);
+        GRID("jojo.ge_lifeform.view.grid", 48),
+        LIST("jojo.ge_lifeform.view.list", 68);
 
         private final String translationKey;
-        private final ResourceLocation icon;
+        private final int u;
 
-        ViewMode(String translationKey, ResourceLocation icon) {
+        ViewMode(String translationKey, int u) {
             this.translationKey = translationKey;
-            this.icon = icon;
+            this.u = u;
         }
 
         Component label() {
@@ -189,203 +237,77 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         }
     }
 
-    Font font() {
-        return font;
-    }
-
     private boolean genesTab() {
         return savedFilterMode == FilterMode.GENES;
+    }
+
+    /** A window, not a wheel: the HUD stays as it is behind it. */
+    @Override
+    public boolean hidesSkillBar() {
+        return false;
     }
 
     @Override
     protected void init() {
         super.init();
+        theme = HamonThemes.current();
+        GoldExperienceLifeformState lifeforms = playerState();
+        if (variants == LifeformVariantsView.NONE && lifeforms != null && minecraft.level != null) {
+            variants = LifeformVariantsView.of(lifeforms, minecraft.level);
+        }
         StandPower power = minecraft.player != null ? StandPower.get(minecraft.player) : null;
         CommanderProfile profile = CreatureOrders.profile(GoldExperienceBirthOrders.profileIdOf(power));
-        layout = GoldExperienceChooseLifeformLayout.forScreen(width, height, profile != null && profile.birthOrderSlots() > 0);
+        int slots = profile != null ? profile.birthOrderSlots() : 0;
+        layout = GoldExperienceChooseLifeformLayout.forScreen(width, height, slots);
         genesButton = data.genesUsable();
         newButton = !data.creativeList();
         savedFilterMode = FilterMode.inForce(savedFilterMode, genesButton, newButton);
-        GoldExperienceLifeformState state = playerState();
-        if (!selectionDirty) {
-            selectedLifeformId = state != null && Minecraft.getInstance().level != null
-                    ? state.selectedOrFirstMetId(Minecraft.getInstance().level) : null;
-            savedLifeformId = selectedLifeformId;
-        }
-        if (!geneSelectionDirty) {
-            selectedGeneId = data.chosenGene();
-            savedGeneId = selectedGeneId;
-        }
-        filterButtons.clear();
+        tabs = FilterMode.shown(genesButton, newButton);
         viewButtons.clear();
         birthSlots.clear();
         birthMenu.close();
 
-        addSearchRow(profile, power);
-        if (layout.birthRow()) {
-            addBirthSlots(profile, power, layout.left(), layout.birthY(), layout.inner());
-        }
-        addFilterRow();
-        double scroll = list != null && list.genes() == genesTab() ? list.getScrollAmount() : 0;
-        int rows = genesTab() ? GoldExperienceChooseLifeformLayout.GENE_TILE_HEIGHT : GoldExperienceChooseLifeformLayout.LIST_ROW;
-        list = addRenderableWidget(new GoldExperienceChooseLifeformList(minecraft, this, layout.x() + 2, layout.listTop(),
-                layout.width() - 4, Math.max(rows, layout.listBottom() - layout.listTop()), savedViewMode == ViewMode.GRID,
-                genesTab()));
-        list.setScrollAmount(scroll);
-        addFooter();
-        updateChoiceButtons();
-    }
-
-    private void addSearchRow(@Nullable CommanderProfile profile, @Nullable StandPower power) {
-        int y = layout.searchY();
-        int right = layout.right();
-        // the birth orders its next lifeform is born with (創生後指令): a row of their own, or at the end of the search
-        // row when the window is too short for that row
-        boolean birthShown = profile != null && profile.birthOrderSlots() > 0 && !layout.birthRow();
-        int slots = birthShown ? profile.birthOrderSlots() : 0;
-        int birthWidth = birthShown ? Math.min(slots * Math.max(70, font.width(BirthOrderSlot.widest()) + 14),
-                layout.inner() * slots / (slots + 2)) : 0;
-        int clearRight = right - (birthShown ? birthWidth + GoldExperienceChooseLifeformLayout.GAP : 0);
-        int fieldRight = clearRight - PaperKit.CONTROL_HEIGHT - GoldExperienceChooseLifeformLayout.GAP;
         // added in the order Tab goes through them: the search first
-        searchBox = new PaperKit.Field(font, Component.translatable("jojo.ge_lifeform.search_field"));
+        searchBox = new EditBox(font, layout.barX() + 4, layout.bottomY() + 6, layout.searchWidth() - 18, 12,
+                searchBox, Component.translatable("jojo.ge_lifeform.search_field"));
+        searchBox.setBordered(false);
         searchBox.setMaxLength(80);
-        searchBox.setHint(Component.translatable("jojo_ripples.config.screen.search.hint")
-                .withColor(PaperKit.INK_FAINT & 0xFFFFFF));
-        searchBox.place(layout.left(), y, fieldRight - layout.left(), PaperKit.CONTROL_HEIGHT);
+        searchBox.setHint(Component.translatable("jojo.ge_lifeform.search_field").withStyle(ChatFormatting.DARK_GRAY));
         searchBox.setValue(savedSearchFilter);
         searchBox.setResponder(value -> {
             savedSearchFilter = value;
             query = SearchQuery.parse(value);
-            updateChoiceButtons();
+            refresh();
         });
         addRenderableWidget(searchBox);
-        clearSearchButton = addRenderableWidget(new LifeformClearButton(clearRight - PaperKit.CONTROL_HEIGHT, y,
-                Component.translatable(TEXT + "clear_search"), () -> {
-                    if (searchBox != null) {
-                        searchBox.setValue("");
-                    }
-                }));
-        if (birthShown) {
-            addBirthSlots(profile, power, clearRight + GoldExperienceChooseLifeformLayout.GAP, y, birthWidth);
+        for (ViewMode view : ViewMode.values()) {
+            viewButtons.add(addRenderableWidget(new ViewButton(layout.viewX()
+                    + view.ordinal() * (GoldExperienceChooseLifeformLayout.CONTROL + 2), layout.bottomY(), view)));
         }
+        if (slots > 0) {
+            addBirthSlots(profile, power, slots);
+        }
+        Box window = layout.window();
+        for (int i = 0; i < tabs.size(); i++) {
+            int tabX = HamonWindow.leftTabX(window);
+            addRenderableWidget(new FilterTab(tabX, HamonWindow.leftTabY(window, i), window.x() - tabX, tabs.get(i)));
+        }
+        refresh();
     }
 
-    private void addBirthSlots(CommanderProfile profile, @Nullable StandPower power, int x, int y, int width) {
+    private void addBirthSlots(CommanderProfile profile, @Nullable StandPower power, int count) {
         List<BirthOrderSlot> slots = new ArrayList<>();
-        if (!profile.id().equals(birthProfileId)) {
-            birthProfileId = profile.id();
-            stagedBirth = null;
-        }
-        List<BirthOrder> saved = stagedBirth != null ? stagedBirth : ClientBirthPresets.get(profile.id());
-        int count = profile.birthOrderSlots();
-        int gap = GoldExperienceChooseLifeformLayout.GAP;
-        int each = (width - (count - 1) * gap) / count;
+        ResourceLocation profileId = profile.id();
+        List<rotp.core.api.creature.BirthOrder> saved = ClientBirthPresets.get(profileId);
         for (int i = 0; i < count; i++) {
-            BirthOrderSlot slot = new BirthOrderSlot(x + i * (each + gap), y, each, PaperKit.CONTROL_HEIGHT,
-                    profile, power, slots, saved, birthMenu, () -> stagedBirth = BirthOrderSlot.orders(birthSlots));
+            BirthOrderSlot slot = new BirthOrderSlot(layout.birthSlotX(i, count), layout.bottomY(),
+                    layout.birthSlotWidth(i, count), GoldExperienceChooseLifeformLayout.CONTROL, profile, power, slots, saved,
+                    birthMenu, () -> BirthOrderSlot.save(profileId, BirthOrderSlot.orders(birthSlots)));
             slots.add(addRenderableWidget(slot));
             birthSlots.add(slot);
             // its variant chevron, shown at its right end while the order picked has variants
             addRenderableWidget(slot.variantButton());
         }
-    }
-
-    private void addFilterRow() {
-        int y = layout.filterY();
-        List<FilterMode> modes = FilterMode.shown(genesButton, newButton);
-        for (int i = 0; i < modes.size(); i++) {
-            filterButtons.add(addRenderableWidget(new FilterButton(layout.filterX(i, modes.size()), y,
-                    layout.filterWidth(i, modes.size()), modes.get(i))));
-        }
-        for (ViewMode view : ViewMode.values()) {
-            viewButtons.add(addRenderableWidget(new ViewButton(layout.viewButtonX(view == ViewMode.LIST), y, view)));
-        }
-    }
-
-    private void addFooter() {
-        Component favorite = Component.translatable("jojo_ripples.lifeform.favorite");
-        Component unfavorite = Component.translatable("jojo_ripples.lifeform.unfavorite");
-        Component clearNew = Component.translatable("jojo_ripples.lifeform.clear_new");
-        Component deleteGene = Component.translatable(POINTS + "genes.delete");
-        Component deleteAgain = Component.translatable(POINTS + "genes.delete.confirm");
-        int y = layout.buttonsY();
-        int lastY = layout.lastButtonsY();
-        int gap = GoldExperienceChooseLifeformLayout.GAP;
-        int favoriteWidth;
-        int clearNewWidth;
-        int cancelWidth;
-        int doneWidth;
-        if (layout.twoFooterRows()) {
-            favoriteWidth = clearNewWidth = cancelWidth = doneWidth = (layout.inner() - gap) / 2;
-        }
-        else {
-            favoriteWidth = Math.max(52, Math.max(font.width(favorite), font.width(unfavorite)) + 16);
-            clearNewWidth = Math.max(52, font.width(clearNew) + 16);
-            cancelWidth = Math.max(52, font.width(CommonComponents.GUI_CANCEL) + 16);
-            doneWidth = Math.max(52, font.width(CommonComponents.GUI_DONE) + 16);
-            int room = layout.inner() - 3 * gap - 6;
-            int needed = favoriteWidth + clearNewWidth + cancelWidth + doneWidth;
-            if (needed > room) {
-                favoriteWidth = clearNewWidth = cancelWidth = doneWidth = room / 4;
-            }
-        }
-        if (genesTab()) {
-            // in the Genes tab the left of the footer deletes the chosen gene, the second press confirming it
-            int deleteWidth = layout.twoFooterRows() ? favoriteWidth
-                    : Math.min(favoriteWidth + clearNewWidth, Math.max(52, Math.max(font.width(deleteGene), font.width(deleteAgain)) + 16));
-            deleteGeneButton = addRenderableWidget(new PaperKit.Action(layout.left(), y, deleteWidth, PaperKit.CONTROL_HEIGHT,
-                    deleteGene, this::deleteChosenGene));
-            favoriteButton = null;
-            clearNewButton = null;
-        }
-        else {
-            deleteGeneButton = null;
-            favoriteButton = addRenderableWidget(new PaperKit.Action(layout.left(), y, favoriteWidth, PaperKit.CONTROL_HEIGHT,
-                    favorite, () -> {
-                        if (selectedLifeformId != null) {
-                            toggleFavorite(selectedLifeformId);
-                        }
-                    }));
-            clearNewButton = addRenderableWidget(new PaperKit.Action(layout.left() + favoriteWidth + gap, y, clearNewWidth,
-                    PaperKit.CONTROL_HEIGHT, clearNew, () -> {
-                        GoldExperienceLifeformState currentState = playerState();
-                        if (currentState != null) {
-                            PacketDistributor.sendToServer(ClGELifeformUiPacket.clearUnseen());
-                            currentState.clearNewUnseenLifeformsFromSync();
-                            updateChoiceButtons();
-                        }
-                    }));
-        }
-        int right = layout.right();
-        cancelButton = addRenderableWidget(new PaperKit.Action(right - doneWidth - gap - cancelWidth, lastY, cancelWidth,
-                PaperKit.CONTROL_HEIGHT, CommonComponents.GUI_CANCEL, this::onClose));
-        doneButton = addRenderableWidget(new PaperKit.Action(right - doneWidth, lastY, doneWidth, PaperKit.CONTROL_HEIGHT,
-                CommonComponents.GUI_DONE, this::done));
-    }
-
-    // the choice goes before CLOSE (sent in removed()): the server takes a gene only while the window is open
-    private void done() {
-        boolean geneListed = selectedGeneId != null && data.genes().stream().anyMatch(gene -> gene.id().equals(selectedGeneId));
-        GoldExperienceLifeformSelection.done(genesTab(), selectedLifeformId, listed(selectedLifeformId), selectedGeneId,
-                geneListed, playerState(), PacketDistributor::sendToServer);
-        if (stagedBirth != null && birthProfileId != null) {
-            BirthOrderSlot.save(birthProfileId, stagedBirth);
-        }
-        onClose();
-    }
-
-    /** Whether the window holds a choice Done would save: a kind or gene other than the server's, or changed birth orders. */
-    private boolean pending() {
-        boolean choice = genesTab() ? geneSelectionDirty && !Objects.equals(selectedGeneId, savedGeneId)
-                : selectionDirty && !Objects.equals(selectedLifeformId, savedLifeformId);
-        return choice || stagedBirth != null && birthProfileId != null
-                && !stagedBirth.equals(ClientBirthPresets.get(birthProfileId));
-    }
-
-    /** The header's "Selected:" words, or "Not saved:" while Done would still save the choice. */
-    static String selectedKey(boolean pending) {
-        return pending ? "jojo_ripples.lifeform.selected.pending" : "jojo_ripples.lifeform.selected";
     }
 
     @Override
@@ -394,10 +316,130 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         GoldExperienceLifeformSelection.open(PacketDistributor::sendToServer);
     }
 
+    // whatever closes the window: the New marks go, as 1.16's did, then CLOSE
     @Override
     public void removed() {
+        GoldExperienceLifeformState state = playerState();
+        if (state != null && state.hasAnyNewUnseenLifeforms()) {
+            PacketDistributor.sendToServer(ClGELifeformUiPacket.clearUnseen());
+            state.clearNewUnseenLifeformsFromSync();
+        }
         GoldExperienceLifeformSelection.close(PacketDistributor::sendToServer);
         super.removed();
+    }
+
+    // -- the choices
+
+    private void refresh() {
+        String cursorId = cursorKey();
+        GoldExperienceLifeformState state = playerState();
+        List<Choice> shown = new ArrayList<>();
+        if (genesTab()) {
+            for (LifeformBudgetData.Gene gene : data.genes()) {
+                if (shown(gene)) {
+                    shown.add(new Choice(gene.id(), geneName(gene), SearchQuery.namespace(gene.kindId()), kindOf(gene.kindId()),
+                            gene));
+                }
+            }
+            groups = shown.isEmpty() ? List.of() : List.of(new ModGroups.Group<>("", "", List.copyOf(shown)));
+        }
+        else if (state != null && minecraft.level != null) {
+            List<EntitySubtype<?>> listed = state.visibleLifeforms(minecraft.level);
+            refreshListed(state, listed);
+            for (EntitySubtype<?> kind : listed) {
+                String id = kind.getId().toString();
+                String name = kind.getDescription().getString();
+                if (filterModeMatches(state, id) && kindMatches(query, name, id)) {
+                    shown.add(new Choice(id, kind.getDescription(), SearchQuery.namespace(id), kind, null));
+                }
+            }
+            groups = ModGroups.byMod(shown, Choice::namespace, ModGroups::modName);
+        }
+        else {
+            groups = List.of();
+        }
+        List<Choice> ordered = new ArrayList<>();
+        groups.forEach(group -> ordered.addAll(group.items()));
+        choices = List.copyOf(ordered);
+        if (openKind != null && (genesTab() || choices.stream().noneMatch(choice -> choice.id().equals(openKind)))) {
+            openKind = null;
+        }
+        rebuildGrid();
+        cursor = cursorId != null ? cellOf(cursorId) : -1;
+        if (cursor < 0 && revealCursor) {
+            String chosen = genesTab() ? data.chosenGene() : state != null ? state.selectedLifeformId() : null;
+            cursor = chosen != null ? grid.cell(HamonSlotGrid.Kind.ITEM, indexOf(chosen)) : -1;
+        }
+        scroll = Mth.clamp(scroll, 0, maxScroll());
+        if (revealCursor && cursor >= 0) {
+            reveal(cursor);
+            revealCursor = false;
+        }
+    }
+
+    private void rebuildGrid() {
+        int[] sizes = groups.stream().mapToInt(group -> group.items().size()).toArray();
+        boolean list = savedViewMode == ViewMode.LIST;
+        int columns = list ? 1 : layout.columns();
+        HamonSlotGrid.Strip strip = null;
+        int owner = openKind != null ? indexOf(openKind) : -1;
+        if (owner >= 0) {
+            boolean babyForm = variants.hasBaby(openKind);
+            openVariants = variants.variants(openKind);
+            strip = new HamonSlotGrid.Strip(owner, Math.max(1, openVariants.size()),
+                    babyForm ? GoldExperienceChooseLifeformLayout.TOGGLE_CELLS : 0);
+        }
+        else {
+            openKind = null;
+            openVariants = List.of();
+        }
+        grid = HamonSlotGrid.of(sizes, GoldExperienceChooseLifeformLayout.HEADING, columns, PITCH, PITCH, SLOT, strip,
+                layout.columns());
+    }
+
+    // the cursor's place by what it is on, to find it again in a new grid
+    @Nullable
+    private String cursorKey() {
+        if (cursor < 0 || cursor >= grid.cells()) {
+            return null;
+        }
+        int index = grid.index(cursor);
+        return cellKey(grid.kind(cursor), index, index < choices.size() ? choices.get(index).id() : null);
+    }
+
+    /** A cell's key: what kind of cell and which; a kind's or a gene's id never reads as a form's place. */
+    @Nullable
+    static String cellKey(HamonSlotGrid.Kind kind, int index, @Nullable String id) {
+        return switch (kind) {
+            case ITEM -> id != null ? ITEM_KEY + id : null;
+            case STRIP -> STRIP_KEY + index;
+            case LEAD -> LEAD_KEY;
+        };
+    }
+
+    private int cellOf(String key) {
+        return cellOf(grid, key, this::indexOf);
+    }
+
+    /** The cell of a {@link #cellKey} in this grid, -1 where it is gone; {@code indexOf} finds a choice by its id. */
+    static int cellOf(HamonSlotGrid grid, String key, ToIntFunction<String> indexOf) {
+        if (key.startsWith(ITEM_KEY)) {
+            int index = indexOf.applyAsInt(key.substring(ITEM_KEY.length()));
+            return index >= 0 ? grid.cell(HamonSlotGrid.Kind.ITEM, index) : -1;
+        }
+        if (key.startsWith(STRIP_KEY)) {
+            return grid.cell(HamonSlotGrid.Kind.STRIP, Integer.parseInt(key.substring(STRIP_KEY.length())));
+        }
+        return key.equals(LEAD_KEY) ? grid.cell(HamonSlotGrid.Kind.LEAD, 0) : -1;
+    }
+
+    private int indexOf(String id) {
+        for (int i = 0; i < choices.size(); i++) {
+            if (choices.get(i).id().equals(id)) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     /** Whether the kind is one of the list in force: only such a kind is chosen, made a favourite or sent. */
@@ -411,90 +453,80 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         rosterRevision = state.rosterRevision();
     }
 
-    private void deleteChosenGene() {
-        if (selectedGeneId != null && deletePress.press(selectedGeneId, Util.getMillis())) {
-            data.deleteGene(selectedGeneId);
-            selectedGeneId = null;
-            geneSelectionDirty = true;
+    private static boolean filterModeMatches(GoldExperienceLifeformState state, String id) {
+        return switch (savedFilterMode) {
+            case ALL, GENES -> true;
+            case FAVORITES -> state.isFavorite(id);
+            case NEW -> state.isNewUnseen(id);
+        };
+    }
+
+    /** A kind by its name, its id and its mod (mod:, by the name its group shows); the same words as every list of the menu. */
+    static boolean kindMatches(SearchQuery query, String name, String id) {
+        return query.isEmpty() || query.matchesId(name, id, ModGroups.modName(SearchQuery.namespace(id)));
+    }
+
+    /** A gene by its creature's name, its kind's name and id, its mod, and its Stand's name. */
+    static boolean geneMatches(SearchQuery query, String name, String kindName, String kindId, @Nullable String standName) {
+        if (query.isEmpty()) {
+            return true;
         }
-        updateChoiceButtons();
+        String modName = ModGroups.modName(SearchQuery.namespace(kindId));
+        return standName != null ? query.matchesId(name, kindId, modName, kindName, standName)
+                : query.matchesId(name, kindId, modName, kindName);
     }
 
-    private void setFilterMode(FilterMode filterMode) {
-        if (savedFilterMode == filterMode) {
-            return;
-        }
-        boolean tabChanges = (filterMode == FilterMode.GENES) != genesTab();
-        savedFilterMode = filterMode;
-        deletePress.reset();
-        if (tabChanges) {
-            // the genes are another list, with taller tiles and their own footer
-            list = null;
-            revealChosen = true;
-            rebuildWidgets();
-        }
-        else {
-            updateChoiceButtons();
-        }
+    private boolean shown(LifeformBudgetData.Gene gene) {
+        EntitySubtype<?> kind = kindOf(gene.kindId());
+        String kindName = kind != null ? kind.getDescription().getString() : "";
+        String standName = gene.standId() != null ? LifeformStandHead.name(gene.standId()).getString() : null;
+        return geneMatches(query, gene.name().getString(), kindName, gene.kindId(), standName);
     }
 
-    void choose(GoldExperienceChooseLifeformList.Cell cell) {
-        if (cell.gene != null) {
-            selectedGeneId = cell.id;
-            geneSelectionDirty = true;
-            deletePress.reset();
-        }
-        else {
-            selectedLifeformId = cell.id;
-            selectionDirty = true;
-        }
-        updateChoiceButtons();
-    }
-
-    boolean isChosen(GoldExperienceChooseLifeformList.Cell cell) {
-        return cell.id.equals(cell.gene != null ? selectedGeneId : selectedLifeformId);
-    }
-
-    boolean isFavorite(String lifeformId) {
-        GoldExperienceLifeformState state = playerState();
-        return state != null && state.isFavorite(lifeformId);
-    }
-
-    boolean isNew(String lifeformId) {
-        GoldExperienceLifeformState state = playerState();
-        return state != null && state.isNewUnseen(lifeformId);
-    }
-
-    private int points(GoldExperienceChooseLifeformList.Cell cell) {
-        return cell.gene != null ? cell.gene.points() : data.points(cell.id);
-    }
-
-    private Fit fit(GoldExperienceChooseLifeformList.Cell cell) {
-        if (cell.gene != null) {
-            return LifeformTileLook.fit(data.budget(), cell.gene.points(), cell.gene.humanoid(), data.makesHumanoids());
-        }
-        return LifeformTileLook.fit(data.budget(), data.points(cell.id), data.humanoid(cell.id), data.makesHumanoids());
-    }
-
-    /** How a choice looks; {@code cursor}: under the mouse or the keyboard. */
-    LifeformTileLook look(GoldExperienceChooseLifeformList.Cell cell, boolean cursor) {
-        return LifeformTileLook.of(fit(cell), points(cell), isChosen(cell), cursor, cell.gene == null && isNew(cell.id));
-    }
-
-    /** A list row's "12 points", or a humanoid's "Requiem only · 3 points"; null when there is nothing to say. */
     @Nullable
-    MutableComponent rowPoints(GoldExperienceChooseLifeformList.Cell cell) {
-        int points = points(cell);
-        MutableComponent text = points > 0 ? LifeformPointsMeter.points(points) : null;
-        if (fit(cell) == Fit.HUMANOID) {
-            MutableComponent words = Component.translatable(POINTS + "status.humanoid");
-            return text != null ? words.append(" · ").append(text) : words;
+    private static EntitySubtype<?> kindOf(String kindId) {
+        try {
+            return EntitySubtype.getSubtype(new SubtypeResourceLocation(kindId));
         }
-        return text;
+        catch (ResourceLocationException notAnId) {
+            return null;
+        }
     }
 
-    int rowPointsColor(GoldExperienceChooseLifeformList.Cell cell) {
-        return fit(cell).paperColor();
+    @Nullable
+    private static GoldExperienceLifeformState playerState() {
+        return Minecraft.getInstance().player != null
+                ? GoldExperienceLifeformState.get(Minecraft.getInstance().player)
+                : null;
+    }
+
+    private int points(Choice choice) {
+        return choice.gene() != null ? choice.gene().points() : data.points(choice.id());
+    }
+
+    private Fit fit(Choice choice) {
+        if (choice.gene() != null) {
+            return LifeformTileLook.fit(data.budget(), choice.gene().points(), choice.gene().humanoid(), data.makesHumanoids());
+        }
+        return LifeformTileLook.fit(data.budget(), data.points(choice.id()), data.humanoid(choice.id()), data.makesHumanoids());
+    }
+
+    private boolean isChosen(Choice choice) {
+        if (choice.gene() != null) {
+            return choice.id().equals(data.chosenGene());
+        }
+        GoldExperienceLifeformState state = playerState();
+        return state != null && choice.id().equals(state.selectedLifeformId());
+    }
+
+    private boolean isFavorite(String id) {
+        GoldExperienceLifeformState state = playerState();
+        return state != null && state.isFavorite(id);
+    }
+
+    private boolean isNew(String id) {
+        GoldExperienceLifeformState state = playerState();
+        return state != null && state.isNewUnseen(id);
     }
 
     /** "Coco Jumbo Turtle (gene)". */
@@ -507,9 +539,118 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         return Component.translatable(POINTS + "gene.seconds", Math.max(0L, ticks) / 20L);
     }
 
-    /** The time icon and a copy's time limit, under a gene's tile. */
-    static Component timeLimit(LifeformBudgetData.Gene gene) {
-        return Component.literal(IconSymbols.TIME + " ").append(seconds(gene.timeLimitTicks()));
+    // -- choosing
+
+    /** A click or Enter on a cell: a kind with forms opens (or folds) its strip; anything else is chosen. */
+    private void activate(int cell, double mouseX) {
+        if (cell < 0 || cell >= grid.cells()) {
+            return;
+        }
+        switch (grid.kind(cell)) {
+            case ITEM -> {
+                Choice choice = choices.get(grid.index(cell));
+                if (choice.gene() == null && variants.expands(choice.id())) {
+                    toggleStrip(choice.id());
+                }
+                else {
+                    choose(choice);
+                }
+            }
+            case STRIP -> {
+                int index = grid.index(cell);
+                Choice owner = openKind != null ? choices.get(indexOf(openKind)) : null;
+                if (owner != null) {
+                    chooseForm(owner, index < openVariants.size() ? openVariants.get(index).id() : null, baby);
+                }
+            }
+            case LEAD -> {
+                double half = grid.x(cell) + grid.width(cell) / 2.0;
+                baby = Double.isNaN(mouseX) ? !baby : mouseX - layout.gridLeft() >= half;
+            }
+        }
+    }
+
+    private void toggleStrip(String kindId) {
+        boolean opening = !kindId.equals(openKind);
+        openKind = opening ? kindId : null;
+        GoldExperienceLifeformVariants.Selection chosen = opening ? chosenForm(kindId) : null;
+        baby = chosen != null && chosen.baby();
+        String cursorId = cursorKey();
+        rebuildGrid();
+        cursor = cursorId != null ? cellOf(cursorId) : -1;
+        if (opening && grid.stripOpen()) {
+            int ownerTop = grid.y(grid.cell(HamonSlotGrid.Kind.ITEM, indexOf(kindId)));
+            scroll = HamonSlotGrid.reveal(ownerTop, grid.stripBottom(), scroll, layout.viewport());
+        }
+        scroll = Mth.clamp(scroll, 0, maxScroll());
+    }
+
+    // one click per pick: the form goes with the kind, and the window closes
+    private void chooseForm(Choice owner, @Nullable String variantId, boolean asBaby) {
+        GoldExperienceLifeformSelection.form(owner.id(), listed(owner.id()), variantId, asBaby, playerState(),
+                PacketDistributor::sendToServer);
+        onClose();
+    }
+
+    // the form the user's state keeps for this kind, while it is the kind chosen
+    @Nullable
+    private GoldExperienceLifeformVariants.Selection chosenForm(String kindId) {
+        GoldExperienceLifeformState state = playerState();
+        return state != null && kindId.equals(state.selectedLifeformId()) ? state.selectedVariant(kindId) : null;
+    }
+
+    // the choice goes before CLOSE (sent in removed()): the server takes a gene only while the window is open
+    private void choose(Choice choice) {
+        if (choice.gene() != null) {
+            GoldExperienceLifeformSelection.done(true, null, false, choice.id(),
+                    data.genes().stream().anyMatch(gene -> gene.id().equals(choice.id())), playerState(),
+                    PacketDistributor::sendToServer);
+        }
+        else {
+            GoldExperienceLifeformSelection.done(false, choice.id(), listed(choice.id()), null, false, playerState(),
+                    PacketDistributor::sendToServer);
+        }
+        onClose();
+    }
+
+    private void toggleFavorite(String lifeformId) {
+        GoldExperienceLifeformState state = playerState();
+        if (state == null || !listed(lifeformId)) {
+            return;
+        }
+        boolean favorite = !state.isFavorite(lifeformId);
+        PacketDistributor.sendToServer(favorite ? ClGELifeformUiPacket.addFavorite(lifeformId)
+                : ClGELifeformUiPacket.removeFavorite(lifeformId));
+        state.setFavoriteFromSync(lifeformId, favorite);
+        if (savedFilterMode == FilterMode.FAVORITES) {
+            refresh();
+        }
+    }
+
+    private void deletePress(String geneId) {
+        if (deletePress.press(geneId, Util.getMillis())) {
+            data.deleteGene(geneId);
+            refresh();
+        }
+    }
+
+    private void setFilterMode(FilterMode filterMode) {
+        if (savedFilterMode == filterMode) {
+            return;
+        }
+        savedFilterMode = filterMode;
+        deletePress.reset();
+        openKind = null;
+        scroll = 0;
+        cursor = -1;
+        revealCursor = true;
+        refresh();
+    }
+
+    private void setViewMode(ViewMode view) {
+        savedViewMode = view;
+        revealCursor = true;
+        refresh();
     }
 
     @Override
@@ -525,23 +666,12 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         }
         if (data.genesUsable() != genesButton || data.creativeList() == newButton) {
             // the Genes tab comes with the highest Resolve and goes when it is lost; New goes with the kinds met
-            savedFilterMode = FilterMode.inForce(savedFilterMode, data.genesUsable(), !data.creativeList());
-            list = null;
             rebuildWidgets();
             return;
         }
         GoldExperienceLifeformState state = playerState();
-        if (state != null && rosterRevision != state.rosterRevision() && minecraft.level != null) {
-            refreshListed(state, state.visibleLifeforms(minecraft.level));
-            if (!selectionDirty || !listed(selectedLifeformId)) {
-                selectedLifeformId = null;
-                selectionDirty = false;
-                revealChosen = true;
-            }
-            updateChoiceButtons();
-        }
-        else if (genesTab()) {
-            updateChoiceButtons();
+        if (genesTab() || state != null && rosterRevision != state.rosterRevision()) {
+            refresh();
         }
     }
 
@@ -549,338 +679,608 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         if (keyHeld == null) {
             return false;
         }
-
         InputConstants.Key vanillaKey = keyHeld.getVanillaKey();
         long window = Minecraft.getInstance().getWindow().getWindow();
         return switch (vanillaKey.getType()) {
             case MOUSE -> GLFW.glfwGetMouseButton(window, vanillaKey.getValue()) == GLFW.GLFW_PRESS;
             case KEYSYM -> GLFW.glfwGetKey(window, vanillaKey.getValue()) == GLFW.GLFW_PRESS;
-            case SCANCODE -> false;
+            case SCANCODE -> !scancodeLetGo && minecraft.isWindowActive() && InputHandler.getInstance().isHeld(keyHeld, null);
         };
     }
 
-    private void updateChoiceButtons() {
-        GoldExperienceLifeformState state = playerState();
-        if (genesTab()) {
-            List<LifeformBudgetData.Gene> library = data.genes();
-            visibleGenes = library.stream().filter(this::shown).toList();
-            if (selectedGeneId != null && library.stream().noneMatch(gene -> gene.id().equals(selectedGeneId))) {
-                selectedGeneId = null;
+    // 1.16: letting go of the held key chooses the one under the cursor (a kind with forms as it is, a form as it is shown);
+    // with the birth menu open it chooses nothing and the window stays
+    private void chooseCursorAndClose() {
+        if (birthMenu.isOpen()) {
+            holdMode = false;
+            return;
+        }
+        if (cursor >= 0 && cursor < grid.cells()) {
+            switch (grid.kind(cursor)) {
+                case ITEM -> {
+                    choose(choices.get(grid.index(cursor)));
+                    return;
+                }
+                case STRIP -> {
+                    if (openKind != null) {
+                        int index = grid.index(cursor);
+                        String variantId = index < openVariants.size() ? openVariants.get(index).id() : null;
+                        chooseForm(choices.get(indexOf(openKind)), variantId, baby);
+                        return;
+                    }
+                }
+                case LEAD -> {
+                }
             }
         }
-        else if (state != null && Minecraft.getInstance().level != null) {
-            List<EntitySubtype<?>> listed = state.visibleLifeforms(Minecraft.getInstance().level);
-            refreshListed(state, listed);
-            visibleChoices = filterChoices(listed, state);
-        }
-        else {
-            visibleChoices = List.of();
-        }
-        if (selectedLifeformId == null && state != null && Minecraft.getInstance().level != null) {
-            selectedLifeformId = state.selectedOrFirstMetId(Minecraft.getInstance().level);
-        }
-        if (list != null) {
-            String chosen = genesTab() ? selectedGeneId : selectedLifeformId;
-            if (genesTab()) {
-                list.showGenes(visibleGenes);
+        onClose();
+    }
+
+    /**
+     * The cursor after the pointer: the cell under it; off the slots it stays, but while the key is held for the choice it
+     * is none, as letting go there chooses nothing.
+     */
+    static int pointerCursor(int cursor, int underPointer, boolean holdMode) {
+        return underPointer >= 0 || holdMode ? underPointer : cursor;
+    }
+
+    // -- scrolling
+
+    private double maxScroll() {
+        return Math.max(0, grid.height() - layout.viewport());
+    }
+
+    // a group's first row comes into sight with its heading
+    private void reveal(int cell) {
+        int top = grid.y(cell);
+        for (int group = 0; group < grid.groups(); group++) {
+            if (grid.headingY(group) + GoldExperienceChooseLifeformLayout.HEADING == top) {
+                top = grid.headingY(group);
             }
-            else {
-                list.show(visibleChoices);
-            }
-            if (revealChosen && chosen != null) {
-                list.reveal(chosen);
-                revealChosen = false;
-            }
         }
-
-        boolean hasSelectedMet = state != null && listed(selectedLifeformId);
-        if (doneButton != null) {
-            doneButton.active = genesTab() ? selectedGeneId != null : hasSelectedMet;
-        }
-        if (favoriteButton != null) {
-            favoriteButton.active = hasSelectedMet;
-            boolean favorite = hasSelectedMet && state.isFavorite(selectedLifeformId);
-            favoriteButton.setMessage(Component.translatable(favorite
-                    ? "jojo_ripples.lifeform.unfavorite"
-                    : "jojo_ripples.lifeform.favorite"));
-        }
-        if (clearNewButton != null) {
-            clearNewButton.active = state != null && state.hasAnyNewUnseenLifeforms();
-        }
-        if (deleteGeneButton != null) {
-            deleteGeneButton.active = selectedGeneId != null;
-            boolean armed = selectedGeneId != null && deletePress.armed(selectedGeneId, Util.getMillis());
-            deleteGeneButton.setMessage(Component.translatable(POINTS + (armed ? "genes.delete.confirm" : "genes.delete")));
-        }
-        if (clearSearchButton != null) {
-            clearSearchButton.active = searchBox != null && !searchBox.getValue().isEmpty();
-        }
-        for (FilterButton button : filterButtons) {
-            boolean on = button.mode == savedFilterMode;
-            button.setPressed(on);
-            button.active = !on;
-        }
-        for (ViewButton button : viewButtons) {
-            boolean on = button.view == savedViewMode;
-            button.setPressed(on);
-            button.active = !on;
-        }
+        scroll = Mth.clamp(HamonSlotGrid.reveal(top, grid.y(cell) + SLOT, scroll, layout.viewport()), 0, maxScroll());
     }
 
-    private List<EntitySubtype<?>> filterChoices(List<EntitySubtype<?>> choices, GoldExperienceLifeformState state) {
-        return choices.stream()
-                .filter(choice -> filterModeMatches(state, choice))
-                .filter(choice -> kindMatches(query, choice.getDescription().getString(), choice.getId().toString()))
-                .toList();
+    private boolean overGrid(double mouseX, double mouseY) {
+        return mouseX >= layout.gridLeft() - 2 && mouseX < layout.gridLeft() + layout.gridWidth() + 2
+                && mouseY >= layout.gridTop() && mouseY < layout.gridBottom();
     }
 
-    private static boolean filterModeMatches(GoldExperienceLifeformState state, EntitySubtype<?> choice) {
-        String id = choice.getId().toString();
-        return switch (savedFilterMode) {
-            case ALL, GENES -> true;
-            case FAVORITES -> state.isFavorite(id);
-            case NEW -> state.isNewUnseen(id);
-        };
-    }
-
-    /** A kind by its name, its id and its mod (mod:); the same words as every list of the menu. */
-    static boolean kindMatches(SearchQuery query, String name, String id) {
-        return query.isEmpty() || query.matchesId(name, id, SearchQuery.modName(SearchQuery.namespace(id)));
-    }
-
-    /** A gene by its creature's name, its kind's name and id, its mod, and its Stand's name. */
-    static boolean geneMatches(SearchQuery query, String name, String kindName, String kindId, @Nullable String standName) {
-        if (query.isEmpty()) {
-            return true;
+    private int cellAt(double mouseX, double mouseY) {
+        if (!overGrid(mouseX, mouseY)) {
+            return -1;
         }
-        String modName = SearchQuery.modName(SearchQuery.namespace(kindId));
-        return standName != null ? query.matchesId(name, kindId, modName, kindName, standName)
-                : query.matchesId(name, kindId, modName, kindName);
-    }
-
-    private boolean shown(LifeformBudgetData.Gene gene) {
-        EntitySubtype<?> kind = kindOf(gene);
-        String kindName = kind != null ? kind.getDescription().getString() : "";
-        String standName = gene.standId() != null ? LifeformStandHead.name(gene.standId()).getString() : null;
-        return geneMatches(query, gene.name().getString(), kindName, gene.kindId(), standName);
-    }
-
-    @Nullable
-    private static EntitySubtype<?> kindOf(LifeformBudgetData.Gene gene) {
-        try {
-            return EntitySubtype.getSubtype(new rotp.core.util.mc.entitysubtype.SubtypeResourceLocation(gene.kindId()));
+        // a list row is the whole row's width for the pointer
+        int cell = grid.at(mouseX - layout.gridLeft(), mouseY - layout.gridTop() + scroll, PITCH, PITCH);
+        if (cell < 0 && savedViewMode == ViewMode.LIST) {
+            cell = grid.at(1, mouseY - layout.gridTop() + scroll, PITCH, PITCH);
+            return cell >= 0 && grid.kind(cell) == HamonSlotGrid.Kind.ITEM ? cell : -1;
         }
-        catch (RuntimeException notAnId) {
-            return null;
-        }
+        return cell;
     }
 
-    @Nullable
-    private static GoldExperienceLifeformState playerState() {
-        return Minecraft.getInstance().player != null
-                ? GoldExperienceLifeformState.get(Minecraft.getInstance().player)
-                : null;
-    }
+    // -- drawing
 
     @Override
     public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         super.renderBackground(graphics, mouseX, mouseY, partialTick);
-        graphics.blitSprite(PaperKit.WINDOW, layout.x(), layout.y(), layout.width(), layout.height());
+        Box window = layout.window();
+        HamonWindow.inside(graphics, theme, layout.inside());
+        renderTopLine(graphics);
+        renderGrid(graphics);
+        renderSearchField(graphics, mouseX, mouseY);
+        HamonWindow.frame(graphics, theme, window);
+        renderTabs(graphics);
+        HamonWindow.title(graphics, font, title, window);
+        if (data.creativeList()) {
+            // on the frame beside the title, in its grey
+            String creative = PaperKit.oneLine(font, Component.translatable(POINTS + "creative").getString(),
+                    window.width() / 2 - HamonLayout.TITLE_X);
+            graphics.drawString(font, creative, window.right() - HamonLayout.TITLE_X - font.width(creative),
+                    window.y() + HamonLayout.TITLE_Y, 0xFF000000 | HamonTheme.TITLE, false);
+        }
     }
 
     @Override
     public void render(GuiGraphics gui, int mouseX, int mouseY, float partialTick) {
+        boolean moved = mouseX != lastMouseX || mouseY != lastMouseY;
+        if (moved) {
+            lastMouseX = mouseX;
+            lastMouseY = mouseY;
+            keysMoved = false;
+        }
+        // held for the choice, the cursor follows the pointer each frame, the grid scrolling under it too
+        if (!birthMenu.isOpen() && !keysMoved && (moved || holdMode)) {
+            cursor = pointerCursor(cursor, cellAt(mouseX, mouseY), holdMode);
+        }
         super.render(gui, mouseX, mouseY, partialTick);
-        renderHeader(gui);
-        renderEmptyMessage(gui);
-        renderFooterText(gui);
-        renderTooltips(gui, mouseX, mouseY);
+        if (!birthMenu.isOpen()) {
+            renderTooltips(gui, mouseX, mouseY);
+        }
         for (BirthOrderSlot slot : birthSlots) {
             slot.offerHoverTips(hoverTip, mouseX, mouseY);
         }
         hoverTip.render(gui, font, mouseX, mouseY);
-        birthMenu.render(gui, font, mouseX, mouseY);
+        birthMenu.render(gui, font, theme, mouseX, mouseY);
         if (!holdsButton && holdMode) {
-            onClose();
+            chooseCursorAndClose();
         }
     }
 
-    // what the header says of the chosen one: its name, the points it takes and how it stands, or null for none
-    private record Chosen(Component name, int points, Fit fit) {}
+    // "Life points 7 / 12" at the bar's left, "Wolf", the chosen one, at its right; the bar: the points held, and what the one
+    // under the cursor would add when it fits
+    private void renderTopLine(GuiGraphics graphics) {
+        LifeformBudgetView budget = data.budget();
+        int y = layout.textY();
+        int left = layout.barX();
+        int leftEnd = left;
+        if (budget.known()) {
+            leftEnd = HamonWindow.text(graphics, font, theme, LifeformPointsMeter.label(), left, y, theme.text) + 4;
+            leftEnd = HamonWindow.text(graphics, font, theme, LifeformPointsMeter.amount(budget), leftEnd, y,
+                    budget.over() ? theme.bad : theme.text);
+        }
+        Component chosen = chosenName();
+        if (chosen != null) {
+            Component prefix = Component.translatable("jojo_ripples.lifeform.selected", "");
+            int prefixWidth = font.width(prefix);
+            int room = layout.barRight() - leftEnd - 8 - prefixWidth;
+            if (room >= 16) {
+                String name = PaperKit.oneLine(font, chosen.getString(), room);
+                int x = layout.barRight() - font.width(name) - prefixWidth;
+                HamonWindow.text(graphics, font, theme, prefix, x, y, theme.text);
+                HamonWindow.text(graphics, font, theme, Component.literal(name), x + prefixWidth, y, theme.heading);
+            }
+        }
+        float full = budget.known() ? Math.min(1F, (float) budget.used() / budget.cap()) : 0F;
+        float part = 0F;
+        Choice preview = previewChoice();
+        if (preview != null && budget.known() && fit(preview) == Fit.FITS) {
+            part = (float) points(preview) / budget.cap();
+        }
+        HamonWindow.longBar(graphics, theme, layout.barX(), layout.barY(), layout.barUnits(), full, part);
+    }
 
     @Nullable
-    private Chosen chosen() {
+    private Component chosenName() {
         if (genesTab()) {
-            LifeformBudgetData.Gene gene = data.genes().stream().filter(g -> g.id().equals(selectedGeneId)).findFirst()
+            String id = data.chosenGene();
+            return data.genes().stream().filter(gene -> gene.id().equals(id)).findFirst().map(GoldExperienceChooseLifeformScreen::geneName)
                     .orElse(null);
-            if (gene == null) {
-                return null;
-            }
-            return new Chosen(geneName(gene), gene.points(),
-                    LifeformTileLook.fit(data.budget(), gene.points(), gene.humanoid(), data.makesHumanoids()));
         }
         GoldExperienceLifeformState state = playerState();
-        if (state == null || !state.hasAnyMetLifeforms() || selectedLifeformId == null) {
+        String id = state != null ? state.selectedLifeformId() : null;
+        return id != null && listed(id) ? GoldExperienceLifeforms.displayName(id) : null;
+    }
+
+    // the one the bar previews: under the cursor, or the kind whose strip is open
+    @Nullable
+    private Choice previewChoice() {
+        if (cursor < 0 || cursor >= grid.cells()) {
             return null;
         }
-        return new Chosen(rotp.core.impl.stands.goldexperience.GoldExperienceLifeforms.displayName(selectedLifeformId),
-                data.points(selectedLifeformId),
-                LifeformTileLook.fit(data.budget(), data.points(selectedLifeformId), data.humanoid(selectedLifeformId),
-                        data.makesHumanoids()));
+        if (grid.kind(cursor) == HamonSlotGrid.Kind.ITEM) {
+            return choices.get(grid.index(cursor));
+        }
+        return openKind != null ? choices.get(indexOf(openKind)) : null;
     }
 
-    private void renderHeader(GuiGraphics graphics) {
-        int x = layout.x();
-        int y = layout.y();
-        Component name = title.copy().withStyle(ChatFormatting.BOLD);
-        LifeformBudgetView budget = data.budget();
-        Chosen chosen = chosen();
-        meterBox = null;
-        if (layout.summaryLine()) {
-            int titleWidth = font.width(name);
-            PaperKit.text(graphics, font, name, x + (layout.width() - titleWidth) / 2, layout.titleY(), PaperKit.INK);
-            if (data.creativeList()) {
-                // beside the centred title, never into it
-                String creative = PaperKit.oneLine(font, Component.translatable(POINTS + "creative").getString(),
-                        (layout.inner() - titleWidth) / 2 - 6);
-                PaperKit.text(graphics, font, Component.literal(creative), layout.right() - font.width(creative), layout.titleY(),
-                        PaperKit.INK_FAINT);
-            }
-            int lineRight = layout.right();
-            if (budget.known()) {
-                int withLabel = font.width(LifeformPointsMeter.label()) + LifeformPointsMeter.GAP + meterWithoutLabel(budget);
-                SelectedParts parts = chosen != null ? selectedParts(chosen) : null;
-                boolean label = parts == null ? layout.meterLabel(withLabel)
-                        : layout.meterLabel(withLabel, parts.prefix(), parts.name(), parts.pointsWidth(), parts.statusWidth());
-                lineRight = renderMeter(graphics, layout.summaryY(), budget, chosen, label);
-            }
-            renderSelected(graphics, chosen, layout.left(), layout.summaryY(), lineRight);
+    private void renderGrid(GuiGraphics graphics) {
+        int left = layout.gridLeft();
+        int top = layout.gridTop();
+        int viewport = layout.viewport();
+        int originY = top - (int) Math.round(scroll);
+        graphics.enableScissor(left - 3, top - 3, layout.scrollX() - 1, layout.gridBottom());
+        if (choices.isEmpty()) {
+            graphics.disableScissor();
+            renderEmptyMessage(graphics);
         }
         else {
-            String shownTitle = PaperKit.oneLine(font, name.getString(), layout.inner() / 2);
-            PaperKit.text(graphics, font, Component.literal(shownTitle).withStyle(ChatFormatting.BOLD), layout.left(),
-                    layout.titleY(), PaperKit.INK);
-            int lineRight = budget.known() ? renderMeter(graphics, layout.titleY(), budget, chosen, false) : layout.right();
-            renderSelected(graphics, chosen, layout.left() + font.width(shownTitle) + 8, layout.titleY(), lineRight);
-        }
-        int lineY = layout.listTop() - 3;
-        graphics.fill(x + 8, lineY, x + layout.width() - 8, lineY + 1, PaperKit.LINE_SOFT);
-        int footerY = layout.footerTop();
-        graphics.fill(x + 8, footerY, x + layout.width() - 8, footerY + 1, PaperKit.LINE_SOFT);
-    }
-
-    private int meterWithoutLabel(LifeformBudgetView budget) {
-        return LifeformPointsMeter.LENGTH + LifeformPointsMeter.GAP + font.width(LifeformPointsMeter.amount(budget));
-    }
-
-    // the meter ending at the window's right on this line of text; where the words before it must end
-    private int renderMeter(GuiGraphics graphics, int textY, LifeformBudgetView budget, @Nullable Chosen chosen, boolean label) {
-        int barY = textY - (LifeformPointsMeter.HEIGHT - 7) / 2;
-        LifeformPointsMeter.Layout meter = LifeformPointsMeter.render(graphics, font, layout.right(), barY, budget,
-                chosen != null ? chosen.points() : 0, chosen != null ? chosen.fit() : Fit.FITS, LifeformPointsMeter.standRgb(),
-                label);
-        meterBox = new ScreenRectangle(meter.left(), textY - 1, layout.right() - meter.left(), 9);
-        return meter.left() - GoldExperienceChooseLifeformLayout.GAP;
-    }
-
-    // the parts of "Selected: Horse · 12 points  Only 9 left" and their widths: the status is null when there is none to say
-    private record SelectedParts(Component points, @Nullable Component status, boolean lock, int prefix, int name,
-            int pointsWidth, int statusWidth) {}
-
-    private SelectedParts selectedParts(Chosen chosen) {
-        Component points = chosen.points() > 0
-                ? Component.literal(" · ").append(LifeformPointsMeter.points(chosen.points())) : Component.empty();
-        Component status = statusWords(data.budget(), chosen.fit());
-        boolean lock = status != null && (chosen.fit() == Fit.TOO_BIG || chosen.fit() == Fit.HUMANOID);
-        int statusWidth = status == null ? 0 : 4 + (lock ? 10 : 0) + font.width(status);
-        return new SelectedParts(points, status, lock, font.width(Component.translatable(selectedKey(pending()), "")),
-                font.width(chosen.name()), font.width(points), statusWidth);
-    }
-
-    // "Selected: Horse · 12 points  Only 9 left": the name gives way first, then the status, then the points
-    private void renderSelected(GuiGraphics graphics, @Nullable Chosen chosen, int x, int y, int right) {
-        if (right - x < GoldExperienceChooseLifeformLayout.NAME_MIN) {
-            return;
-        }
-        if (chosen == null) {
-            if (genesTab()) {
-                return;
+            for (int group = 0; group < grid.groups(); group++) {
+                int y = originY + grid.headingY(group);
+                if (y + GoldExperienceChooseLifeformLayout.HEADING > top && y < top + viewport) {
+                    renderHeading(graphics, groups.get(group), left, y + 2);
+                }
             }
-            String none = PaperKit.oneLine(font, Component.translatable("jojo_ripples.lifeform.none").getString(), right - x);
-            PaperKit.text(graphics, font, Component.literal(none), x, y, PaperKit.INK_SOFT);
-            return;
-        }
-        SelectedParts parts = selectedParts(chosen);
-        Component points = parts.points();
-        Component status = parts.status();
-        boolean lock = parts.lock();
-        GoldExperienceChooseLifeformLayout.Summary fit = GoldExperienceChooseLifeformLayout.summary(right - x, parts.prefix(),
-                parts.name(), parts.pointsWidth(), parts.statusWidth());
-        String name = PaperKit.oneLine(font, chosen.name().getString(), Math.max(8, fit.nameWidth()));
-        boolean pending = pending();
-        Component selected = Component.translatable(selectedKey(pending), name);
-        PaperKit.text(graphics, font, selected, x, y, pending ? PaperKit.PENDING : PaperKit.INK_SOFT);
-        int at = x + font.width(selected);
-        if (fit.points()) {
-            PaperKit.text(graphics, font, points, at, y, PaperKit.INK_SOFT);
-            at += font.width(points);
-        }
-        if (fit.status() && status != null) {
-            at += 4;
-            int color = chosen.fit().statusColor();
-            if (lock) {
-                PaperKit.glyph(graphics, PaperKit.Glyph.LOCK, at, y - 1, color);
-                at += 10;
+            if (grid.stripOpen()) {
+                int bandTop = originY + grid.stripTop();
+                int bandBottom = originY + grid.stripBottom();
+                graphics.fill(left - 2, bandTop, left + layout.gridWidth() + 2, bandBottom, 0x60000000 | theme.selectionFill);
+                graphics.renderOutline(left - 2, bandTop, layout.gridWidth() + 4, bandBottom - bandTop,
+                        0xFF000000 | theme.selectionOutline);
             }
-            PaperKit.text(graphics, font, status, at, y, color);
+            boolean list = savedViewMode == ViewMode.LIST;
+            for (int row = grid.firstRowBelow(scroll - 4); row < grid.rows(); row++) {
+                if (grid.rowY(row) - scroll > viewport + 4) {
+                    break;
+                }
+                for (int cell = grid.rowFirst(row); cell < grid.rowEnd(row); cell++) {
+                    int x = left + grid.x(cell);
+                    int y = originY + grid.y(cell);
+                    switch (grid.kind(cell)) {
+                        case ITEM -> renderChoice(graphics, choices.get(grid.index(cell)), x, y, cell == cursor, list);
+                        case STRIP -> renderStripSlot(graphics, grid.index(cell), x, y, cell == cursor);
+                        case LEAD -> renderToggle(graphics, x, y, grid.width(cell), cell == cursor);
+                    }
+                }
+            }
+            graphics.disableScissor();
         }
+        grip.bar(layout.scrollX(), top, HamonLayout.SCROLL_BAR_WIDTH, viewport)
+                .area(left, top, layout.scrollX() + HamonLayout.SCROLL_BAR_WIDTH, layout.gridBottom());
+        grip.renderHamon(graphics, theme);
     }
 
-    // a fit's words; without a known budget only a humanoid's, which needs none
-    @Nullable
-    private Component statusWords(LifeformBudgetView budget, Fit fit) {
-        return fit == Fit.HUMANOID || budget.known() ? LifeformPointsMeter.status(budget, fit) : null;
-    }
-
-    private void renderEmptyMessage(GuiGraphics graphics) {
-        if (genesTab() ? !visibleGenes.isEmpty() : !visibleChoices.isEmpty()) {
-            return;
-        }
-        GoldExperienceLifeformState state = playerState();
+    // the mod's name; in the Genes tab the library's count, or the question while a delete waits for its second press
+    private void renderHeading(GuiGraphics graphics, ModGroups.Group<Choice> group, int x, int y) {
         Component text;
+        int color = theme.heading;
         if (genesTab()) {
-            text = data.genes().isEmpty() ? emptyGenesLine(data.hiddenGenes()) : Component.translatable(TEXT + "no_match");
+            String armed = armedGene();
+            if (armed != null) {
+                text = Component.translatable(POINTS + "genes.delete.question");
+                color = theme.bad;
+            }
+            else {
+                text = geneCountLine(data.genes().size(), data.geneCap(), data.hiddenGenes());
+                if (data.genes().size() >= data.geneCap()) {
+                    color = theme.wait;
+                }
+            }
         }
         else {
-            text = state != null && state.hasAnyMetLifeforms() ? Component.translatable(TEXT + "no_match")
-                    : Component.translatable("jojo_ripples.lifeform.none");
+            text = Component.literal(group.name());
         }
-        List<FormattedCharSequence> lines = PaperKit.fit(font, text.getString(), layout.inner() - 20, 3);
-        int y = (layout.listTop() + layout.listBottom()) / 2 - lines.size() * 5;
+        String shown = PaperKit.oneLine(font, text.getString(), layout.gridWidth());
+        HamonWindow.text(graphics, font, theme, Component.literal(shown), x, y, color);
+    }
+
+    @Nullable
+    private String armedGene() {
+        long now = Util.getMillis();
+        return choices.stream().filter(choice -> choice.gene() != null && deletePress.armed(choice.id(), now))
+                .map(Choice::id).findFirst().orElse(null);
+    }
+
+    private void renderChoice(GuiGraphics graphics, Choice choice, int x, int y, boolean cursorOn, boolean list) {
+        HamonWindow.Slot look = isChosen(choice) ? HamonWindow.Slot.CHOSEN
+                : fit(choice) == Fit.FITS ? HamonWindow.Slot.OPEN : HamonWindow.Slot.CLOSED;
+        HamonWindow.slot(graphics, theme, x, y, look);
+        boolean armed = choice.gene() != null && deletePress.armed(choice.id(), Util.getMillis());
+        if (armed) {
+            HamonWindow.slotRing(graphics, x, y, theme.bad);
+        }
+        else if (cursorOn || choice.id().equals(openKind)) {
+            HamonWindow.slotHover(graphics, theme, x, y);
+        }
+        LifeformSlotIcon.render(graphics, choice.kind(), null, x, y);
+        graphics.pose().pushPose();
+        graphics.pose().translate(0, 0, MARKS_Z);
+        if (choice.gene() != null && choice.gene().standId() != null) {
+            LifeformStandHead.render(graphics, choice.gene().standId(), x + SLOT - 3 - LifeformStandHead.LINE_SIZE, y + 3,
+                    LifeformStandHead.LINE_SIZE);
+        }
+        if (choice.gene() == null && isNew(choice.id())) {
+            HamonWindow.mark(graphics, x - 2, y - 2, HamonWindow.Mark.YELLOW);
+        }
+        if (choice.gene() == null && isFavorite(choice.id())) {
+            RenderSystem.enableBlend();
+            graphics.blit(LIFEFORM_CHOOSE, x + 19, y - 3, 119, 9, 9, 9, 128, 128);
+            RenderSystem.disableBlend();
+        }
+        graphics.pose().popPose();
+        if (list) {
+            renderRowText(graphics, choice, x + SLOT + 4, y, cursorOn);
+        }
+    }
+
+    // a list row: the name, and under it the points or why it cannot be made now
+    private void renderRowText(GuiGraphics graphics, Choice choice, int x, int y, boolean cursorOn) {
+        int room = layout.gridLeft() + layout.gridWidth() - x;
+        String name = PaperKit.oneLine(font, choice.name().getString(), room);
+        HamonWindow.text(graphics, font, theme, Component.literal(name), x, y + 4, cursorOn ? theme.heading : theme.text);
+        Fit fit = fit(choice);
+        int points = points(choice);
+        Component second;
+        int color = theme.soft;
+        if (fit == Fit.HUMANOID) {
+            second = Component.translatable(POINTS + "status.humanoid");
+            color = theme.bad;
+        }
+        else if (choice.gene() != null) {
+            second = Component.literal(IconSymbols.TIME + " ").append(seconds(choice.gene().timeLimitTicks()))
+                    .append("  ").append(LifeformPointsMeter.points(points));
+        }
+        else if (points > 0) {
+            second = LifeformPointsMeter.points(points);
+            color = fit == Fit.FITS ? theme.soft : fit == Fit.WAITS || fit == Fit.OVER ? theme.wait : theme.bad;
+        }
+        else {
+            return;
+        }
+        HamonWindow.text(graphics, font, theme, Component.literal(PaperKit.oneLine(font, second.getString(), room)), x,
+                y + 15, color);
+    }
+
+    private void renderStripSlot(GuiGraphics graphics, int index, int x, int y, boolean cursorOn) {
+        Choice owner = openKind != null ? choices.get(indexOf(openKind)) : null;
+        if (owner == null) {
+            return;
+        }
+        String variantId = index < openVariants.size() ? openVariants.get(index).id() : null;
+        GoldExperienceLifeformVariants.Selection chosen = chosenForm(owner.id());
+        HamonWindow.Slot look = chosen != null && Objects.equals(chosen.appearanceId(), variantId) && chosen.baby() == baby
+                ? HamonWindow.Slot.CHOSEN : fit(owner) == Fit.FITS ? HamonWindow.Slot.OPEN : HamonWindow.Slot.CLOSED;
+        HamonWindow.slot(graphics, theme, x, y, look);
+        if (cursorOn) {
+            HamonWindow.slotHover(graphics, theme, x, y);
+        }
+        LifeformSlotIcon.render(graphics, owner.kind(), variants.creature(owner.id(), variantId, baby), x, y);
+    }
+
+    // two slots side by side, Adult and Baby; the one in force is the gold one
+    private void renderToggle(GuiGraphics graphics, int x, int y, int width, boolean cursorOn) {
+        Component[] words = {Component.translatable(TEXT + "adult"), Component.translatable(TEXT + "baby")};
+        int hovered = !cursorOn ? -1 : (keysMoved ? baby : lastMouseX - x >= width / 2) ? 1 : 0;
+        for (int i = 0; i < 2; i++) {
+            int slotX = x + i * PITCH;
+            boolean on = baby == (i == 1);
+            HamonWindow.slot(graphics, theme, slotX, y, on ? HamonWindow.Slot.CHOSEN : HamonWindow.Slot.OPEN);
+            if (i == hovered) {
+                HamonWindow.slotHover(graphics, theme, slotX, y);
+            }
+            String word = PaperKit.oneLine(font, words[i].getString(), SLOT - 2);
+            graphics.drawString(font, word, slotX + (SLOT - font.width(word)) / 2, y + (SLOT - 8) / 2,
+                    0xFF000000 | HamonTheme.TITLE, false);
+        }
+    }
+
+    // an empty grid says nothing, but where the library keeps genes it hides
+    private void renderEmptyMessage(GuiGraphics graphics) {
+        Component text = genesTab() && data.genes().isEmpty() ? emptyGenesLine(data.hiddenGenes()) : null;
+        if (text == null) {
+            return;
+        }
+        List<FormattedCharSequence> lines = PaperKit.fit(font, text.getString(), layout.gridWidth() - 16, 3);
+        int y = (layout.gridTop() + layout.gridBottom()) / 2 - lines.size() * 5;
         for (FormattedCharSequence line : lines) {
-            PaperKit.text(graphics, font, line, layout.x() + (layout.width() - font.width(line)) / 2, y, PaperKit.INK_SOFT);
+            HamonWindow.text(graphics, font, theme, line, layout.gridLeft() + (layout.gridWidth() - font.width(line)) / 2, y,
+                    theme.soft);
             y += 10;
         }
     }
 
-    // the Genes tab's footer: "Genes 8 / 16" beside the delete button (amber when full), or the question it asks
-    private void renderFooterText(GuiGraphics graphics) {
-        geneCountBox = null;
-        if (deleteGeneButton == null) {
+    // vanilla's text field drawn whole; the field itself, without its border, inside it; 1.16's clear cross at its end
+    private void renderSearchField(GuiGraphics graphics, int mouseX, int mouseY) {
+        if (searchBox == null) {
             return;
         }
-        int x = deleteGeneButton.getRight() + 6;
-        int right = layout.twoFooterRows() || cancelButton == null ? layout.right() : cancelButton.getX() - 6;
-        boolean armed = selectedGeneId != null && deletePress.armed(selectedGeneId, Util.getMillis());
-        int count = data.genes().size();
-        int hidden = data.hiddenGenes();
-        Component text = armed ? Component.translatable(POINTS + "genes.delete.question")
-                : geneCountLine(count, data.geneCap(), hidden);
-        int color = armed || count >= data.geneCap() ? PaperKit.PENDING : PaperKit.INK_SOFT;
-        String shown = PaperKit.oneLine(font, text.getString(), right - x);
-        PaperKit.text(graphics, font, Component.literal(shown), x, deleteGeneButton.getY() + 5, color);
-        if (!armed && hidden > 0) {
-            geneCountBox = new ScreenRectangle(x, deleteGeneButton.getY() + 4, font.width(shown), 10);
+        int x = layout.barX();
+        int y = layout.bottomY();
+        graphics.blitSprite(searchBox.isFocused() ? TEXT_FIELD_FOCUSED : TEXT_FIELD, x, y, layout.searchWidth(),
+                GoldExperienceChooseLifeformLayout.CONTROL);
+        if (!searchBox.getValue().isEmpty()) {
+            RenderSystem.enableBlend();
+            graphics.blit(LIFEFORM_CHOOSE, clearX(), y + 6, 40, overClear(mouseX, mouseY) ? 120 : 112, 8, 7, 128, 128);
+            RenderSystem.disableBlend();
+        }
+    }
+
+    private int clearX() {
+        return layout.barX() + layout.searchWidth() - 12;
+    }
+
+    private boolean overClear(double mouseX, double mouseY) {
+        return searchBox != null && !searchBox.getValue().isEmpty() && mouseX >= clearX() && mouseX < clearX() + 8
+                && mouseY >= layout.bottomY() + 6 && mouseY < layout.bottomY() + 13;
+    }
+
+    private boolean overSearchField(double mouseX, double mouseY) {
+        return mouseX >= layout.barX() && mouseX < layout.barX() + layout.searchWidth() && mouseY >= layout.bottomY()
+                && mouseY < layout.bottomY() + GoldExperienceChooseLifeformLayout.CONTROL;
+    }
+
+    private void renderTabs(GuiGraphics graphics) {
+        Box window = layout.window();
+        GoldExperienceLifeformState state = playerState();
+        for (int i = 0; i < tabs.size(); i++) {
+            HamonWindow.leftTab(graphics, theme, window, i, tabs.get(i) == savedFilterMode);
+        }
+        for (int i = 0; i < tabs.size(); i++) {
+            int x = HamonWindow.leftTabX(window) + 10;
+            int y = HamonWindow.leftTabY(window, i) + 5;
+            RenderSystem.enableBlend();
+            switch (tabs.get(i)) {
+                case ALL -> {
+                    StandPower power = minecraft.player != null ? StandPower.get(minecraft.player) : null;
+                    ResourceLocation stand = power != null && power.hasPower() ? power.getPowerType().getId()
+                            : JojoMod.resLoc("gold_experience");
+                    LifeformStandHead.render(graphics, stand, x, y, 16);
+                }
+                case FAVORITES -> graphics.blit(LIFEFORM_CHOOSE, x + 3, y + 3, 119, 9, 9, 9, 128, 128);
+                case NEW -> {
+                    graphics.renderItem(new ItemStack(Items.SPYGLASS), x, y);
+                    if (state != null && state.hasAnyNewUnseenLifeforms()) {
+                        graphics.pose().pushPose();
+                        graphics.pose().translate(0, 0, MARKS_Z);
+                        HamonWindow.mark(graphics, x - 6, y - 3, HamonWindow.Mark.YELLOW);
+                        graphics.pose().popPose();
+                    }
+                }
+                case GENES -> {
+                    // the opening Stand's own gene icon: Requiem's skins ship theirs under its own namespace
+                    StandSkinsLoader skins = StandSkinsLoader.getInstance();
+                    if (skins != null) {
+                        StandPower power = minecraft.player != null ? StandPower.get(minecraft.player) : null;
+                        graphics.blit(x, y, 0, 16, 16, skins.abilityIcons.getStandAbilityIcon(GoldExperienceExtractGeneAbility.SLOT,
+                                power, StandSkinsLoader.getCurSkin(), JojoMod.resLoc("gold_experience")));
+                    }
+                }
+            }
+        }
+        RenderSystem.disableBlend();
+    }
+
+    // -- tooltips
+
+    private void renderTooltips(GuiGraphics graphics, int mouseX, int mouseY) {
+        List<Component> lines = null;
+        int anchorX = mouseX;
+        int anchorY = mouseY;
+        Box window = layout.window();
+        int hovered = cellAt(mouseX, mouseY);
+        int tab = -1;
+        for (int i = 0; i < tabs.size(); i++) {
+            if (HamonWindow.overLeftTab(window, i, mouseX, mouseY)) {
+                tab = i;
+            }
+        }
+        if (!keysMoved && tab >= 0) {
+            lines = List.of(tabs.get(tab).label());
+        }
+        else if (keysMoved && cursor >= 0 && cursor < grid.cells()) {
+            lines = cellTooltip(cursor);
+            anchorX = layout.gridLeft() + grid.x(cursor) + 18;
+            anchorY = layout.gridTop() + grid.y(cursor) - (int) Math.round(scroll) + 16;
+        }
+        else if (hovered >= 0) {
+            lines = cellTooltip(hovered);
+        }
+        else if (data.budget().known() && mouseX >= layout.barX() && mouseX < layout.barRight()
+                && mouseY >= layout.textY() - 1 && mouseY < layout.barY() + HamonLayout.BAR_HEIGHT) {
+            lines = meterTooltip();
+        }
+        else {
+            for (ViewButton view : viewButtons) {
+                if (view.isMouseOver(mouseX, mouseY)) {
+                    lines = List.of(view.view.label());
+                }
+            }
+        }
+        if (lines == null || lines.isEmpty()) {
+            return;
+        }
+        LifeformTooltip.renderVanilla(graphics, font, lines, TOOLTIP_WRAP, DefaultTooltipPositioner.INSTANCE, anchorX, anchorY);
+    }
+
+    @Nullable
+    private List<Component> cellTooltip(int cell) {
+        switch (grid.kind(cell)) {
+            case ITEM -> {
+                Choice choice = choices.get(grid.index(cell));
+                // the server counts its size, health, attack and traits: asked once, the first time its tooltip shows
+                data.ask(choice.gene() != null ? choice.gene().kindId() : choice.id(), choice.gene() != null ? choice.id() : null);
+                return choice.gene() != null ? geneTooltip(choice.gene()) : kindTooltip(choice);
+            }
+            case STRIP -> {
+                int index = grid.index(cell);
+                Choice owner = openKind != null ? choices.get(indexOf(openKind)) : null;
+                if (index < openVariants.size()) {
+                    return List.of(openVariants.get(index).name());
+                }
+                return owner != null ? List.of(owner.name()) : null;
+            }
+            default -> {
+                return null;
+            }
+        }
+    }
+
+    // name, mod; points, size, health and attack; humanoid; undead; how it stands
+    private List<Component> kindTooltip(Choice choice) {
+        List<Component> lines = new ArrayList<>();
+        lines.add(choice.name().copy());
+        lines.add(Component.literal(ModGroups.modName(choice.namespace())).withStyle(ChatFormatting.BLUE, ChatFormatting.ITALIC));
+        int points = data.points(choice.id());
+        if (points > 0) {
+            lines.add(Component.translatable(POINTS + "kind.points", points).withStyle(ChatFormatting.GRAY));
+        }
+        LifeformBudgetData.KindFacts facts = data.facts(choice.id());
+        if (facts != null) {
+            addFacts(lines, facts, LifeformBudgetData.Weakening.NONE);
+        }
+        if (data.humanoid(choice.id()) && data.makesHumanoids()) {
+            lines.add(Component.translatable(POINTS + "humanoid.requiem").withStyle(ChatFormatting.LIGHT_PURPLE));
+        }
+        addUndeadNote(lines, data.allowedUndead(choice.id()));
+        addStatus(lines, fit(choice), points);
+        return lines;
+    }
+
+    // the gene's creature, its Stand and Resolve; points with the Stand's share; facts as the copy has them; its time;
+    // how Gold Experience weakens it; how it stands; the second click of a deletion
+    private List<Component> geneTooltip(LifeformBudgetData.Gene gene) {
+        List<Component> lines = new ArrayList<>();
+        lines.add(geneName(gene).copy());
+        lines.add(Component.literal(ModGroups.modName(SearchQuery.namespace(gene.kindId())))
+                .withStyle(ChatFormatting.BLUE, ChatFormatting.ITALIC));
+        if (gene.standId() != null) {
+            lines.add(Component.translatable(POINTS + "gene.stand", LifeformStandHead.name(gene.standId()), gene.standResolve())
+                    .withStyle(ChatFormatting.GRAY));
+            lines.add(Component.translatable(POINTS + "gene.points", gene.points(), gene.points() - gene.standPoints(),
+                    gene.standPoints()).withStyle(ChatFormatting.GRAY));
+        }
+        else {
+            lines.add(Component.translatable(POINTS + "kind.points", gene.points()).withStyle(ChatFormatting.GRAY));
+        }
+        if (gene.facts() != null) {
+            addFacts(lines, gene.facts(), gene.weakening());
+        }
+        lines.add(Component.empty().append(LifeformTooltip.icon(IconSymbols.TIME)).append(
+                Component.translatable(POINTS + "gene.time", gene.timeLimitTicks() / 20L).withStyle(ChatFormatting.GRAY)));
+        LifeformBudgetData.Weakening weakening = gene.weakening();
+        if (weakening.weakens()) {
+            lines.add(Component.translatable(POINTS + "gene.weakened", percent(weakening.health()), percent(weakening.attack()),
+                    percent(weakening.stand())).withStyle(ChatFormatting.GRAY));
+        }
+        addUndeadNote(lines, data.allowedUndead(gene.kindId()));
+        addStatus(lines, LifeformTileLook.fit(data.budget(), gene.points(), gene.humanoid(), data.makesHumanoids()), gene.points());
+        if (deletePress.armed(gene.id(), Util.getMillis())) {
+            lines.add(Component.translatable(POINTS + "genes.delete.confirm").withStyle(ChatFormatting.RED));
+        }
+        return lines;
+    }
+
+    private List<Component> meterTooltip() {
+        long now = minecraft.level != null ? minecraft.level.getGameTime() : 0L;
+        List<Component> lines = new ArrayList<>();
+        List<Component> meter = LifeformPointsMeter.tooltip(data.budget(), now);
+        for (int i = 0; i < meter.size(); i++) {
+            Component line = meter.get(i);
+            lines.add(line.getStyle().getColor() != null ? line
+                    : line.copy().withStyle(i == 0 ? ChatFormatting.WHITE : ChatFormatting.GRAY));
+        }
+        return lines;
+    }
+
+    // an undead kind or gene is listed only while the server allows undead lifeforms; its tooltip says so
+    static void addUndeadNote(List<Component> lines, boolean allowedUndead) {
+        if (allowedUndead) {
+            lines.add(Component.translatable(POINTS + "undead").withStyle(ChatFormatting.GRAY));
+        }
+    }
+
+    static String percent(float share) {
+        return Math.round(share * 100F) + "%";
+    }
+
+    private static void addFacts(List<Component> lines, LifeformBudgetData.KindFacts facts, LifeformBudgetData.Weakening weakening) {
+        lines.add(LifeformTooltip.factsLine(facts, weakening, 0xAAAAAA));
+        if (!facts.traits().isEmpty()) {
+            MutableComponent traits = Component.empty();
+            for (int i = 0; i < facts.traits().size(); i++) {
+                traits.append(i == 0 ? Component.empty() : Component.translatable(POINTS + "traits.separator"))
+                        .append(facts.traits().get(i));
+            }
+            lines.add(Component.translatable(POINTS + "traits", traits).withStyle(ChatFormatting.GRAY));
+        }
+    }
+
+    // why the points do not allow it now, in the status's colour
+    private void addStatus(List<Component> lines, Fit fit, int points) {
+        LifeformBudgetView budget = data.budget();
+        MutableComponent status = budget.known() ? LifeformPointsMeter.statusTooltip(budget, fit, points) : null;
+        if (status != null) {
+            lines.add(status.withColor(fit.tooltipColor()));
         }
     }
 
@@ -890,210 +1290,13 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
                 : Component.translatable(POINTS + "genes.count", count, cap);
     }
 
-    /** What the Genes tab says with no gene to show: how to get one, or that the library's undead genes are hidden. */
-    static Component emptyGenesLine(int hidden) {
-        return hidden > 0 ? Component.translatable(POINTS + "genes.empty.hidden", hidden)
-                : Component.translatable(POINTS + "genes.empty");
-    }
-
-    private void renderTooltips(GuiGraphics graphics, int mouseX, int mouseY) {
-        long now = Util.getMillis();
-        Object hovered = null;
-        List<Component> text = null;
-        ScreenRectangle anchor = null;
-        GoldExperienceChooseLifeformList.Cell cell = list != null ? list.cellAt(mouseX, mouseY) : null;
-        ViewButton view = viewButtons.stream().filter(button -> button.isMouseOver(mouseX, mouseY)).findFirst().orElse(null);
-        if (cell != null) {
-            hovered = cell;
-        }
-        else if (searchBox != null && searchBox.isMouseOver(mouseX, mouseY) && !searchBox.isFocused()) {
-            hovered = searchBox;
-        }
-        else if (clearSearchButton != null && clearSearchButton.active && clearSearchButton.isMouseOver(mouseX, mouseY)) {
-            hovered = clearSearchButton;
-        }
-        else if (view != null) {
-            hovered = view;
-        }
-        else if (meterBox != null && meterBox.containsPoint(mouseX, mouseY)) {
-            hovered = meterBox;
-        }
-        else if (geneCountBox != null && geneCountBox.containsPoint(mouseX, mouseY)) {
-            hovered = geneCountBox;
-        }
-        // by value: the meter's and the gene count's boxes are made anew each frame
-        if (!Objects.equals(hovered, hoverTarget)) {
-            hoverTarget = hovered;
-            hoverSince = now;
-        }
-        if (hovered != null && now - hoverSince >= TOOLTIP_DELAY_MILLIS) {
-            if (hovered == cell) {
-                text = choiceTooltip(cell);
-                anchor = cellRectangle(cell, mouseX);
-            }
-            else if (hovered == searchBox) {
-                text = List.of(LifeformTooltip.ink(Component.translatable(TEXT + "search_tip")));
-                anchor = rectangle(searchBox);
-            }
-            else if (hovered == clearSearchButton) {
-                text = List.of(LifeformTooltip.ink(Component.translatable(TEXT + "clear_search")));
-                anchor = rectangle(clearSearchButton);
-            }
-            else if (hovered == view) {
-                text = List.of(LifeformTooltip.ink(view.view.label()));
-                anchor = rectangle(view);
-            }
-            else if (hovered == geneCountBox) {
-                text = List.of(LifeformTooltip.ink(Component.translatable(POINTS + "genes.hidden.tooltip", data.hiddenGenes())));
-                anchor = geneCountBox;
-            }
-            else {
-                text = meterTooltip();
-                anchor = meterBox;
-            }
-        }
-        else if (hovered == null && minecraft.getLastInputType().isKeyboard() && list != null && list.focusedCell() != null
-                && getFocused() == list) {
-            GoldExperienceChooseLifeformList.Cell focused = list.focusedCell();
-            text = choiceTooltip(focused);
-            anchor = cellRectangle(focused, focused.getX() + focused.getWidth() / 2);
-        }
-        if (text == null || anchor == null) {
-            return;
-        }
-        int wrap = Math.min(220, Math.max(120, width - 40));
-        LifeformTooltip.render(graphics, font, text, wrap, new BelowOrAboveWidgetTooltipPositioner(anchor), mouseX, mouseY);
-    }
-
-    private List<Component> meterTooltip() {
-        long now = minecraft.level != null ? minecraft.level.getGameTime() : 0L;
-        List<Component> lines = new ArrayList<>();
-        List<Component> meter = LifeformPointsMeter.tooltip(data.budget(), now);
-        for (int i = 0; i < meter.size(); i++) {
-            lines.add(meter.get(i).getStyle().getColor() != null ? meter.get(i)
-                    : LifeformTooltip.line(meter.get(i), i == 0 ? PaperKit.INK : i == meter.size() - 1 ? PaperKit.INK_FAINT
-                            : PaperKit.INK_SOFT));
-        }
-        return lines;
-    }
-
-    private List<Component> choiceTooltip(GoldExperienceChooseLifeformList.Cell cell) {
-        // the server counts its size, health, attack and traits: asked once, the first time its tooltip shows
-        data.ask(cell.gene != null ? cell.gene.kindId() : cell.id, cell.gene != null ? cell.gene.id() : null);
-        return cell.gene != null ? geneTooltip(cell.gene) : kindTooltip(cell);
-    }
-
-    // name, mod; points, size, health and attack; humanoid; how it stands; the hint
-    private List<Component> kindTooltip(GoldExperienceChooseLifeformList.Cell cell) {
-        List<Component> lines = new ArrayList<>();
-        lines.add(LifeformTooltip.ink(cell.name()).withStyle(ChatFormatting.BOLD));
-        lines.add(LifeformTooltip.line(Component.literal(SearchQuery.modName(SearchQuery.namespace(cell.id))), PaperKit.INK_FAINT));
-        int points = data.points(cell.id);
-        if (points > 0) {
-            lines.add(LifeformTooltip.line(Component.translatable(POINTS + "kind.points", points), PaperKit.INK_SOFT));
-        }
-        LifeformBudgetData.KindFacts facts = data.facts(cell.id);
-        if (facts != null) {
-            addFacts(lines, facts, LifeformBudgetData.Weakening.NONE);
-        }
-        if (data.humanoid(cell.id)) {
-            lines.add(LifeformTooltip.line(Component.translatable(POINTS + (data.makesHumanoids()
-                    ? "humanoid.requiem" : "status.humanoid.tooltip")), PaperKit.ACCENT));
-        }
-        addUndeadNote(lines, data.allowedUndead(cell.id));
-        addStatus(lines, fit(cell), points);
-        lines.add(LifeformTooltip.line(Component.translatable(TEXT + "hint"), PaperKit.INK_FAINT));
-        return lines;
-    }
-
-    // the gene's creature, its Stand and Resolve; points with the Stand's share; facts as the copy has them; its time;
-    // how Gold Experience weakens it; how it stands; the hint
-    private List<Component> geneTooltip(LifeformBudgetData.Gene gene) {
-        List<Component> lines = new ArrayList<>();
-        lines.add(LifeformTooltip.ink(geneName(gene)).withStyle(ChatFormatting.BOLD));
-        if (gene.standId() != null) {
-            lines.add(LifeformTooltip.line(Component.translatable(POINTS + "gene.stand", LifeformStandHead.name(gene.standId()),
-                    gene.standResolve()), PaperKit.INK_SOFT));
-            lines.add(LifeformTooltip.line(Component.translatable(POINTS + "gene.points", gene.points(),
-                    gene.points() - gene.standPoints(), gene.standPoints()), PaperKit.INK_SOFT));
-        }
-        else {
-            lines.add(LifeformTooltip.line(Component.translatable(POINTS + "kind.points", gene.points()), PaperKit.INK_SOFT));
-        }
-        if (gene.facts() != null) {
-            addFacts(lines, gene.facts(), gene.weakening());
-        }
-        lines.add(Component.empty().append(LifeformTooltip.icon(IconSymbols.TIME)).append(LifeformTooltip.line(
-                Component.translatable(POINTS + "gene.time", gene.timeLimitTicks() / 20L), PaperKit.INK_SOFT)));
-        LifeformBudgetData.Weakening weakening = gene.weakening();
-        if (weakening.weakens()) {
-            lines.add(LifeformTooltip.line(Component.translatable(POINTS + "gene.weakened", percent(weakening.health()),
-                    percent(weakening.attack()), percent(weakening.stand())), PaperKit.INK_SOFT));
-        }
-        if (gene.humanoid() && !data.makesHumanoids()) {
-            lines.add(LifeformTooltip.line(Component.translatable(POINTS + "status.humanoid.tooltip"), PaperKit.ACCENT));
-        }
-        addUndeadNote(lines, data.allowedUndead(gene.kindId()));
-        addStatus(lines, LifeformTileLook.fit(data.budget(), gene.points(), gene.humanoid(), data.makesHumanoids()),
-                gene.points());
-        lines.add(LifeformTooltip.line(Component.translatable(POINTS + "gene.hint"), PaperKit.INK_FAINT));
-        return lines;
-    }
-
-    // an undead kind or gene is listed only while the server allows undead lifeforms; its tooltip says so
-    static void addUndeadNote(List<Component> lines, boolean allowedUndead) {
-        if (allowedUndead) {
-            lines.add(LifeformTooltip.line(Component.translatable(POINTS + "undead"), PaperKit.INK_SOFT));
-        }
-    }
-
-    static String percent(float share) {
-        return Math.round(share * 100F) + "%";
-    }
-
-    private static void addFacts(List<Component> lines, LifeformBudgetData.KindFacts facts, LifeformBudgetData.Weakening weakening) {
-        lines.add(LifeformTooltip.factsLine(facts, weakening, PaperKit.INK_SOFT));
-        if (!facts.traits().isEmpty()) {
-            MutableComponent traits = Component.empty();
-            for (int i = 0; i < facts.traits().size(); i++) {
-                traits.append(i == 0 ? Component.empty() : Component.translatable(POINTS + "traits.separator"))
-                        .append(facts.traits().get(i));
-            }
-            lines.add(LifeformTooltip.line(Component.translatable(POINTS + "traits", traits), PaperKit.INK_SOFT));
-        }
-    }
-
-    // how it stands against the points, in the status's colour, and how points are freed while it waits
-    private void addStatus(List<Component> lines, Fit fit, int points) {
-        LifeformBudgetView budget = data.budget();
-        if (fit == Fit.HUMANOID) {
-            return;
-        }
-        if (budget.known()) {
-            lines.add(LifeformTooltip.line(LifeformPointsMeter.statusTooltip(budget, fit, points), fit.statusColor()));
-            if (fit == Fit.WAITS) {
-                lines.add(LifeformTooltip.line(Component.translatable(POINTS + "tooltip.release"), PaperKit.INK_SOFT));
-            }
-        }
-    }
-
+    /** What the Genes tab says with no gene to show: that the library's undead genes are hidden, else nothing. */
     @Nullable
-    private ScreenRectangle cellRectangle(GoldExperienceChooseLifeformList.Cell cell, int anchorX) {
-        if (list == null) {
-            return null;
-        }
-        int top = cell.getY();
-        if (top + cell.getHeight() < list.getY() || top > list.getBottom()) {
-            return null;
-        }
-        int clampedTop = Mth.clamp(top, list.getY(), list.getBottom());
-        int clampedBottom = Mth.clamp(top + cell.getHeight(), list.getY(), list.getBottom());
-        return new ScreenRectangle(anchorX, clampedTop, 1, Math.max(1, clampedBottom - clampedTop));
+    static Component emptyGenesLine(int hidden) {
+        return hidden > 0 ? Component.translatable(POINTS + "genes.empty.hidden", hidden) : null;
     }
 
-    private static ScreenRectangle rectangle(AbstractWidget widget) {
-        return new ScreenRectangle(widget.getX(), widget.getY(), widget.getWidth(), widget.getHeight());
-    }
+    // -- input
 
     @Override
     public boolean isPauseScreen() {
@@ -1105,36 +1308,89 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         if (birthMenu.mouseClicked(mouseX, mouseY, button)) {
             return true;
         }
-        if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT && list != null) {
-            GoldExperienceChooseLifeformList.Cell cell = list.cellAt(mouseX, mouseY);
-            if (cell != null && cell.gene == null) {
-                toggleFavorite(cell.id);
+        hoverTip.cancel();
+        Box window = layout.window();
+        for (int i = 0; i < tabs.size(); i++) {
+            if (HamonWindow.overLeftTab(window, i, mouseX, mouseY)) {
+                if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+                    playClick();
+                    setFocused(null);
+                    setFilterMode(tabs.get(i));
+                }
                 return true;
             }
         }
-        hoverTip.cancel();
+        if (overClear(mouseX, mouseY) && button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+            playClick();
+            searchBox.setValue("");
+            return true;
+        }
+        // the whole field drawn, its frame too, clicks into the text at the nearest place
+        if (searchBox != null && button == GLFW.GLFW_MOUSE_BUTTON_LEFT && overSearchField(mouseX, mouseY)) {
+            searchBox.mouseClicked(Mth.clamp(mouseX, searchBox.getX(), searchBox.getRight() - 1),
+                    Mth.clamp(mouseY, searchBox.getY(), searchBox.getBottom() - 1), button);
+            setFocused(searchBox);
+            return true;
+        }
+        if (ScrollGrip.clicked(mouseX, mouseY, button, grip)) {
+            return true;
+        }
+        int cell = cellAt(mouseX, mouseY);
+        if (cell >= 0) {
+            cursor = cell;
+            // the arrow keys go to the grid again, not to the search
+            setFocused(null);
+            if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+                playClick();
+                activate(cell, mouseX);
+                return true;
+            }
+            if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT && grid.kind(cell) == HamonSlotGrid.Kind.ITEM) {
+                Choice choice = choices.get(grid.index(cell));
+                if (choice.gene() != null) {
+                    deletePress(choice.id());
+                }
+                else {
+                    toggleFavorite(choice.id());
+                }
+                return true;
+            }
+        }
         if (super.mouseClicked(mouseX, mouseY, button)) {
-            hoverSince = Long.MAX_VALUE;
             return true;
         }
         return closeOnSecondClick(ClientKey.make(InputConstants.Type.MOUSE, button));
     }
 
+    private void playClick() {
+        minecraft.getSoundManager().play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(
+                net.minecraft.sounds.SoundEvents.UI_BUTTON_CLICK, 1.0F));
+    }
+
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
         hoverTip.cancel();
-        return birthMenu.mouseScrolled(scrollY) || super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+        if (birthMenu.mouseScrolled(scrollY)) {
+            return true;
+        }
+        if (overGrid(mouseX, mouseY) || grip.over(mouseX, mouseY)) {
+            scroll = Mth.clamp(scroll - scrollY * PITCH, 0, maxScroll());
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
     }
 
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
         hoverTip.cancel();
-        return birthMenu.mouseDragged(mouseY, button) || super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+        return birthMenu.mouseDragged(mouseY, button) || ScrollGrip.dragged(mouseY, button, grip)
+                || super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
     }
 
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
-        return birthMenu.mouseReleased(button) || super.mouseReleased(mouseX, mouseY, button);
+        return birthMenu.mouseReleased(button) || ScrollGrip.released(button, grip)
+                || super.mouseReleased(mouseX, mouseY, button);
     }
 
     // the open birth menu keeps the keys from the search
@@ -1143,38 +1399,63 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         return birthMenu.isOpen() || super.charTyped(codePoint, modifiers);
     }
 
-    private void toggleFavorite(String lifeformId) {
-        GoldExperienceLifeformState currentState = playerState();
-        if (currentState == null || !listed(lifeformId)) {
-            return;
-        }
-        if (currentState.isFavorite(lifeformId)) {
-            PacketDistributor.sendToServer(ClGELifeformUiPacket.removeFavorite(lifeformId));
-            currentState.setFavoriteFromSync(lifeformId, false);
-        }
-        else {
-            PacketDistributor.sendToServer(ClGELifeformUiPacket.addFavorite(lifeformId));
-            currentState.setFavoriteFromSync(lifeformId, true);
-        }
-        updateChoiceButtons();
-    }
-
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (birthMenu.keyPressed(keyCode)) {
             return true;
         }
+        boolean typing = getFocused() instanceof EditBox;
         // a letter typed into the search is not the key that opened the window
-        if (!(getFocused() instanceof EditBox) && closeOnSecondClick(ClientKey.make(keyCode == GLFW.GLFW_KEY_UNKNOWN
+        if (!typing && closeOnSecondClick(ClientKey.make(keyCode == GLFW.GLFW_KEY_UNKNOWN
                 ? InputConstants.Type.SCANCODE
                 : InputConstants.Type.KEYSYM, keyCode == GLFW.GLFW_KEY_UNKNOWN ? scanCode : keyCode))) {
             return true;
         }
-        // Page Up / Page Down turn the list's pages even from the search; Home and End stay the field's while it has the keys
-        if (list != null && list.pageKey(keyCode, getFocused())) {
+        if (keyCode == GLFW.GLFW_KEY_ESCAPE && openKind != null) {
+            toggleStrip(openKind);
+            return true;
+        }
+        HamonSlotGrid.Move move = switch (keyCode) {
+            case GLFW.GLFW_KEY_LEFT -> typing ? null : HamonSlotGrid.Move.LEFT;
+            case GLFW.GLFW_KEY_RIGHT -> typing ? null : HamonSlotGrid.Move.RIGHT;
+            case GLFW.GLFW_KEY_UP -> HamonSlotGrid.Move.UP;
+            case GLFW.GLFW_KEY_DOWN -> HamonSlotGrid.Move.DOWN;
+            default -> null;
+        };
+        if (move != null && grid.cells() > 0) {
+            cursor = grid.move(cursor, move, (modifiers & GLFW.GLFW_MOD_CONTROL) != 0);
+            keysMoved = true;
+            reveal(cursor);
+            return true;
+        }
+        boolean enter = keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER;
+        // Enter presses the control Tab went to; from the search, or after the pointer or the arrows, it takes the cursor
+        if (enter && !typing && getFocused() != null && minecraft.getLastInputType() == InputType.KEYBOARD_TAB
+                && super.keyPressed(keyCode, scanCode, modifiers)) {
+            return true;
+        }
+        if (enter && cursor >= 0) {
+            activate(cursor, Double.NaN);
+            return true;
+        }
+        // Page Up / Page Down turn the grid's pages even from the search; Home and End stay the field's while it has the keys
+        if (grip.pageKey(keyCode, !typing)) {
             return true;
         }
         return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    @Override
+    public boolean keyReleased(int keyCode, int scanCode, int modifiers) {
+        if (releasesHeldScancode(keyHeld, keyCode, scanCode)) {
+            scancodeLetGo = true;
+        }
+        return super.keyReleased(keyCode, scanCode, modifiers);
+    }
+
+    static boolean releasesHeldScancode(@Nullable ClientKey keyHeld, int keyCode, int scanCode) {
+        return keyCode == GLFW.GLFW_KEY_UNKNOWN && keyHeld != null
+                && keyHeld.equals(ClientKey.make(InputConstants.Type.SCANCODE, scanCode));
     }
 
     private boolean closeOnSecondClick(ClientKey keyPressed) {
@@ -1185,41 +1466,59 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         return false;
     }
 
-    /** One of the All / Favourites / New / Genes filters: the one in force is the paper's sunken button. */
-    private final class FilterButton extends PaperKit.Action {
+    /** A tab at the window's left for Tab and Enter: the window draws the tab, this its ring while the keys are on it. */
+    private final class FilterTab extends AbstractButton {
         private final FilterMode mode;
 
-        private FilterButton(int x, int y, int width, FilterMode mode) {
-            super(x, y, width, PaperKit.CONTROL_HEIGHT, mode.label(), () -> setFilterMode(mode));
+        private FilterTab(int x, int y, int width, FilterMode mode) {
+            super(x, y, width, HamonLayout.TAB_HEIGHT, mode.label());
             this.mode = mode;
         }
-    }
 
-    /** The grid or the list view, by 1.16's two icons: the view shown is sunken. */
-    private final class ViewButton extends PaperKit.Action {
-        private final ViewMode view;
-
-        private ViewButton(int x, int y, ViewMode view) {
-            super(x, y, PaperKit.CONTROL_HEIGHT, PaperKit.CONTROL_HEIGHT, Component.empty(), () -> {
-                savedViewMode = view;
-                // the other view starts at the top, with the chosen one in sight
-                list = null;
-                revealChosen = true;
-                rebuildWidgets();
-            });
-            this.view = view;
+        @Override
+        public void onPress() {
+            setFilterMode(mode);
         }
 
         @Override
         public void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-            super.renderWidget(graphics, mouseX, mouseY, partialTick);
-            RenderSystem.enableBlend();
-            graphics.blitSprite(view.icon, getX() + (width - 16) / 2, getY() + (height - 16) / 2, 16, 16);
+            if (isFocused() && minecraft.getLastInputType().isKeyboard()) {
+                graphics.renderOutline(getX(), getY(), getWidth(), getHeight(), 0xFF000000 | theme.selectionOutline);
+            }
         }
 
         @Override
-        protected MutableComponent createNarrationMessage() {
-            return wrapDefaultNarrationMessage(view.label());
+        protected void updateWidgetNarration(NarrationElementOutput output) {
+            defaultButtonNarrationText(output);
+        }
+    }
+
+    /** The grid or the list view, by 1.16's two icons: the view shown is the one that cannot be pressed. */
+    private final class ViewButton extends AbstractButton {
+        private final ViewMode view;
+
+        private ViewButton(int x, int y, ViewMode view) {
+            super(x, y, GoldExperienceChooseLifeformLayout.CONTROL, GoldExperienceChooseLifeformLayout.CONTROL, Component.empty());
+            this.view = view;
+        }
+
+        @Override
+        public void onPress() {
+            setViewMode(view);
+        }
+
+        @Override
+        public void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+            active = savedViewMode != view;
+            super.renderWidget(graphics, mouseX, mouseY, partialTick);
+            RenderSystem.enableBlend();
+            graphics.blit(LIFEFORM_CHOOSE, getX(), getY(), view.u, 68, width, height, 128, 128);
+            RenderSystem.disableBlend();
+        }
+
+        @Override
+        protected void updateWidgetNarration(NarrationElementOutput output) {
+            output.add(net.minecraft.client.gui.narration.NarratedElementType.TITLE, view.label());
         }
     }
 }

@@ -6,6 +6,7 @@ import rotp.core.client.input.InputHandler;
 import rotp.core.client.input.controlscheme.VariationKeyName;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
+import rotp.core.impl.stands.StandInitCrazyDiamond;
 import rotp.core.powersystem.Moveset;
 import rotp.core.powersystem.MovesetBuilder;
 import rotp.core.powersystem.ability.Ability;
@@ -42,12 +43,24 @@ public final class StandSkillText {
 		if ("grab".equals(skill.skillName) || "heavy_charged".equals(skill.skillName)) {
 			return text(standPower, standSkin, skill, ".controls", grabChargedHeavyKeyName());
 		}
+		if (MovesetBuilder.MANUAL_CONTROL.equals(skill.skillName)) {
+			return text(standPower, standSkin, skill, ".controls", Component.keybind(MovesetBuilder.MANUAL_CONTROL_KEY_NAME));
+		}
+		if (StandInitCrazyDiamond.UNCRAFT.equals(skill.skillName)) {
+			return text(standPower, standSkin, skill, ".controls", Component.keybind(StandInitCrazyDiamond.UNCRAFT_KEY_NAME));
+		}
+		if ("choose_lifeform".equals(skill.skillName)) {
+			return text(standPower, standSkin, skill, ".controls", Component.keybind(JojoMod.MOD_ID + ".key.ability_hotbar"));
+		}
 		return text(standPower, standSkin, skill, ".controls", VariationKeyName.get());
 	}
 	
 	// a passive skill's description: its ability's ".desc" key, the skin's first; nothing when neither has it
 	public static Component passiveDesc(@Nullable StandPower standPower, @Nullable StandSkin standSkin, Ability passive) {
-		String key = passive.getTranslationKey(".desc");
+		return skinFirst(standSkin, passive.getTranslationKey(".desc"));
+	}
+
+	private static Component skinFirst(@Nullable StandSkin standSkin, String key) {
 		if (standSkin != null && standSkin.hasTranslation(key)) {
 			return standSkin.translatable(key);
 		}

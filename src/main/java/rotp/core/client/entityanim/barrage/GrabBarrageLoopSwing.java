@@ -4,6 +4,8 @@ import rotp.core.client.entityanim.PreFrameEntityAnimCalc.LivingAnimState;
 import rotp.core.client.entityanim.RotpAnimDefinition;
 import rotp.core.client.entityanim.barrage.BarrageSwings.BarrageSwing;
 import rotp.core.client.entityanim.molang.AnimMolangQuery.AnimMolangVariables;
+import rotp.core.client.entityrender.stand.AfterimageWeapons;
+import rotp.core.client.entityrender.stand.StandOutlineBuffers;
 import rotp.core.client.util.functions.RGBUtil;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
@@ -109,8 +111,15 @@ public class GrabBarrageLoopSwing extends BarrageSwing {
 
 		float alpha = 0.75F * swingAmount;
 		color = RGBUtil.scaleAlpha(color, alpha);
+		AfterimageWeapons.note(model, side, poseStack, alpha);
 		ModelPart drawn = standArm != null ? standArm.enter(poseStack) : ((Model_1_21_2plus) model).jojo_ripples$root();
-		drawn.render(poseStack, buffer, packedLight, packedOverlay, color);
+		StandOutlineBuffers.beginSwing(alpha);
+		try {
+			drawn.render(poseStack, buffer, packedLight, packedOverlay, color);
+		}
+		finally {
+			StandOutlineBuffers.endSwing();
+		}
 		poseStack.popPose();
 	}
 }

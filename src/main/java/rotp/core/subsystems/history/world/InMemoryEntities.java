@@ -1,10 +1,14 @@
 package rotp.core.subsystems.history.world;
 
+import java.util.UUID;
 import java.util.function.Consumer;
+
+import javax.annotation.Nullable;
 
 import rotp.core.mixin.history.PersistentEntitySectionManagerHistoryAccessor;
 import rotp.core.mixin.history.ServerLevelHistoryAccessor;
 
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.entity.EntitySectionStorage;
@@ -35,6 +39,23 @@ public final class InMemoryEntities {
 				((PersistentEntitySectionManagerHistoryAccessor<Entity>) manager).jojo_ripples$sectionStorage();
 		// copied first: the action may be the reason an entity leaves its section
 		sections.getExistingSectionsInChunk(chunk).flatMap(section -> section.getEntities()).toList().forEach(action);
+	}
+
+	/** The entity with this UUID, in whatever level it is; null if none is in memory. */
+	@Nullable
+	public static Entity find(MinecraftServer server, UUID uuid) {
+		Entity[] found = new Entity[1];
+		for (ServerLevel level : server.getAllLevels()) {
+			// most of those asked for are gone
+			if (((ServerLevelHistoryAccessor) level).jojo_ripples$entityManager().isLoaded(uuid)) {
+				forEach(level, entity -> {
+					if (!entity.isRemoved() && entity.getUUID().equals(uuid)) {
+						found[0] = entity;
+					}
+				});
+			}
+		}
+		return found[0];
 	}
 
 	public static int count(ServerLevel level) {

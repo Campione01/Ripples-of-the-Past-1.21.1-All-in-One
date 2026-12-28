@@ -100,14 +100,14 @@ public final class AddonStandOverrideSmokeTest {
 				  "torso": { "position": { "0.0": [1, 0, 0] }, "rotation": { "0.0": [15, -20, 5] } },
 				  "right_arm": { "position": { "0.0": [0, 1, 0] }, "rotation": { "0.0": [-80, 0, 15] } } } }"""));
 		AnimMolangVariables molang = AnimMolangVariables.set(0, 0, 0);
-		AnimFramePose.ModelPartFrame bodyFull = copy(AddonStandOverride.pose(anim, molang, 5, false), "body");
-		AnimFramePose.ModelPartFrame torsoFull = copy(AddonStandOverride.pose(anim, molang, 5, false), "torso");
-		AnimFramePose.ModelPartFrame armFull = copy(AddonStandOverride.pose(anim, molang, 5, false), "right_arm");
+		AnimFramePose.ModelPartFrame bodyFull = copy(AddonStandOverride.pose(anim, molang, 5, false, null), "body");
+		AnimFramePose.ModelPartFrame torsoFull = copy(AddonStandOverride.pose(anim, molang, 5, false, null), "torso");
+		AnimFramePose.ModelPartFrame armFull = copy(AddonStandOverride.pose(anim, molang, 5, false, null), "right_arm");
 		check(bodyFull.positionOffset.length() > 0.1F && Math.abs(bodyFull.rotationOffset.x) > 0.1F,
 				"Fixture: the full-body pose does not shift and lean the body");
-		AnimFramePose.ModelPartFrame body = copy(AddonStandOverride.pose(anim, molang, 5, true), "body");
-		AnimFramePose.ModelPartFrame torso = copy(AddonStandOverride.pose(anim, molang, 5, true), "torso");
-		AnimFramePose.ModelPartFrame arm = copy(AddonStandOverride.pose(anim, molang, 5, true), "right_arm");
+		AnimFramePose.ModelPartFrame body = copy(AddonStandOverride.pose(anim, molang, 5, true, null), "body");
+		AnimFramePose.ModelPartFrame torso = copy(AddonStandOverride.pose(anim, molang, 5, true, null), "torso");
+		AnimFramePose.ModelPartFrame arm = copy(AddonStandOverride.pose(anim, molang, 5, true, null), "right_arm");
 		check(body.positionOffset.length() < EPSILON && torso.positionOffset.length() < EPSILON,
 				"an arms-only Stand's trunk still shifts under an add-on's clip");
 		check(Math.abs(body.rotationOffset.x) < EPSILON && Math.abs(body.rotationOffset.z) < EPSILON

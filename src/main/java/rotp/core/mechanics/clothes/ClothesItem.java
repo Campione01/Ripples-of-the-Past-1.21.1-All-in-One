@@ -4,6 +4,7 @@ import java.util.List;
 
 import javax.annotation.Nullable;
 
+import rotp.core.client.ui.ClassicLook;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModItemDataComponents;
 import rotp.core.mechanics.clothes.itemdata.ClothesDataComponent;
@@ -11,6 +12,7 @@ import rotp.core.mechanics.clothes.itemdata.ClothesPiece;
 import rotp.core.mechanics.clothes.itemdata.ClothesSet;
 import rotp.core.mechanics.clothes.itemdata.ClothesSlotType;
 import rotp.core.mechanics.clothes.itemdata.ClothesPiece.SubClothingPiece;
+import rotp.core.subsystems.entity_playerwrapper.EntityAsPlayerWrapper;
 import rotp.core.compat.v1_21_4.itemmodel.__ItemModelComponent;
 import rotp.core.compat.v1_21_4.missingmethods._ItemStack;
 
@@ -33,6 +35,7 @@ import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.enchantment.EnchantmentEffectComponents;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.level.Level;
+import net.neoforged.fml.loading.FMLEnvironment;
 
 public class ClothesItem extends Item {
 	
@@ -78,11 +81,41 @@ public class ClothesItem extends Item {
 		return makeClothesPieceStack(makeItemComponent(clothesSetHolder, slot));
 	}
 
+	/** The piece that stands for a set where it has no room for more: its first, head to feet; empty without any. */
+	public ItemStack showcasePiece(Holder<ClothesSet> clothesSetHolder) {
+		for (ClothesSlotType slot : ClothesSlotType.values()) {
+			ItemStack piece = makeClothesPieceStack(clothesSetHolder, slot);
+			if (!piece.isEmpty()) {
+				return piece;
+			}
+		}
+		return ItemStack.EMPTY;
+	}
+
+	// a stack given by command may carry the clothes data without the name and model the sewing machine sets
+	@Override
+	public Component getName(ItemStack stack) {
+		ClothesDataComponent clothes = getPiece(stack);
+		return clothes != null ? clothes.getPiece().itemName : super.getName(stack);
+	}
+
+	/** The item model a stack is drawn with: its own, else its piece's; null leaves it to the item's model. */
+	@Nullable
+	public static ResourceLocation shownModel(ItemStack stack) {
+		ResourceLocation own = __ItemModelComponent.get(stack);
+		if (own != null) {
+			return own;
+		}
+		ClothesDataComponent clothes = stack.get(ModItemDataComponents.CLOTHES_PIECE.get());
+		return clothes != null ? clothes.getPiece().itemModel : null;
+	}
+
 	@Override
 	public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
 		ItemStack heldItem = player.getItemInHand(hand);
 		ClothesDataComponent itemClothes = heldItem.get(ModItemDataComponents.CLOTHES_PIECE);
-		if (itemClothes == null) {
+		// the wardrobe of hands that only pose as a player is gone after the click, and the piece would be with it
+		if (itemClothes == null || player instanceof EntityAsPlayerWrapper) {
 			return InteractionResultHolder.pass(heldItem);
 		}
 		ClothesSlotType clothesSlot = itemClothes.getSlot();
@@ -128,8 +161,11 @@ public class ClothesItem extends Item {
 			}
 		});
 
-		clothesSet.getAuthors().ifPresent(authors -> tooltipComponents.add(
-				Component.translatable("jojo_ripples.asset_credits", authors).withStyle(ChatFormatting.DARK_GRAY)));
+		// the classic look credits them where the official version does: over the set's button on the sewing machine
+		if (!FMLEnvironment.dist.isClient() || !ClassicLook.on()) {
+			clothesSet.getAuthors().ifPresent(authors -> tooltipComponents.add(
+					Component.translatable("jojo_ripples.asset_credits", authors).withStyle(ChatFormatting.DARK_GRAY)));
+		}
 
 		var splitPieces = clothes.splitInto(null);
 		if (splitPieces != null) {

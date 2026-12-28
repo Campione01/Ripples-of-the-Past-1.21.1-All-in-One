@@ -9,6 +9,9 @@ import java.util.UUID;
 import javax.annotation.Nullable;
 
 import rotp.core.JojoModLivingVariables;
+import rotp.core.api.hamon.HamonBlockContactEvent;
+import rotp.core.api.simulation.EntitySimulations;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.client.ClientProxy;
 import rotp.core.client.particle.CustomParticlesHelper;
@@ -21,6 +24,7 @@ import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.util.functions.MathUtil;
 import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.hamon.abilities.HamonAbilityHelpers;
+import rotp.core.subsystems.scale.BodyScaleMath;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -36,6 +40,9 @@ import net.minecraft.world.entity.EntitySelector;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.entity.IEntityWithComplexSpawn;
@@ -55,6 +62,8 @@ public class HamonSendoOverdriveEntity extends Entity implements IEntityWithComp
 	private float points;
 	@Nullable private Direction.Axis axis;
 	public float radius;
+	private float moveScale = 1.0F;
+	private float fxScale = 1.0F;
 	public float sparksAngle = (float) Math.PI * 2.0F;
 	private int wavesToAdd;
 	private int addedWaves;
@@ -83,6 +92,12 @@ public class HamonSendoOverdriveEntity extends Entity implements IEntityWithComp
 	public HamonSendoOverdriveEntity setRadius(float radius) {
 		this.radius = Math.max(radius, 0.0F);
 		return this;
+	}
+
+	public HamonSendoOverdriveEntity setRadius(float baseRadius, StandUserSize.Snapshot size) {
+		moveScale = size.moveSizeScale();
+		fxScale = size.fxScale();
+		return setRadius(baseRadius * moveScale);
 	}
 
 	public HamonSendoOverdriveEntity setWaveDamage(float damage) {
@@ -209,7 +224,7 @@ public class HamonSendoOverdriveEntity extends Entity implements IEntityWithComp
 			};
 			Vec3 motion = particleVec.scale(radius / WAVE_TICK_LENGTH);
 			CustomParticlesHelper.addSendoHamonOverdriveParticle(level(), ModParticles.HAMON_SPARK.get(), axis,
-					center.x, center.y, center.z, motion.x, motion.y, motion.z, WAVE_TICK_LENGTH);
+					center.x, center.y, center.z, motion.x, motion.y, motion.z, WAVE_TICK_LENGTH, fxScale);
 		}
 	}
 
@@ -221,25 +236,67 @@ public class HamonSendoOverdriveEntity extends Entity implements IEntityWithComp
 		Vec3 center = getBoundingBox().getCenter();
 		AABB hitBox = new AABB(center, center);
 		if (axis != null) {
+			// The aimed block keeps its size: a narrower wave would end inside it and meet nobody, so only what
+			// stands out of the block follows the user.
+			double halfWidth = 0.5D + (WIDTH - 1.0D) * 0.5D * moveScale;
 			hitBox = switch (axis) {
-			case X -> hitBox.inflate(WIDTH * 0.5D, radius, radius);
-			case Y -> hitBox.inflate(radius, WIDTH * 0.5D, radius);
-			case Z -> hitBox.inflate(radius, radius, WIDTH * 0.5D);
+			case X -> hitBox.inflate(halfWidth, radius, radius);
+			case Y -> hitBox.inflate(radius, halfWidth, radius);
+			case Z -> hitBox.inflate(radius, radius, halfWidth);
 			};
 		}
 		return hitBox;
 	}
 
-	private boolean checkHurtAngle(Entity target) {
+	private boolean checkHurtAngle(double x, double z) {
 		if (targetedFace != null && targetedFace.getAxis() == Direction.Axis.Y) {
-			Vec3 sendoCenter = new Vec3(getX(), 0.0D, getZ());
-			Vec3 entityPos = new Vec3(target.getX(), 0.0D, target.getZ());
-			Vec3 vecToEntity = entityPos.subtract(sendoCenter);
-			float angle = MathUtil.yRotDegFromVec(vecToEntity);
+			float angle = MathUtil.yRotDegFromVec(new Vec3(x - getX(), 0.0D, z - getZ()));
 			float diff = Mth.wrapDegrees(angle - getYRot()) * MathUtil.DEG_TO_RAD;
 			return diff >= -sparksAngle / 2.0F && diff <= sparksAngle / 2.0F;
 		}
 		return true;
+	}
+
+	private void contactBlocks(AABB box, int tick) {
+		if (!HamonBlockContactEvent.hasRegistrations() || axis == null || radius <= 0.0F
+				|| !(level() instanceof ServerLevel level) || !(getUser() instanceof LivingEntity living)
+				|| EntitySimulations.isSimulated(this)) {
+			return;
+		}
+		// Each wave grows around a fixed point. Only cells newly intersected by this wave
+		// can be hit, even when it resumes from a saved tick.
+		AABB previous = tick > 0 ? getHurtHitbox(tick - 1) : null;
+		int minX = Mth.floor(box.minX), maxX = Mth.ceil(box.maxX) - 1;
+		int minY = Math.max(Mth.floor(box.minY), level.getMinBuildHeight());
+		int maxY = Math.min(Mth.ceil(box.maxY), level.getMaxBuildHeight()) - 1;
+		int minZ = Mth.floor(box.minZ), maxZ = Mth.ceil(box.maxZ) - 1;
+		for (int cx = minX >> 4; cx <= maxX >> 4; cx++) {
+			for (int cz = minZ >> 4; cz <= maxZ >> 4; cz++) {
+				LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
+				if (chunk == null) {
+					continue;
+				}
+				for (int sy = minY >> 4; sy <= maxY >> 4; sy++) {
+					LevelChunkSection section = chunk.getSection(sy - chunk.getMinSection());
+					if (section.hasOnlyAir() || !section.maybeHas(HamonBlockContactEvent::isRegistered)) {
+						continue;
+					}
+					for (BlockPos pos : BlockPos.betweenClosed(
+							Math.max(minX, cx << 4), Math.max(minY, sy << 4), Math.max(minZ, cz << 4),
+							Math.min(maxX, (cx << 4) + 15), Math.min(maxY, (sy << 4) + 15), Math.min(maxZ, (cz << 4) + 15))) {
+						int x = pos.getX(), y = pos.getY(), z = pos.getZ();
+						if (previous != null && previous.intersects(x, y, z, x + 1, y + 1, z + 1)) {
+							continue;
+						}
+						BlockState state = section.getBlockState(x & 15, y & 15, z & 15);
+						if (HamonBlockContactEvent.isRegistered(state)
+								&& (pos.equals(targetedBlockPos) || checkHurtAngle(x + 0.5D, z + 0.5D))) {
+							HamonBlockContactEvent.post(level, pos, state, living, HamonBlockContactEvent.Kind.WAVE);
+						}
+					}
+				}
+			}
+		}
 	}
 
 	@Nullable
@@ -320,6 +377,8 @@ public class HamonSendoOverdriveEntity extends Entity implements IEntityWithComp
 		points = nbt.getFloat("Points");
 		axis = readEnumOrdinal(nbt, "Axis", Direction.Axis.class);
 		radius = nbt.getFloat("Radius");
+		moveScale = BodyScaleMath.readScale(nbt.getFloat("MoveScale"));
+		fxScale = BodyScaleMath.readScale(nbt.getFloat("FxScale"));
 		wavesToAdd = nbt.getInt("WavesToAdd");
 		addedWaves = nbt.getInt("WavesAdded");
 		waves.clear();
@@ -346,6 +405,8 @@ public class HamonSendoOverdriveEntity extends Entity implements IEntityWithComp
 		nbt.putFloat("Points", points);
 		writeEnumOrdinal(nbt, "Axis", axis);
 		nbt.putFloat("Radius", radius);
+		nbt.putFloat("MoveScale", moveScale);
+		nbt.putFloat("FxScale", fxScale);
 		nbt.putInt("WavesToAdd", wavesToAdd);
 		nbt.putInt("WavesAdded", addedWaves);
 		nbt.putIntArray("Waves", waves.stream().mapToInt(wave -> wave.tick).toArray());
@@ -364,6 +425,8 @@ public class HamonSendoOverdriveEntity extends Entity implements IEntityWithComp
 		buffer.writeVarInt(userNetworkId);
 		writeOptionalEnum(buffer, axis);
 		buffer.writeFloat(radius);
+		buffer.writeFloat(moveScale);
+		buffer.writeFloat(fxScale);
 		buffer.writeVarInt(wavesToAdd);
 		buffer.writeVarInt(addedWaves);
 		buffer.writeFloat(sparksAngle);
@@ -381,6 +444,8 @@ public class HamonSendoOverdriveEntity extends Entity implements IEntityWithComp
 		userNetworkId = additionalData.readVarInt();
 		axis = readOptionalEnum(additionalData, Direction.Axis.class);
 		radius = additionalData.readFloat();
+		moveScale = additionalData.readFloat();
+		fxScale = additionalData.readFloat();
 		wavesToAdd = additionalData.readVarInt();
 		addedWaves = additionalData.readVarInt();
 		sparksAngle = additionalData.readFloat();
@@ -433,10 +498,12 @@ public class HamonSendoOverdriveEntity extends Entity implements IEntityWithComp
 		}
 
 		private void tick(HamonSendoOverdriveEntity entity) {
-			List<LivingEntity> targets = entity.level().getEntitiesOfClass(LivingEntity.class,
-					entity.getHurtHitbox(tick), target -> entity.canHurtTarget(target) && !hitEntities.contains(target.getUUID()));
+			AABB hitbox = entity.getHurtHitbox(tick);
+			entity.contactBlocks(hitbox, tick);
+			List<LivingEntity> targets = entity.level().getEntitiesOfClass(LivingEntity.class, hitbox,
+					target -> entity.canHurtTarget(target) && !hitEntities.contains(target.getUUID()));
 			for (LivingEntity target : targets) {
-				if (entity.checkHurtAngle(target)
+				if (entity.checkHurtAngle(target.getX(), target.getZ())
 						&& entity.tryOtherWaveHitCooldown(target)
 						&& entity.dealHamonDamage(target)) {
 					entity.givePointsToUser();

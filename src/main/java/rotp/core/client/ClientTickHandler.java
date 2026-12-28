@@ -4,6 +4,8 @@ import rotp.core.client.input.ClientsideAim;
 import rotp.core.client.polaroid.PhotosCache;
 import rotp.core.client.polaroid.PolaroidHelper;
 import rotp.core.client.sound.StandOstSound;
+import rotp.core.client.sound.resolvebgm.ResolveBgmPreview;
+import rotp.core.client.sound.resolvebgm.ResolveBgmSound;
 import rotp.core.client.shader.ModShaders;
 import rotp.core.api.client.render.AddonPostEffect;
 import rotp.core.api.client.render.EntityMaskPostEffect;
@@ -27,6 +29,8 @@ import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.mrpresident.client.CocoJumboClientDiscovery;
 import rotp.core.impl.stands.goldexperience.client.GoldExperienceLifeDetectorClient;
 import rotp.core.impl.stands.goldexperience.client.GoldExperienceLifeformDiscovery;
+
+import javax.annotation.Nullable;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -179,13 +183,29 @@ public class ClientTickHandler {
 
 	private static void startPlayingOst(Minecraft mc, int level) {
 		mc.getMusicManager().stopPlaying();
+		ResolveBgmPreview.stop();
 		if (ost != null) {
-			// Resolve came back while the previous OST was still fading out. Two instances must never hold the
-			// slider at once: the second would read the first's 0 as the volume to come back to.
+			// Resolve came back while the previous OST was still fading out: it ends here, so two OSTs never play at once
+			// (the music hold would keep the right volume to come back to either way).
 			ost.stopOst();
 			mc.getSoundManager().stop(ost);
 			ost = null;
 		}
+		// the player's choice: the Stand's OST, a file of their own (with the OST in its place if the file fails), or none
+		StandOstSound sound = ResolveBgmSound.forResolve(mc, standOst(mc, level));
+		if (sound != null) {
+			mc.getSoundManager().play(sound);
+			// SoundEngine.play declines silently for more reasons than a missing sound - the Records slider at 0, no
+			// audio device - and an instance it declined is one nobody will ever tick or stop. Only an accepted instance
+			// gets to mute the music.
+			if (mc.getSoundManager().isActive(sound)) {
+				sound.muteMusic();
+				ost = sound;
+			}
+		}
+	}
+
+	private static @Nullable SoundEvent standOst(Minecraft mc, int level) {
 		StandPower stand = StandPower.get(mc.player);
 		if (stand != null && stand.hasPower() && stand.getPowerType() != null) {
 			OstSoundList ostList = stand.getPowerType().getOst(mc.player);
@@ -195,18 +215,11 @@ public class ClientTickHandler {
 				// pack), so on a stock install this is a sound that was never going to play. WalkmanSoundHandler
 				// already asks the same question before listing a cassette track.
 				if (ostSound != null && WalkmanSoundHandler.hasLoadedSound(ostSound)) {
-					StandOstSound sound = new StandOstSound(ostSound, mc);
-					mc.getSoundManager().play(sound);
-					// SoundEngine.play declines silently for more reasons than a missing sound - the Records slider
-					// at 0, no audio device - and an instance it declined is one nobody will ever tick or stop.
-					// Only an accepted instance gets to mute the music.
-					if (mc.getSoundManager().isActive(sound)) {
-						sound.muteMusic();
-						ost = sound;
-					}
+					return ostSound;
 				}
 			}
 		}
+		return null;
 	}
 
 	private static void fadeAwayOst(int fadeAwayTicks) {

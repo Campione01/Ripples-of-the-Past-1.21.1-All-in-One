@@ -2121,5 +2121,11 @@
   },
   "gold_experience_ost_cassette": {
     "sounds": []
+  },
+  "silver_chariot_rapier_hiss": {
+    "subtitle": "jojo_ripples.subtitle.silver_chariot_rapier_hiss",
+    "sounds": [
+      "minecraft:random/fizz"
+    ]
   }
 }

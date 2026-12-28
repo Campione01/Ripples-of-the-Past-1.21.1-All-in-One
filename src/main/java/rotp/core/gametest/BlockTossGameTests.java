@@ -106,7 +106,7 @@ public final class BlockTossGameTests {
 	private static final List<String> WITHOUT_THE_SKILL = List.of("gold_experience", "magicians_red", "silver_chariot",
 			"hierophant_green", "boy_ii_man", "mr_president");
 	private static final List<String> LANGUAGES = List.of("en_us", "en_pt", "es_es", "es_ve", "it_it", "ja_jp", "lzh", "pt_br", "ru_ru",
-			"uk_ua", "zh_cn", "zh_tw");
+			"uk_ua", "zh_cn", "zh_tw", "de_de", "fr_fr", "ko_kr");
 
 	private BlockTossGameTests() {}
 
@@ -346,7 +346,7 @@ public final class BlockTossGameTests {
 			float damage = BASE_DAMAGE * JojoModConfig.getCommonConfigInstance(false).standDamageMultiplier.get().floatValue();
 			helper.assertTrue(Math.abs(health - cow.getHealth() - damage) < 0.01F, "The hit took " + (health - cow.getHealth()) + ", not " + damage);
 			helper.assertTrue(cow.getLastHurtByMob() == scene.user(), "The hit is not its user's: " + cow.getLastHurtByMob());
-			helper.assertTrue(itemsAround(scene).isEmpty(), "The block came back as an item: " + itemsAround(scene));
+			helper.assertTrue(scene.made(ItemEntity.class).isEmpty(), "The block came back as an item: " + scene.made(ItemEntity.class));
 		});
 		helper.succeed();
 	}
@@ -383,7 +383,6 @@ public final class BlockTossGameTests {
 			finally {
 				level.setBlock(wall, Blocks.AIR.defaultBlockState(), 3);
 				setRule(scene, rule);
-				itemsAround(scene).forEach(ItemEntity::discard);
 			}
 		});
 		helper.succeed();
@@ -407,7 +406,6 @@ public final class BlockTossGameTests {
 			helper.assertTrue(block.isRemoved() && cow.getHealth() < health, "The block did not reach the cow after the recall: health "
 					+ cow.getHealth() + ", block " + (block.isRemoved() ? "gone" : "flying"));
 			helper.assertTrue(cow.getLastHurtByMob() == scene.user(), "After the recall the hit is not its user's: " + cow.getLastHurtByMob());
-			itemsAround(scene).forEach(ItemEntity::discard);
 		});
 		helper.succeed();
 	}
@@ -427,9 +425,7 @@ public final class BlockTossGameTests {
 			power.getPowerType().forceUnsummon(scene.user(), power);
 			helper.assertTrue(toss.isOver(), "The throw outlived the Stand: " + toss.getPhase());
 			helper.assertTrue(power.getStamina() == stamina, "A throw that never left cost stamina: " + stamina + " -> " + power.getStamina());
-			AABB around = new AABB(scene.user().blockPosition()).inflate(16.0D);
-			helper.assertTrue(helper.getLevel().getEntitiesOfClass(ThrownBlockEntity.class, around).isEmpty(), "A block flew from a recalled Stand");
-			itemsAround(scene).forEach(ItemEntity::discard);
+			helper.assertTrue(scene.made(ThrownBlockEntity.class).isEmpty(), "A block flew from a recalled Stand");
 		});
 		helper.succeed();
 	}
@@ -638,7 +634,8 @@ public final class BlockTossGameTests {
 		helper.succeed();
 	}
 
-	// an add-on's Stand finds the core's icon and words: its ability's sprite and text keys are the core's, not its own namespace's, and a skin's own icon still comes first
+	// an add-on's Stand finds the core's icon and words: its ability's sprite and text keys are the core's, not its own namespace's. A skin's own icon
+	// still comes first: AbilityIconSpritesCompatibilitySmokeTest asks the lookup, whose class a server cannot load
 	@GameTest(template = "empty", timeoutTicks = 20)
 	public static void anAddOnsStandFindsTheCoresIconAndWords(GameTestHelper helper) {
 		EntityStandType type = new EntityStandType(new StandStats.Builder().power(1).speed(1).range(1, 2).durability(1).precision(1).build(),
@@ -649,8 +646,6 @@ public final class BlockTossGameTests {
 		helper.assertTrue(toss.getSpriteId(null).equals(JojoMod.resLoc(TOSS)), "Its icon is looked for at " + toss.getSpriteId(null));
 		helper.assertTrue("jojo_ripples.ability.block_toss".equals(toss.getTranslationKey()), "Its name is looked for at " + toss.getTranslationKey());
 		String icons = source("client/standskin/sprites/AbilityIconSprites.java");
-		helper.assertTrue(icons.contains("spritePath = skinSpritePath(curStandSkin.skinId, abilitySpriteId.getPath());"),
-				"A skin's own icon of the ability no longer comes first");
 		helper.assertTrue(icons.contains("return icons.apply(JojoMod.resLoc(skill.skillName));"), "A skill with no ability of its name, Use Item, no longer finds the core's icon");
 		String words = source("client/ui/text/StandSkillText.java");
 		helper.assertTrue(words.contains("return \"jojo_ripples.skill.\" + skill.skillName + suffix;") && words.contains("return Component.translatable(baseKey, args);"),
@@ -684,7 +679,6 @@ public final class BlockTossGameTests {
 			tick(scene, PERFORM_TICKS);
 			helper.assertTrue(thrown(scene).size() == 1 && stand.getMainHandItem().getCount() == 2, "The World threw " + thrown(scene).size() + " blocks, holds "
 					+ stand.getMainHandItem());
-			thrown(scene).forEach(ThrownBlockEntity::discard);
 		});
 		helper.succeed();
 	}
@@ -723,11 +717,15 @@ public final class BlockTossGameTests {
 		String lmb = Character.toString(0xEAFD);
 		for (String language : LANGUAGES) {
 			JsonObject words = StandClipPoses116GameTests.readJson(helper, "lang/" + language + ".json");
-			for (String key : List.of("jojo_ripples.skill.block_toss", "jojo_ripples.skill.block_toss.desc",
-					"jojo_ripples.skill.block_toss.controls", "jojo_ripples.ability.block_toss", "entity.jojo_ripples.thrown_block")) {
+			for (String key : List.of("jojo_ripples.skill.block_toss", "jojo_ripples.skill.block_toss.controls",
+					"jojo_ripples.ability.block_toss", "entity.jojo_ripples.thrown_block")) {
+				if (SmallLocales.lacks(language, words, key)) {
+					continue;
+				}
 				helper.assertTrue(words.has(key) && !words.get(key).getAsString().isBlank(), language + " lacks " + key);
 			}
-			helper.assertTrue(words.get("jojo_ripples.skill.block_toss.controls").getAsString().contains(lmb),
+			helper.assertTrue(SmallLocales.lacks(language, words, "jojo_ripples.skill.block_toss.controls")
+					|| words.get("jojo_ripples.skill.block_toss.controls").getAsString().contains(lmb),
 					language + " does not show the left button in the controls");
 		}
 		try (InputStream in = BlockTossGameTests.class.getResourceAsStream("/assets/jojo_ripples/textures/ability/block_toss.png")) {
@@ -849,13 +847,6 @@ public final class BlockTossGameTests {
 		AABB around = new AABB(scene.user().blockPosition()).inflate(16.0D);
 		return new ArrayList<>(scene.helper().getLevel().getEntitiesOfClass(ThrownBlockEntity.class, around,
 				block -> block.getOwner() == scene.stand()));
-	}
-
-	// the blocks these tests use, as items; other tests run beside these, with items of their own
-	private static List<ItemEntity> itemsAround(Scene scene) {
-		AABB around = new AABB(scene.user().blockPosition()).inflate(8.0D);
-		return scene.helper().getLevel().getEntitiesOfClass(ItemEntity.class, around,
-				item -> item.getItem().is(Items.COBBLESTONE) || item.getItem().is(Items.SLIME_BLOCK));
 	}
 
 	// the power resolves its keys once a tick (Power.updateAvailableMoves), and the test does not tick it

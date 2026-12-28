@@ -5,7 +5,9 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 
+import rotp.core.JojoModConfig;
 import rotp.core.powersystem.standpower.type.StandType;
+import rotp.core.subsystems.ServerDuplicateCounter;
 import rotp.core.subsystems.uniqueness.StandFamilies;
 import rotp.core.subsystems.uniqueness.StandUniqueness;
 
@@ -88,6 +90,12 @@ public final class StandUniquenessApi {
 		return identityOf(first).equals(identityOf(second));
 	}
 
+	/** Random awakenings skip this exact Stand while a disc holds it. Installing the disc remains possible. */
+	public static boolean isOnExcludedDisc(MinecraftServer server, ResourceLocation standId) {
+		return server != null && JojoModConfig.getCommonConfigInstance(false).excludeDiscStands.get()
+				&& ServerDuplicateCounter.StandHolders.get(server).getOnDisc(standId) > 0;
+	}
+
 	/** Rule 2: whether this player may get this Stand now. True for a Stand of his own family, an evolution or a form. */
 	public static boolean canPlayerGain(ServerPlayer player, ResourceLocation standId) {
 		return StandUniqueness.canPlayerGain(player, standId);
@@ -136,7 +144,7 @@ public final class StandUniquenessApi {
 
 	/**
 	 * Keeps a Stand the player was made to give up as his, under a key of the caller's (its namespace first), until
-	 * {@link #release} or until he gets a Stand of another family: a Whitesnake disc bound to him, a custody. Call it after
+	 * {@link #release} or until he gets a Stand of another family: a custody, an erasure that can be undone. Call it after
 	 * the Stand left him. Fake players are ignored.
 	 */
 	public static void reserve(ServerPlayer owner, ResourceLocation standId, String key) {

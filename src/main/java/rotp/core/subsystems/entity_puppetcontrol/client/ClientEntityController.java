@@ -63,7 +63,8 @@ public abstract class ClientEntityController {
 	public static void clientTickPre() {
 		if (instance != null) {
 			Minecraft mc = instance.mc;
-			if (instance.entity == null || !instance.entity.isAlive() || mc.level == null) {
+			if (instance.entity == null || !instance.entity.isAlive() || mc.level == null
+					|| instance.entity.level() != mc.level) {
 				setInstance(null);
 			}
 			else {
@@ -142,6 +143,24 @@ public abstract class ClientEntityController {
 	
 	public boolean isBeingControlled(Entity entity) {
 		return this.entity == entity;
+	}
+
+	/**
+	 * Whether this client makes the steps of the body it controls and what the server says of its place and way is left out.
+	 * A player's body is moved by the client of that player and only watched here.
+	 */
+	public boolean simulatesBody() {
+		return true;
+	}
+
+	public static boolean isBeingSimulatedByClient(Entity entity) {
+		return instance != null && instance.simulatesBody() && instance.isBeingControlled(entity);
+	}
+
+	/** What the attack indicator at the crosshair shows while this body is controlled; null for the player's own readiness. */
+	@Nullable
+	public RestSign restSign() {
+		return null;
 	}
 
 	/**

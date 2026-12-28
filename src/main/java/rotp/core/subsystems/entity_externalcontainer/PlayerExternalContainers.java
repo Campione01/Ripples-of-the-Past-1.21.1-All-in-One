@@ -10,6 +10,7 @@ import rotp.core.api.control.PlayerOperation;
 import rotp.core.api.control.PlayerOperationPolicies;
 import rotp.core.entityattachment.TickingEntityData;
 import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.subsystems.entity_externalcontainer._stand.StandHandsContainerMenu;
 import rotp.core.subsystems.entity_externalcontainer.packet.ExternalContainerClosePacket;
 import rotp.core.subsystems.entity_externalcontainer.packet.ExternalContainerOpenPacket;
 import rotp.core.subsystems.entity_externalcontainer.packet.ExternalContainerSyncSetContentPacket;
@@ -46,9 +47,15 @@ public class PlayerExternalContainers implements TickingEntityData {
 		}
 	}
 
+	/** As many as vanilla has for its menus: a click names its menu in one byte, and every summon opens the Stand's hands anew. */
+	private static final int CONTAINER_IDS = 100;
 	protected int containerCounter;
 	protected int nextContainerCounter() {
-		this.containerCounter = this.containerCounter % 65536 + 1;
+		int previous = this.containerCounter;
+		do {
+			this.containerCounter = this.containerCounter % CONTAINER_IDS + 1;
+		}
+		while (containers.containsKey(this.containerCounter) && this.containerCounter != previous);
 		return this.containerCounter;
 	}
 
@@ -188,6 +195,10 @@ public class PlayerExternalContainers implements TickingEntityData {
 	
 	
 	public static void click(AbstractContainerMenu container, int slotId, int mouseButton, ModdedContainerClickType clickType, Player player) {
+		// The main menu can change the shared cursor between two clicks in one tick.
+		if (container instanceof StandHandsContainerMenu && player.containerMenu != null) {
+			tickSyncContainers(container, player.containerMenu);
+		}
 		ItemStack prevCarried = container.getCarried();
 		
 		if (clickType.vanillaType != null) {

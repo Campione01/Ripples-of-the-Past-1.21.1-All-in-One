@@ -10,6 +10,7 @@ import rotp.core.api.temporal.TemporalSuspension.Action;
 import rotp.core.api.temporal.TemporalSuspension.Phase;
 import rotp.core.api.temporal.TemporalSuspension.Snapshot;
 import rotp.core.api.temporal.TemporalSuspensionInput;
+import rotp.core.api.timestop.TimeStopRestrictions;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.network.NetworkPayloadValidation;
@@ -26,12 +27,14 @@ import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.ability.input.AbilityInput;
 import rotp.core.powersystem.ability.input.AbilityInput.InputEventType;
 import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
+import rotp.core.powersystem.ability.input.InputKeyId;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.EntityActionInputState;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.subsystems.target.ActionTarget;
+import rotp.core.subsystems.target.ActionTargetAim;
 import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.util.functions.JojoModUtil;
 import rotp.core.util.functions_network.NetworkUtil;
@@ -100,7 +103,8 @@ public class ClAbilityInputPacket implements CustomPacketPayload {
 			Ability baseAbility, Ability activeAbility, InputEventType inputEvent, float timeTookToResolve, 
 			ActionTarget playerAimTarget, ActionTarget standAimTarget) {
 		return new ClAbilityInputPacket(key, inputGeneration, inputEvent, user, baseAbility, activeAbility, null, null, timeTookToResolve,
-				playerAimTarget, standAimTarget, null, null);
+				playerAimTarget, standAimTarget,
+				AbilityInputNetwork.extraInput(activeAbility != null ? activeAbility : baseAbility, user, true), null);
 	}
 
 	public static ClAbilityInputPacket temporalPress(short key, long inputGeneration,
@@ -176,24 +180,9 @@ public class ClAbilityInputPacket implements CustomPacketPayload {
 				buf.writeFloat(packet.timeTookToResolve);
 				ActionTarget.STREAM_CODEC_UNRESOLVED_ENTITY_ID.encode(buf, packet.playerAimTarget);
 				ActionTarget.STREAM_CODEC_UNRESOLVED_ENTITY_ID.encode(buf, packet.standAimTarget);
-				if (activeAbility != null) {
-					FriendlyByteBuf extra = new FriendlyByteBuf(
-							Unpooled.buffer(
-									256,
-									NetworkPayloadValidation.MAX_ABILITY_EXTRA_BYTES));
-					try {
-						activeAbility.writeExtraInput(extra, packet.clUser, true);
-						int length = NetworkPayloadValidation
-								.requireOutboundByteLength(
-										extra.readableBytes(),
-										NetworkPayloadValidation.MAX_ABILITY_EXTRA_BYTES,
-										"ability extra input");
-						buf.writeBytes(extra, extra.readerIndex(), length);
-					}
-					finally {
-						extra.release();
-					}
-				}	
+				if (packet.extraData != null) {
+					buf.writeBytes(packet.extraData);
+				}
 			}
 		}
 
@@ -231,7 +220,8 @@ public class ClAbilityInputPacket implements CustomPacketPayload {
 
 		@Override
 		public void handle(ClAbilityInputPacket payload, IPayloadContext context) {
-			if (!(context.player() instanceof ServerPlayer player)
+			// an id without a key belongs to a press the server made: no client may let go of it or press it again
+			if (!(context.player() instanceof ServerPlayer player) || InputKeyId.isWithoutKey(payload.key)
 					|| payload.inputEvent != InputEventType.RELEASE && rotp.core.api.time.EntityTimeRates.isPersonallyFrozen(player)) {
 				return;
 			}
@@ -293,6 +283,9 @@ public class ClAbilityInputPacket implements CustomPacketPayload {
 			}
 			EntityActionInputState inputState = player.getData(ModDataAttachmentTypes.ENTITY_ABILITY_INPUT.get());
 			if (!inputState.acceptNetworkPressGeneration(payload.key, payload.inputGeneration)) {
+				return;
+			}
+			if (TimeStopRestrictions.blocksAbility(player, ability)) {
 				return;
 			}
 			Snapshot current = temporal.temporalSuspensionSnapshot(player);
@@ -399,6 +392,9 @@ public class ClAbilityInputPacket implements CustomPacketPayload {
 				return;
 			}
 
+			if (TimeStopRestrictions.blocksAbility(player, requestedActiveAbility)) {
+				return;
+			}
 			AimTargetTransaction targets;
 			try {
 				targets = AimTargetTransaction.resolve(payload, player);
@@ -615,110 +611,76 @@ public class ClAbilityInputPacket implements CustomPacketPayload {
 
 		private static final class AimTargetTransaction {
 			private final LivingComponentAction playerAction;
-			private final ActionTarget playerBefore;
-			private final boolean playerBeforeMissing;
-			private final ActionTarget playerTarget;
-			private final boolean playerMissing;
+			private final ActionTargetAim.Snapshot playerBefore;
+			private final ActionTargetAim.Snapshot playerTarget;
 			@Nullable private final StandEntity stand;
 			@Nullable private final LivingComponentAction standAction;
-			@Nullable private final ActionTarget standBefore;
-			private final boolean standBeforeMissing;
-			@Nullable private final ActionTarget standTarget;
-			private final boolean standMissing;
+			@Nullable private final ActionTargetAim.Snapshot standBefore;
+			@Nullable private final ActionTargetAim.Snapshot standTarget;
 			private boolean started;
 
-			private AimTargetTransaction(
-					LivingComponentAction playerAction,
-					ActionTarget playerBefore,
-					boolean playerBeforeMissing,
-					ActionTarget playerTarget,
-					boolean playerMissing,
-					@Nullable StandEntity stand,
-					@Nullable LivingComponentAction standAction,
-					@Nullable ActionTarget standBefore,
-					boolean standBeforeMissing,
-					@Nullable ActionTarget standTarget,
-					boolean standMissing) {
+			private AimTargetTransaction(LivingComponentAction playerAction, ActionTargetAim.Snapshot playerTarget,
+					@Nullable StandEntity stand, @Nullable LivingComponentAction standAction,
+					@Nullable ActionTargetAim.Snapshot standTarget) {
 				this.playerAction = playerAction;
-				this.playerBefore = playerBefore;
-				this.playerBeforeMissing = playerBeforeMissing;
+				this.playerBefore = playerAction.entityAim.snapshot();
 				this.playerTarget = playerTarget;
-				this.playerMissing = playerMissing;
 				this.stand = stand;
 				this.standAction = standAction;
-				this.standBefore = standBefore;
-				this.standBeforeMissing = standBeforeMissing;
+				this.standBefore = standAction != null ? standAction.entityAim.snapshot() : null;
 				this.standTarget = standTarget;
-				this.standMissing = standMissing;
 			}
 
 			private static AimTargetTransaction resolve(
 					ClAbilityInputPacket payload, ServerPlayer player) {
-				LivingComponentAction playerAction =
-						LivingComponentAction.getComponent(player);
-				ActionTarget playerBefore = copyTargetOrEmpty(
-						playerAction.entityAim.getTarget());
-				boolean playerSentEntity = payload.playerAimTarget.getType() == ActionTarget.TargetType.ENTITY;
-				ActionTarget playerResolved = payload.playerAimTarget.resolveEntityId(player.level());
-				ActionTarget playerTarget = copyTargetOrEmpty(playerResolved);
-				boolean playerMissing = playerSentEntity
-						&& playerTarget.getType() == ActionTarget.TargetType.EMPTY;
-				// never the player, as ClAimTargetPacket stores it (LivingComponentAction.setUserAimFromClient)
-				if (playerAction.isUserItself(playerResolved) || playerAction.isUnperceived(playerResolved)) {
-					playerTarget = ActionTarget.EMPTY;
+				LivingComponentAction playerAction = LivingComponentAction.getComponent(player);
+				var playerTarget = ActionTargetAim.fromClient(payload.playerAimTarget, player.level());
+				// Never the player, as ClAimTargetPacket stores it (LivingComponentAction.setUserAimFromClient).
+				if (playerAction.isUserItself(playerTarget.target()) || playerAction.isUnperceived(playerTarget.target())) {
+					playerTarget = new ActionTargetAim.Snapshot(ActionTarget.EMPTY, false, null);
 				}
 				StandEntity stand = StandUtil.getSummonedStand(player);
-				LivingComponentAction standAction = stand != null
-						? LivingComponentAction.getComponent(stand) : null;
-				ActionTarget standBefore = standAction != null
-						? copyTargetOrEmpty(standAction.entityAim.getTarget()) : null;
-				boolean standSentEntity = payload.standAimTarget.getType() == ActionTarget.TargetType.ENTITY;
-				ActionTarget standTarget = standAction != null
-						? copyTargetOrEmpty(payload.standAimTarget
-								.resolveEntityId(player.level())) : null;
-				boolean standMissing = standTarget != null && standSentEntity
-						&& standTarget.getType() == ActionTarget.TargetType.EMPTY;
-				if (standTarget != null && standAction.isUnperceived(standTarget)) {
-					standTarget = ActionTarget.EMPTY;
+				LivingComponentAction standAction = stand != null ? LivingComponentAction.getComponent(stand) : null;
+				ActionTargetAim.Snapshot standTarget = null;
+				if (standAction != null) {
+					standTarget = ActionTargetAim.fromClient(payload.standAimTarget, player.level());
+					if (standAction.isUnperceived(standTarget.target())) {
+						standTarget = new ActionTargetAim.Snapshot(ActionTarget.EMPTY, false, null);
+					}
+					if (standTarget.target().getType() == ActionTarget.TargetType.EMPTY) {
+						// The ordinary fallback stays independent of a part picked specifically for the Stand.
+						boolean usePlayer = playerTarget.target().getType() != ActionTarget.TargetType.EMPTY;
+						standTarget = new ActionTargetAim.Snapshot(usePlayer ? playerTarget.target().copy() : ActionTarget.EMPTY,
+								!usePlayer && standTarget.missing(),
+								standTarget.missing() ? standTarget.missingId() : playerTarget.missingId());
+					}
 				}
-				if (standTarget != null
-						&& standTarget.getType() == ActionTarget.TargetType.EMPTY
-						&& playerTarget.getType() != ActionTarget.TargetType.EMPTY) {
-					standTarget = copyTargetOrEmpty(playerTarget);
-					standMissing = false;
-				}
-				return new AimTargetTransaction(
-						playerAction, playerBefore, playerAction.entityAim.isClientEntityMissing(),
-						playerTarget, playerMissing,
-						stand, standAction, standBefore,
-						standAction != null && standAction.entityAim.isClientEntityMissing(),
-						standTarget, standMissing);
+				return new AimTargetTransaction(playerAction, playerTarget, stand, standAction, standTarget);
 			}
 
-			// an aimed entity the server cannot find stays known as such (1.16 PowerBaseImpl.checkTarget emptied the press)
 			private void apply() {
 				started = true;
-				playerAction.entityAim.setTarget(playerTarget, playerMissing);
-				setStandTarget(standTarget, standMissing);
+				playerAction.entityAim.restore(playerTarget);
+				setStandTarget(standTarget);
 			}
 
 			private void rollback() {
 				if (!started) {
 					return;
 				}
-				playerAction.entityAim.setTarget(playerBefore, playerBeforeMissing);
-				setStandTarget(standBefore, standBeforeMissing);
+				playerAction.entityAim.restore(playerBefore);
+				setStandTarget(standBefore);
 			}
 
-			private void setStandTarget(@Nullable ActionTarget target, boolean clientEntityMissing) {
+			private void setStandTarget(@Nullable ActionTargetAim.Snapshot target) {
 				if (stand == null || standAction == null || target == null) {
 					return;
 				}
-				standAction.entityAim.setTarget(target, clientEntityMissing);
+				standAction.entityAim.restore(target);
 				if (standAction.entityAim.checkDirty()) {
 					PacketDistributor.sendToPlayersTrackingEntityAndSelf(
 							stand,
-							new TrAimTargetPacket(stand.getId(), target));
+							new TrAimTargetPacket(stand.getId(), target.target()));
 				}
 			}
 		}

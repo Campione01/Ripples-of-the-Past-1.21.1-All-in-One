@@ -4,14 +4,25 @@ import java.util.List;
 
 import javax.annotation.Nullable;
 
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.fml.event.config.ModConfigEvent;
 import net.neoforged.neoforge.common.ModConfigSpec;
+import rotp.core.core.JojoMod;
 
 /**
  * The server's settings of the world-history service, in a file of their own (jojo_ripples-history.toml).
  */
+@EventBusSubscriber(modid = JojoMod.MOD_ID, bus = EventBusSubscriber.Bus.MOD)
 public final class HistorySettings {
 	public static final String FILE_NAME = "jojo_ripples-history.toml";
 	public static final ModConfigSpec SPEC;
+
+	private static final String VERSION_KEY = "historyConfigVersion";
+	private static final int MEMORY_LIMITS_VERSION = 1;
+	private static final int OLD_MEMORY_MIB = 64;
+	private static final int DEFAULT_MEMORY_MIB = 256;
+	private static final int DEFAULT_CHAIN_MEMORY_MIB = 256;
 
 	private static final ModConfigSpec.BooleanValue WHOLE_WORLD_ENABLED;
 	private static final ModConfigSpec.IntValue MAX_MEMORY_MIB;
@@ -40,10 +51,12 @@ public final class HistorySettings {
 	 */
 	public static final List<String> BUILT_IN_SAVED_DATA_DENY = List.of(
 			"raids", "raids_*", "scoreboard", "chunks", "random_sequences", "idcounts", "map_*",
-			"command_storage_*", "neoforge_data_attachments", "rotp_history_pending", "jojo_ripples-server_data");
+			"command_storage_*", "neoforge_data_attachments", "rotp_history_pending", "rotp_history_noted_beings",
+			"jojo_ripples-server_data");
 
 	static {
 		ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
+		builder.defineInRange(VERSION_KEY, 0, 0, Integer.MAX_VALUE);
 		builder.push("Whole-world rewind");
 		WHOLE_WORLD_ENABLED = builder
 				.comment("Whether an ability may rewind the whole world (Bites the Dust).",
@@ -54,7 +67,7 @@ public final class HistorySettings {
 				.comment("Memory all whole-world sessions together may hold, in MiB of saved data.",
 						"A session that would go over it ends and frees what it holds.")
 				.translation("jojo.config.history.maxMemoryMiB")
-				.defineInRange("maxMemoryMiB", 64, 1, 4096);
+				.defineInRange("maxMemoryMiB", DEFAULT_MEMORY_MIB, 1, 4096);
 		MAX_ENTITIES_AT_MARK = builder
 				.comment("A whole-world session is not opened while more entities than this are loaded.")
 				.translation("jojo.config.history.maxEntitiesAtMark")
@@ -65,10 +78,10 @@ public final class HistorySettings {
 				.defineInRange("maxSessions", 2, 1, 16);
 		CHAIN_MAX_MEMORY_MIB = builder
 				.comment("Memory the checkpoint chains together may hold, in MiB of saved data (Bites the Dust's",
-						"rewind of a quarter day with no mark). Over it a chain drops its oldest checkpoints and",
-						"cannot rewind until it is deep enough again.")
+						"rewind of a quarter day with no mark). A chain drops intermediate checkpoints first.",
+						"Rewind needs room for at least two checkpoints.")
 				.translation("jojo.config.history.chainMaxMemoryMiB")
-				.defineInRange("chainMaxMemoryMiB", 64, 1, 4096);
+				.defineInRange("chainMaxMemoryMiB", DEFAULT_CHAIN_MEMORY_MIB, 1, 4096);
 		PENDING_MAX_MIB = builder
 				.comment("Size the store of patches for unloaded chunks may reach, in MiB.",
 						"Above it the oldest patches are applied by loading one chunk a second.")
@@ -108,6 +121,35 @@ public final class HistorySettings {
 
 	private HistorySettings() {}
 
+	@SubscribeEvent
+	public static void onConfigLoading(ModConfigEvent.Loading event) {
+		migrateMemoryLimits(event);
+	}
+
+	@SubscribeEvent
+	public static void onConfigReloading(ModConfigEvent.Reloading event) {
+		migrateMemoryLimits(event);
+	}
+
+	private static void migrateMemoryLimits(ModConfigEvent event) {
+		if (event.getConfig().getSpec() != SPEC) {
+			return;
+		}
+		ModConfigSpec.IntValue version = SPEC.getValues().get(VERSION_KEY);
+		if (version.get() >= MEMORY_LIMITS_VERSION) {
+			return;
+		}
+		if (MAX_MEMORY_MIB.get() == OLD_MEMORY_MIB) {
+			MAX_MEMORY_MIB.set(DEFAULT_MEMORY_MIB);
+		}
+		if (CHAIN_MAX_MEMORY_MIB.get() == OLD_MEMORY_MIB) {
+			CHAIN_MAX_MEMORY_MIB.set(DEFAULT_CHAIN_MEMORY_MIB);
+		}
+		// Saving posts a reload immediately, even when neither limit needed changing.
+		version.set(MEMORY_LIMITS_VERSION);
+		SPEC.save();
+	}
+
 	public static boolean wholeWorldEnabled() {
 		return !SPEC.isLoaded() || WHOLE_WORLD_ENABLED.get();
 	}
@@ -117,7 +159,7 @@ public final class HistorySettings {
 		if (forTest != null) {
 			return forTest;
 		}
-		return (SPEC.isLoaded() ? MAX_MEMORY_MIB.get() : 64) * 1_048_576L;
+		return (SPEC.isLoaded() ? MAX_MEMORY_MIB.get() : DEFAULT_MEMORY_MIB) * 1_048_576L;
 	}
 
 	public static void setMemoryCapForTest(@Nullable Long bytes) {
@@ -149,7 +191,7 @@ public final class HistorySettings {
 		if (forTest != null) {
 			return forTest;
 		}
-		return (SPEC.isLoaded() ? CHAIN_MAX_MEMORY_MIB.get() : 64) * 1_048_576L;
+		return (SPEC.isLoaded() ? CHAIN_MAX_MEMORY_MIB.get() : DEFAULT_CHAIN_MEMORY_MIB) * 1_048_576L;
 	}
 
 	public static void setChainCapForTest(@Nullable Long bytes) {

@@ -9,6 +9,7 @@ import java.util.UUID;
 import javax.annotation.Nullable;
 
 import rotp.core.api.stand.StandProofItems;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.api.creature.BirthOrder;
 import rotp.core.api.creature.LifeformBudget;
 import rotp.core.api.creature.LifeformBudgets;
@@ -17,8 +18,11 @@ import rotp.core.api.creature.LifeformGene;
 import rotp.core.api.creature.LifeformPoints;
 import rotp.core.api.creature.LifeformSourceConversions;
 import rotp.core.api.creature.LifeformTier;
+import rotp.core.api.history.AreaHistory;
+import rotp.core.api.history.WorldCopies;
 import rotp.core.client.ClientProxy;
 import rotp.core.impl.stands._entitybase.StandEntityPunchAbility;
+import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformVariants.Selection;
 import rotp.core.client.input.ClientsideAim;
 import rotp.core.customobjects.entity_projectile.KnifeEntity;
 import rotp.core.customobjects.RoadRollerEntity;
@@ -56,7 +60,6 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
@@ -171,18 +174,9 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
     }
 
     @Override
-    public void appendWarnings(List<Component> warnings, @Nullable Power<?> context, Player clientPlayerUser) {
-        LifeformWarnings.forCreation(warnings, clientPlayerUser);
-    }
-
-    @Override
-    public boolean warnsWhileSelected() {
-        return true;
-    }
-
-    @Override
     public void writeExtraInput(FriendlyByteBuf serverboundBuf, LivingEntity user, boolean isClientPlayer) {
-        String selectedLifeformId = GoldExperienceLifeformState.get(user).selectedOrFirstMetId(user.level());
+        var state = GoldExperienceLifeformState.get(user);
+        String selectedLifeformId = state.selectedOrFirstMetId(user.level());
         serverboundBuf.writeBoolean(selectedLifeformId != null);
         if (selectedLifeformId != null) {
             serverboundBuf.writeUtf(selectedLifeformId, MAX_LIFEFORM_ID_LENGTH);
@@ -194,6 +188,7 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
         if (markedItem != null) {
             serverboundBuf.writeUUID(markedItem.trackerId);
         }
+        Selection.STREAM_CODEC.encode(serverboundBuf, state.selectedVariant(selectedLifeformId));
     }
 
     @Override
@@ -208,6 +203,10 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
         }
 
         LifeformInput input = readLifeformInput(extraClientInput, user);
+        if (input == null) {
+            ConditionCheck.sendActionFailedMessage(this, ConditionCheck.createNegative("ge_lifeform_spawn"), user);
+            return;
+        }
         GoldExperienceLifeformState state = GoldExperienceLifeformState.get(user);
         LifeformGene gene = state.selectedGene();
         String selectedLifeformInput = input.selectedLifeformId();
@@ -341,6 +340,9 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
             createdEntity.discard();
             return;
         }
+        if (source.takenEntity() != null) {
+            AreaHistory.turnedInto(source.takenEntity(), transformation);
+        }
         sayShout(user, ModSoundEvents.GIORNO_NEW_LIFE);
 
         GECreatedLifeformEffect createdLifeform = ModStandAbilities.EFFECT_GE_CREATED_LIFEFORM.get().create(level);
@@ -364,6 +366,7 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
         }
     }
 
+    @Nullable
     private static LifeformInput readLifeformInput(@Nullable FriendlyByteBuf extraClientInput, LivingEntity user) {
         if (extraClientInput == null || extraClientInput.readableBytes() <= 0) {
             return LifeformInput.EMPTY;
@@ -373,12 +376,14 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
                     ? extraClientInput.readUtf(MAX_LIFEFORM_ID_LENGTH)
                     : null;
             UUID markedItemTrackerId = extraClientInput.readBoolean() ? extraClientInput.readUUID() : null;
+            // Consume the existing Create format, but only the picker changes the saved form.
+            if (extraClientInput.isReadable()) Selection.STREAM_CODEC.decode(extraClientInput);
             return new LifeformInput(selectedLifeformId, markedItemTrackerId);
         }
         catch (RuntimeException e) {
             JojoMod.getLogger().warn("Ignoring malformed Gold Experience create lifeform input from {}.",
                     user.getName().getString(), e);
-            return LifeformInput.EMPTY;
+            return null;
         }
     }
 
@@ -457,7 +462,8 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
 
     @Nullable
     private static Entity createLifeformEntity(Level level, LivingEntity user, EntitySubtype<?> subtype) {
-        return GoldExperienceLifeforms.createEntity(subtype, level, user);
+        var state = GoldExperienceLifeformState.get(user);
+        return GoldExperienceLifeforms.createEntity(subtype, level, user, state.selectedVariant(subtype.getId().toString()));
     }
 
     private static boolean isItemLivingMatter(ItemStack itemStack) {
@@ -709,10 +715,11 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
     // the range rule then leaves it a quarter of the squared entity range.
     private static ActionTarget clipItemEntity(Level level, LivingEntity aiming) {
         Vec3 from = aiming.getEyePosition();
-        Vec3 ray = aiming.getLookAngle().scale(SOURCE_BLOCK_TARGET_RANGE);
+        double range = SOURCE_BLOCK_TARGET_RANGE * StandUserSize.stand(aiming).reachScale();
+        Vec3 ray = aiming.getLookAngle().scale(range);
         Vec3 to = from.add(ray);
         ItemEntity nearest = null;
-        double nearestDistSqr = SOURCE_BLOCK_TARGET_RANGE * SOURCE_BLOCK_TARGET_RANGE;
+        double nearestDistSqr = range * range;
         for (ItemEntity item : level.getEntitiesOfClass(ItemEntity.class,
                 aiming.getBoundingBox().expandTowards(ray).inflate(1.0D))) {
             AABB box = item.getBoundingBox().inflate(item.getPickRadius());
@@ -787,8 +794,8 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
     // 1.16 Action.checkRangeAndTarget: from the Stand while it is out, an entity less without a line of sight
     private static boolean isWithinSourceRange(Level level, ActionTarget target, LivingEntity aiming) {
         return ActionTargetRange.isTargetWithinRange(ActionTargetRange.standPerformer(aiming), target, level,
-                SOURCE_ENTITY_TARGET_RANGE * SOURCE_ENTITY_TARGET_RANGE,
-                SOURCE_BLOCK_TARGET_RANGE * SOURCE_BLOCK_TARGET_RANGE);
+                ActionTargetRange.scaledStandRangeSq(aiming, SOURCE_ENTITY_TARGET_RANGE * SOURCE_ENTITY_TARGET_RANGE),
+                ActionTargetRange.scaledStandRangeSq(aiming, SOURCE_BLOCK_TARGET_RANGE * SOURCE_BLOCK_TARGET_RANGE));
     }
 
 	private static boolean isConvertibleEntitySource(Entity entity) {
@@ -1135,7 +1142,8 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
                     if (sourceEntity == null || !sourceEntity.isAlive() || !isConvertibleEntitySource(sourceEntity)) {
                         yield false;
                     }
-                    sourceEntity.discard();
+                    // what a chest boat holds went along in its data and must not fall out as well
+                    WorldCopies.takeOut(sourceEntity);
                     yield true;
                 }
                 case STUCK_ARROW, STUCK_KNIFE -> !StandProofItems.isProtected(sourceEntityItemView)
@@ -1157,7 +1165,7 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
                     if (!canStillConsume(level, user)) {
                         yield false;
                     }
-                    sourceEntity.discard();
+                    WorldCopies.takeOut(sourceEntity);
                     yield true;
                 }
                 case BLOCK -> sourceBlockPos != null

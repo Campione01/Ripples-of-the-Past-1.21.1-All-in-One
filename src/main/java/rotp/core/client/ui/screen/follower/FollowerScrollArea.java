@@ -3,21 +3,22 @@ package rotp.core.client.ui.screen.follower;
 import java.util.ArrayList;
 import java.util.List;
 
+import rotp.core.client.ui.hamonkit.HamonLayout;
+import rotp.core.client.ui.hamonkit.HamonTheme;
 import rotp.core.client.ui.utils.ScrollGrip;
-import rotp.core.config.client.screen.PaperKit;
 
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.util.Mth;
 
 /**
- * Buttons laid out taller than the room they have: they move under a fixed window, by the wheel, the paper scroll bar
- * at the window's right (dragged or clicked) and the paging keys; a button not wholly inside is hidden.
+ * Buttons laid out taller than the room they have: they move under a fixed window, by the wheel, the Hamon window's
+ * scroll bar at the window's right (dragged or clicked) and the paging keys; a button not wholly inside is hidden.
  */
 final class FollowerScrollArea {
 	/** The room the bar takes at the right of the buttons. */
-	static final int BAR_ROOM = PaperKit.SCROLL_BAR_WIDTH + 2;
-	private static final int STEP = PaperKit.CONTROL_HEIGHT + 2;
+	static final int BAR_ROOM = HamonLayout.SCROLL_BAR_WIDTH + 2;
+	private static final int STEP = FollowerControls.HEIGHT + 2;
 
 	private final List<AbstractWidget> widgets = new ArrayList<>();
 	private final List<Integer> laidY = new ArrayList<>();
@@ -69,7 +70,7 @@ final class FollowerScrollArea {
 		this.right = right;
 		this.bottom = bottom;
 		this.content = content;
-		grip.bar(right + 2, top, PaperKit.SCROLL_BAR_WIDTH, bottom - top).area(left, top, right + BAR_ROOM, bottom);
+		grip.bar(right + 2, top, HamonLayout.SCROLL_BAR_WIDTH, bottom - top).area(left, top, right + BAR_ROOM, bottom);
 		amount = Mth.clamp(amount, 0, max());
 		apply();
 	}
@@ -121,12 +122,11 @@ final class FollowerScrollArea {
 		return grip;
 	}
 
-	void render(GuiGraphics graphics, int mouseX, int mouseY) {
+	/** The Hamon window's scroll bar, while the buttons do not fit. */
+	void render(GuiGraphics graphics, HamonTheme theme) {
 		if (max() == 0) {
 			return;
 		}
-		PaperKit.scrollShadows(graphics, left, top, right, bottom, amount > 0, amount < max());
-		PaperKit.scrollBar(graphics, right + 2, top, bottom - top, grip.thumbY(), grip.thumb(),
-				grip.held() || grip.overBar(mouseX, mouseY));
+		grip.renderHamon(graphics, theme);
 	}
 }

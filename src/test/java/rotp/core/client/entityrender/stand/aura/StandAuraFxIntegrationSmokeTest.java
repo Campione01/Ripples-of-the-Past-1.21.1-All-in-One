@@ -20,6 +20,7 @@ public final class StandAuraFxIntegrationSmokeTest {
         verifyPersistence();
         verifyIdentityQueue();
         verifyMistRequests();
+        verifyStrength();
         verifySkinOptOut();
         verifyMistParameters();
         verifyMistPuffParity();
@@ -163,6 +164,26 @@ public final class StandAuraFxIntegrationSmokeTest {
                 "a skin with no aura still got a mist");
         check(!new StandAuraRenderRequests.Decision(true, 0x123456).mist(),
                 "the two-value decision is not the normal aura");
+    }
+
+    /** Who asks without a strength gets the whole aura; a strength is held to 0 to 1 and goes with its request. */
+    private static void verifyStrength() {
+        FrameRequestQueue<EqualTarget> queue = new FrameRequestQueue<>();
+        EqualTarget body = new EqualTarget("body");
+        queue.queue(body, 0x123456);
+        check(queue.consume(body).strength() == 1.0F, "a request without a strength is not the whole aura");
+        queue.queue(body, null);
+        check(queue.consume(body).strength() == 1.0F, "a default request is not the whole aura");
+        check(new StandAuraRenderRequests.Decision(true, 0x123456).strength() == 1.0F
+                        && new StandAuraRenderRequests.Decision(true, 0x123456, StandAuraFx.Style.MIST).strength() == 1.0F,
+                "a decision without a strength is not the whole aura");
+        queue.queue(body, 0x123456, StandAuraFx.Style.NORMAL, 0.25F);
+        queue.queue(body, null);
+        check(queue.consume(body).strength() == 0.25F, "a default request changed the strength that was asked for");
+        for (float[] asked : new float[][] {{-1.0F, 0.0F}, {0.0F, 0.0F}, {1.0F, 1.0F}, {3.0F, 1.0F}, {Float.NaN, 0.0F}}) {
+            queue.queue(body, 0x123456, StandAuraFx.Style.NORMAL, asked[0]);
+            check(queue.consume(body).strength() == asked[1], "the strength " + asked[0] + " was not held to 0 to 1");
+        }
     }
 
     private static void verifySkinOptOut() {
@@ -430,7 +451,10 @@ public final class StandAuraFxIntegrationSmokeTest {
         require(api, "public static void renderAura(Entity entity, int auraColor, Style style)");
         require(api, "StandAuraFxClient.queue(entity, auraColor & 0xFFFFFF, Objects.requireNonNull(style, \"style\"));");
         require(api, "StandAuraFxClient.queue(entity, null, Style.NORMAL);");
-        require(requests, "return new Decision(true, request.color(), request.style());");
+        require(api, "public static void renderAura(Entity entity, int auraColor, Style style, float strength)");
+        require(requests, "return new Decision(true, request.color(), request.style(), request.strength());");
+        requireOrder(layer, "alpha *= decision.strength();", "if (alpha <= 0.0F) {", "StandAuraMaskCompositor.queue(");
+        requireOrder(livingLayer, "float strength = decision.strength();", "strength <= 0.0F", "StandAuraMaskCompositor.queue(");
         require(requests, "StandAuraMist.endFrame();");
         require(requests, "StandAuraMist.clear();");
         requireOrder(compositor, "boolean mist = style == StandAuraFx.Style.MIST;",
@@ -443,11 +467,11 @@ public final class StandAuraFxIntegrationSmokeTest {
                 + "group.color(),group.alpha());}else{StandAuraShaders.applyCompositeUniforms(");
         require(compact(compositor), "ShaderInstanceshader=mist?StandAuraShaders.mist():StandAuraShaders.composite();"
                 + "if(shader==null){return;}");
-        require(shell, "StandAuraMaskCompositor.queue(entity, color, 1.0F, decision.style());");
+        require(shell, "StandAuraMaskCompositor.queue(entity, color, decision.strength(), decision.style());");
         requireOrder(layer, "entity, color, alpha, decision.style())) {", "if (decision.mist()) {",
                 "StandAuraMist.render(");
-        requireOrder(layer, "StandAuraMist.render(", "return;", "ModRenderTypes.standTranslucent(texture)");
-        requireOrder(livingLayer, "entity, color, 1.0F, decision.style())) {", "if (decision.mist()) {",
+        requireOrder(layer, "StandAuraMist.render(", "return;", "ModRenderTypes.standTranslucent(texture, false)");
+        requireOrder(livingLayer, "entity, color, strength, decision.style())) {", "if (decision.mist()) {",
                 "StandAuraMist.render(");
         requireOrder(livingLayer, "StandAuraMist.render(", "return;", "ModRenderTypes.standTranslucent(texture(entity))");
         requireOrder(mist, "if (EntityMaskPostEffect.isCapturePass()", "|| ClientRenderCompatibility.isIrisShadowPass()",
@@ -456,7 +480,7 @@ public final class StandAuraFxIntegrationSmokeTest {
         // image): ITRP's beacon beam discards alpha under 0.9 and its entities ignore vertex alpha.
         String compactMist = compact(mist);
         require(compactMist,
-                "buffers.apply(ModRenderTypes.standTranslucentNoDepthWrite(StandAuraMistTexture.id()));");
+                "buffers.apply(ModRenderTypes.standEmissiveNoDepthWrite(StandAuraMistTexture.id()));");
         require(compactMist, "float[]rgb={(color>>16&0xFF)/255.0F,(color>>8&0xFF)/255.0F,(color&0xFF)/255.0F};");
         require(compactMist, ".setOverlay(OverlayTexture.NO_OVERLAY).setLight(ClientUtil.MAX_LIGHT)"
                 + ".setNormal(0.0F,1.0F,0.0F);");
@@ -653,10 +677,10 @@ public final class StandAuraFxIntegrationSmokeTest {
         require(queuedMaterial, "returnsurfaceType(");
         require(queuedMaterial,
                 "STAND_TRANSLUCENT.apply(texture,"
-                        + "newStandTranslucentState(outline,cull,false,true))");
+                        + "newStandTranslucentState(outline,cull,false,true).withUnlit(unlit))");
         require(queuedMaterial,
                 "STAND_TRANSLUCENT.apply(texture,"
-                        + "newStandTranslucentState(outline,cull))");
+                        + "newStandTranslucentState(outline,cull).withUnlit(unlit))");
         require(queuedMaterial, "surfaceGroupKey(),nextSurfaceOrder(),false,false");
         require(standRenderTypes, "ModRenderTypes::restoreStandOutlineTarget");
         require(standRenderTypes,
@@ -669,8 +693,6 @@ public final class StandAuraFxIntegrationSmokeTest {
                 "STAND_OUTLINE_TARGET_STATE.restoreAfterLogicalMainTarget(");
         require(standTranslucentFragment,
                 "color *= vertexColor * ColorModulator;");
-        require(standTranslucencyFramebuffer,
-                "stage == RenderLevelStageEvent.Stage.AFTER_LEVEL");
         require(standTranslucencyFramebuffer,
                 "ModShaders.loadPrivateTargetCoreShader(event, "
                         + "JojoMod.resLoc(\"stand_translucency_composite\")");
@@ -732,7 +754,8 @@ public final class StandAuraFxIntegrationSmokeTest {
         require(screen, "StandAuraSettings.PARAMETERS");
         require(screen, "settings.standAura.enabled");
         require(layer, "state.visualContext.effectiveAlpha()");
-        require(layer, "ModRenderTypes.standTranslucent(texture)");
+        // without an outline of its own: enlarged, it would widen the line around a Stand that stands in the view
+        require(layer, "ModRenderTypes.standTranslucent(texture, false)");
         require(layer, "state.skin == null || state.skin.drawsAura()");
         require(compositor, "EntityMaskPostEffect.register(");
         // R773 G7-D1: the aura is composited over an Iris pack's final image too (EntityMaskPostEffectSmokeTest).
@@ -747,7 +770,7 @@ public final class StandAuraFxIntegrationSmokeTest {
                 layer,
                 "if (StandAuraMaskCompositor.queue(",
                 "return;",
-                "ModRenderTypes.standTranslucent(texture)");
+                "ModRenderTypes.standTranslucent(texture, false)");
         requireOrder(
                 livingLayer,
                 "if (StandAuraMaskCompositor.queue(",

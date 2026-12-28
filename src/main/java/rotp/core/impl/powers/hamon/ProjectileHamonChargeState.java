@@ -1,6 +1,8 @@
 package rotp.core.impl.powers.hamon;
 
+import rotp.core.api.hamon.HamonBlockContactEvent;
 import rotp.core.api.simulation.EntitySimulations;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.particle.CustomParticlesHelper;
 import rotp.core.client.sound.HamonSparksLoopSound;
 import rotp.core.customobjects.DamageSourceModified;
@@ -31,6 +33,7 @@ import net.minecraft.world.entity.projectile.ThrownEgg;
 import net.minecraft.world.entity.projectile.ThrownPotion;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -143,23 +146,32 @@ public class ProjectileHamonChargeState implements TickingEntityData, Synchroniz
 			return;
 		}
 
+		if (target.getType() == HitResult.Type.BLOCK && target instanceof BlockHitResult hit
+				&& level instanceof ServerLevel server && HamonBlockContactEvent.hasRegistrations()
+				&& projectile.getOwner() instanceof LivingEntity user && server.hasChunkAt(hit.getBlockPos())) {
+			HamonBlockContactEvent.postProjectile(server, hit.getBlockPos(), server.getBlockState(hit.getBlockPos()), user, projectile);
+		}
+
 		if (projectile instanceof ThrownPotion potion) {
 			if (HamonUtil.isWaterBottle(potion)) {
 				Vec3 pos = projectile.getBoundingBox().getCenter();
-				AABB waterSplashArea = projectile.getBoundingBox().inflate(4.0D, 2.0D, 4.0D);
+				StandUserSize.Snapshot size = multiplyWithUserStrength && potion.getOwner() instanceof LivingEntity user
+						? StandUserSize.power(user) : StandUserSize.IDENTITY;
+				double radius = 4.0D * size.moveSizeScale();
+				AABB waterSplashArea = projectile.getBoundingBox().inflate(radius, radius * 0.5D, radius);
 				for (LivingEntity targetEntity : level.getEntitiesOfClass(LivingEntity.class, waterSplashArea,
 						EntitySelector.ENTITY_STILL_ALIVE.and(EntitySelector.NO_SPECTATORS)
 								.and(entity -> !entity.is(potion.getOwner())))) {
 					double distSqr = targetEntity.distanceToSqr(pos);
-					if (distSqr < 16.0D) {
-						dealHamonDamageToTarget(targetEntity, getHamonDamage() * (1.0F - (float) (distSqr / 16.0D)));
+					if (distSqr < radius * radius) {
+						dealHamonDamageToTarget(targetEntity, getHamonDamage() * (1.0F - (float) (distSqr / (radius * radius))));
 					}
 				}
 				level.playSound(null, pos.x, pos.y, pos.z, ModSoundEvents.HAMON_SPARK.get(),
 						SoundSource.AMBIENT, 0.1F, 1.0F + (level.random.nextFloat() - 0.5F) * 0.15F);
 				if (level instanceof ServerLevel serverLevel) {
 					serverLevel.sendParticles(ModParticles.HAMON_SPARK.get(), pos.x, pos.y, pos.z,
-							32, 0.75D, 0.05D, 0.75D, 0.25D);
+							32, 0.75D * size.fxScale(), 0.05D * size.fxScale(), 0.75D * size.fxScale(), 0.25D);
 				}
 			}
 			return;
@@ -282,7 +294,8 @@ public class ProjectileHamonChargeState implements TickingEntityData, Synchroniz
 		LivingEntity throwerLiving = eggThrower instanceof LivingEntity living ? living : null;
 		float userMultiplier = eggCharge.multiplyWithUserStrength && throwerLiving != null
 				? PlayerPower.getPowerData(throwerLiving, ModPlayerPowers.HAMON)
-						.map(hamon -> hamon.getHamonDamageMultiplier() * hamon.getBloodstreamEfficiency(throwerLiving))
+						.map(hamon -> hamon.getHamonDamageMultiplier() * hamon.getBloodstreamEfficiency(throwerLiving)
+								* StandUserSize.power(throwerLiving).statScale())
 						.orElse(1.0F)
 				: 1.0F;
 		EntityHamonChargeState.get(chicken).setHamonCharge(eggCharge.getHamonDamage() * userMultiplier,

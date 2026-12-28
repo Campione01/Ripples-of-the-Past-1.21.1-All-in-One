@@ -5,6 +5,8 @@ import java.util.List;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.explosion.CustomExplosion;
 import rotp.core.init.ModBlocks;
 import rotp.core.init.ModCustomExplosions;
@@ -111,7 +113,8 @@ public class PillarmanSelfDetonationAbility extends PillarmanActionAbility {
 			}
 			DamageSource damageSource = DamageUtil.make(level, ModDamageTypes.PILLAR_MAN_SELF_DETONATION, user, user);
 			PillarmanExplosion explosion = new PillarmanExplosion(level, user, damageSource,
-					user.getX(), user.getY(), user.getZ(), 3.0F, true, Explosion.BlockInteraction.DESTROY);
+					user.getX(), user.getY(), user.getZ(), 3.0F, true, Explosion.BlockInteraction.DESTROY,
+					StandUserSize.power(user));
 			CustomExplosion.explode(explosion);
 			if (!(user instanceof Player player) || !player.getAbilities().instabuild) {
 				user.hurt(level.damageSources().explosion(user, user), 40.0F);
@@ -141,12 +144,20 @@ public class PillarmanSelfDetonationAbility extends PillarmanActionAbility {
 			this.sourcePillarman = source instanceof LivingEntity living ? living : null;
 		}
 
+		private PillarmanExplosion(Level level, @Nullable Entity source, @Nullable DamageSource damageSource,
+				double x, double y, double z, float baseRadius, boolean fire, Explosion.BlockInteraction blockInteraction,
+				StandUserSize.Snapshot size) {
+			super(level, source, damageSource, x, y, z, baseRadius, fire, blockInteraction,
+					size.moveSizeScale(), size.statScale());
+			this.sourcePillarman = source instanceof LivingEntity living ? living : null;
+		}
+
 		@Override
 		protected void filterEntities(List<Entity> entities) {
 			if (sourcePillarman != null) {
 				Iterator<Entity> iter = entities.iterator();
 				while (iter.hasNext()) {
-					Entity entity = iter.next();
+					Entity entity = TargetContacts.owner(iter.next());
 					if (entity.is(sourcePillarman) || !JojoModUtil.canHarm(sourcePillarman, entity)) {
 						iter.remove();
 					}

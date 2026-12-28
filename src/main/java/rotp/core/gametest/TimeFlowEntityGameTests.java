@@ -26,6 +26,7 @@ import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.server.players.PlayerList;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.Vec3;
@@ -39,6 +40,8 @@ import rotp.core.api.time.TimeFlowFields.Scope;
 import rotp.core.api.time.TimeFlowFields.Thought;
 import rotp.core.api.time.TimeFlowFields.ThoughtStage;
 import rotp.core.core.JojoMod;
+import rotp.core.subsystems.time.LevelTickRateState;
+import rotp.core.subsystems.time.TimeFlowEntitySync;
 import rotp.core.subsystems.movement_input_sync.ClPlayerMovementInputPacket;
 import rotp.core.subsystems.movement_input_sync.PlayerMovementInputData;
 
@@ -79,6 +82,48 @@ public final class TimeFlowEntityGameTests {
 			helper.runAfterDelay(8, () -> {
 				helper.assertTrue(affected.tickCount - fast[0] == 2 && exempt.tickCount - fast[1] == 8
 						&& marker.tickCount - fast[3] == 2, "Expected two slowed entity ticks and eight exempt ticks");
+				helper.succeed();
+			});
+		});
+	}
+
+	@GameTest(template = "empty", batch = "time_flow_still_bodies")
+	public static void stillFieldHoldsOnlySelectedBodiesWithoutCatchUp(GameTestHelper helper) {
+		Fixture fixture = new Fixture(helper);
+		var level = fixture.level;
+		ChunkPos chunk = new ChunkPos(helper.absolutePos(new BlockPos(1, 2, 1)));
+		BlockPos pos = chunk.getBlockAt(5, 255, 5);
+		Cow caster = fixture.cowAt(pos);
+		// Vanilla skips travel entirely on a no-AI mob. The target must be able to coast on release.
+		Cow target = fixture.spawnAt(EntityType.COW, pos.east(2));
+		target.setNoGravity(true);
+		Cow outside = fixture.cowAt(pos.east(16));
+		var mount = fixture.spawnAt(EntityType.BOAT, pos.south(3));
+		Cow rider = fixture.cowAt(pos.south(4));
+		helper.assertTrue(rider.startRiding(mount, true), "Could not mount the affected rider");
+		Scope area = Scope.area(level.dimension(), chunk, 0);
+		var source = JojoMod.resLoc("test_still_bodies");
+		UUID fast = fixture.add(new Field(source, area, 4, e -> e == target));
+		UUID id = fixture.add(new Field(source, area, 0F, e -> e != caster));
+		int age = target.tickCount, ownAge = caster.tickCount, outsideAge = outside.tickCount;
+		int mountAge = mount.tickCount, riderAge = rider.tickCount;
+		Vec3 start = target.position();
+		target.setDeltaMovement(0.2, 0, 0);
+		target.move(MoverType.PISTON, new Vec3(0.3, 0, 0));
+		helper.runAfterDelay(5, () -> {
+			helper.assertTrue(target.position().equals(start) && target.tickCount == age && target.getDeltaMovement().x == 0.2
+					&& mount.tickCount == mountAge && rider.tickCount == riderAge && TimeFlowEntitySync.toldRate(target) == 0
+					&& LevelTickRateState.entityPhase(level, target).owed() == 0,
+					"Stillness moved or aged a body, lost momentum, or earned catch-up steps");
+			helper.assertTrue(caster.tickCount == ownAge + 5 && outside.tickCount == outsideAge + 5
+					&& Float.isNaN(TimeFlowFields.entityRate(caster)) && !TimeFlowFields.isStill(outside),
+					"A field exemption or the chunk boundary was ignored");
+			TimeFlowFields.remove(level.getServer(), fast);
+			TimeFlowFields.remove(level.getServer(), id);
+			helper.runAfterDelay(2, () -> {
+				helper.assertTrue(target.tickCount == age + 2 && target.getX() > start.x
+						&& Float.isNaN(TimeFlowEntitySync.toldRate(target)), "On release, age delta " + (target.tickCount - age)
+								+ ", displacement " + (target.getX() - start.x) + ", sent rate " + TimeFlowEntitySync.toldRate(target));
 				helper.succeed();
 			});
 		});
@@ -205,6 +250,27 @@ public final class TimeFlowEntityGameTests {
 			helper.runAfterDelay(3, () -> {
 				helper.assertTrue(TimeFlowFields.activeThoughtTrigger(server) == null,
 						"Movement above 0.003 did not restore normal time");
+				helper.succeed();
+			});
+		});
+	}
+
+	@GameTest(template = "empty", batch = "time_flow_thought_fall", timeoutTicks = 40)
+	public static void timeFlowThoughtCountsAFallAsMoving(GameTestHelper helper) {
+		Fixture fixture = new Fixture(helper);
+		ServerPlayer trigger = fixture.player(new BlockPos(1, 2, 1));
+		Cow target = fixture.cow(new BlockPos(3, 2, 1));
+		var server = fixture.level.getServer();
+		fixture.add(thoughtField(trigger, target, 0.20F));
+		double[] fall = {-0.08};
+		helper.onEachTick(() -> trigger.setPos(trigger.getX(), trigger.getY() + fall[0], trigger.getZ()));
+		helper.runAfterDelay(14, () -> {
+			helper.assertTrue(TimeFlowFields.activeThoughtTrigger(server) == null,
+					"A falling player with no input was counted as still");
+			fall[0] = 0;
+			helper.runAfterDelay(12, () -> {
+				helper.assertTrue(trigger.getUUID().equals(TimeFlowFields.activeThoughtTrigger(server)),
+						"Fixture: the player did not become still once he stopped falling");
 				helper.succeed();
 			});
 		});

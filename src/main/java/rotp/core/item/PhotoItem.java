@@ -78,7 +78,7 @@ public class PhotoItem extends Item {
 			if (photoId > -1) {
 				PhotoHolder.Status status = PhotosCache.getCacheStatus(PhotosCache.currentServerId(), photoId);
 				tooltip.add(Component.literal("Id: " + photoId).withStyle(ChatFormatting.DARK_GRAY));
-				tooltip.add(Component.literal("Status: " + String.valueOf(status)).withStyle(ChatFormatting.DARK_GRAY));
+				tooltip.add(Component.translatable("item.jojo_ripples.photo.status", String.valueOf(status)).withStyle(ChatFormatting.DARK_GRAY));
 			}
 		}
 	}

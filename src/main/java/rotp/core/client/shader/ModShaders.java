@@ -14,6 +14,7 @@ import rotp.core.client.ModClientResources;
 import rotp.core.client.entityrender.stand.aura.StandAuraShaders;
 import rotp.core.client.shader.core.PrivateTargetShaderInstance;
 import rotp.core.client.shader.core.RotpShader;
+import rotp.core.client.ui.utils.CoolingIcon;
 import rotp.core.core.JojoMod;
 import rotp.core.util.reflection.ClientReflection;
 import com.google.gson.JsonSyntaxException;
@@ -31,8 +32,10 @@ import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import net.minecraft.server.packs.resources.ResourceProvider;
 import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.IEventBus;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
 import net.neoforged.neoforge.client.event.RegisterShadersEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
@@ -55,8 +58,11 @@ public class ModShaders implements ResourceManagerReloadListener, AutoCloseable 
 	public ResolveShaderManager resolveShaderManager;
 	@ApiStatus.Internal public List<RotpShader> _allShaders = new ArrayList<>();
 	public ShaderInstance coreStandTranslucent;
+	public ShaderInstance coreStandTranslucentUnlit;
+	public ShaderInstance coreStandGlow;
 	private ShaderInstance privateTargetBlit;
 	private ShaderInstance privateTargetEntityMask;
+	private ShaderInstance privateTargetSwirl;
 	private ShaderInstance privateTargetDepthResolve;
 
 	private void init() {
@@ -79,8 +85,13 @@ public class ModShaders implements ResourceManagerReloadListener, AutoCloseable 
 			ModClientResources.closeables.add(instance);
 			event.registerReloadListener(instance);
 			
-			NeoForge.EVENT_BUS.addListener((RenderLevelStageEvent renderEvent) -> instance.frameRenderCallback(renderEvent));
+			listen(NeoForge.EVENT_BUS);
 		}
+	}
+
+	static void listen(IEventBus bus) {
+		bus.addListener((RenderLevelStageEvent renderEvent) -> instance.frameRenderCallback(renderEvent));
+		bus.addListener((ClientPlayerNetworkEvent.LoggingOut loggingOut) -> StandParticleBatch.dropLevelParticles());
 	}
 	
 	// (this was written on 1.21.4 at first)
@@ -94,8 +105,8 @@ public class ModShaders implements ResourceManagerReloadListener, AutoCloseable 
 
 	@Override
 	public void close() {
-		EntityMaskPostEffect.closeLoadedTargets();
-		AddonPostEffect.closeLoadedChains();
+		EntityMaskPostEffect.closeAtShutdown();
+		AddonPostEffect.closeAtShutdown();
 		for (RotpShader shader : _allShaders) {
 			shader.close();
 		}
@@ -121,13 +132,20 @@ public class ModShaders implements ResourceManagerReloadListener, AutoCloseable 
 		}
 		loadPrivateTargetCoreShader(event, JojoMod.resLoc("stand_translucent"), DefaultVertexFormat.NEW_ENTITY,
 				shader -> instance.coreStandTranslucent = shader);
+		loadPrivateTargetCoreShader(event, JojoMod.resLoc("stand_translucent_unlit"), DefaultVertexFormat.NEW_ENTITY,
+				shader -> instance.coreStandTranslucentUnlit = shader);
+		loadPrivateTargetCoreShader(event, JojoMod.resLoc("stand_glow"), DefaultVertexFormat.POSITION_COLOR,
+				shader -> instance.coreStandGlow = shader);
 		loadPrivateTargetCoreShader(event, ResourceLocation.withDefaultNamespace("position_tex"),
 				DefaultVertexFormat.POSITION_TEX, shader -> instance.privateTargetBlit = shader);
 		loadPrivateTargetCoreShader(event, ResourceLocation.withDefaultNamespace("rendertype_entity_solid"),
 				DefaultVertexFormat.NEW_ENTITY, shader -> instance.privateTargetEntityMask = shader);
+		loadPrivateTargetCoreShader(event, ResourceLocation.withDefaultNamespace("rendertype_energy_swirl"),
+				DefaultVertexFormat.NEW_ENTITY, shader -> instance.privateTargetSwirl = shader);
 		loadPrivateTargetCoreShader(event, JojoMod.resLoc("private_target_depth_resolve"),
 				DefaultVertexFormat.POSITION_TEX, shader -> instance.privateTargetDepthResolve = shader);
 		StandAuraShaders.loadCoreShader(event);
+		CoolingIcon.loadCoreShader(event);
 	}
 
 	/** Writes a private target's depth where it holds one (below 1.0); colour writes are the caller's to mask. */
@@ -143,6 +161,11 @@ public class ModShaders implements ResourceManagerReloadListener, AutoCloseable 
 		return instance != null
 				? instance.privateTargetEntityMask
 				: null;
+	}
+
+	/** Light on an entity: its texture, moved by the texture matrix, in the vertex colours alone. */
+	public static ShaderInstance privateTargetSwirl() {
+		return instance != null ? instance.privateTargetSwirl : null;
 	}
 
 	public void resize(int width, int height) {

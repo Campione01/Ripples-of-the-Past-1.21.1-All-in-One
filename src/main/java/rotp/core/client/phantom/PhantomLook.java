@@ -6,8 +6,11 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import javax.annotation.Nullable;
 
+import org.lwjgl.system.MemoryStack;
+
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.blaze3d.vertex.VertexFormat;
 
 import net.minecraft.client.particle.Particle;
 import net.minecraft.client.renderer.LightTexture;
@@ -21,6 +24,9 @@ import net.minecraft.world.entity.Entity;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import rotp.core.api.phantom.PhantomMoments;
+import rotp.core.client.rendertype.TransformingVertexWriter;
+import rotp.core.core.JojoMod;
+import rotp.core.util.mod.LogOnce;
 
 /**
  * How a phantom looks (a copy of King Crimson's Epitaph look). An entity is drawn by its own renderer through this: at
@@ -118,6 +124,8 @@ public final class PhantomLook {
 			return renderer.getTextureLocation(entity);
 		}
 		catch (RuntimeException noTexture) {
+			LogOnce.debug(JojoMod.getLogger(), renderer.getClass(), "Renderer {} gave no texture for a phantom",
+					renderer.getClass().getName(), noTexture);
 			return null;
 		}
 	}
@@ -140,7 +148,7 @@ public final class PhantomLook {
 	}
 
 	// Every vertex with its colour multiplied, its overlay the white one and its light full.
-	private static final class Tinted implements VertexConsumer {
+	private static final class Tinted implements VertexConsumer, TransformingVertexWriter.Transform {
 		private final VertexConsumer delegate;
 		private final float red;
 		private final float green;
@@ -206,6 +214,39 @@ public final class PhantomLook {
 			delegate.addVertex(x, y, z, tinted(color), u, v, OverlayTexture.pack(overlayU, overlayV), LightTexture.FULL_BRIGHT,
 					normalX, normalY, normalZ);
 		}
+
+		@Override
+		public void transform(TransformingVertexWriter.Vertex vertex) {
+			vertex.color = tinted(vertex.color);
+			vertex.overlay = OverlayTexture.pack(overlayU, overlayV);
+			vertex.light = LightTexture.FULL_BRIGHT;
+		}
+
+		// Sodium's VertexBufferWriter, which the core's mixin plugin adds to this class when Sodium is present
+		// (sodium$-prefixed in newer Sodium, plain in older): its raw writes take the look as the vertex-by-vertex ones do.
+		public boolean sodium$canUseIntrinsics() {
+			return true;
+		}
+
+		public boolean sodium$canUseIntrinsics(VertexFormat format) {
+			return TransformingVertexWriter.canUse(delegate, format);
+		}
+
+		public void sodium$push(MemoryStack stack, long pointer, int count, VertexFormat format) {
+			TransformingVertexWriter.push(delegate, stack, pointer, count, format, this);
+		}
+
+		public boolean canUseIntrinsics() {
+			return true;
+		}
+
+		public boolean canUseIntrinsics(VertexFormat format) {
+			return TransformingVertexWriter.canUse(delegate, format);
+		}
+
+		public void push(MemoryStack stack, long pointer, int count, VertexFormat format) {
+			TransformingVertexWriter.push(delegate, stack, pointer, count, format, this);
+		}
 	}
 
 	// For the layers that are no part of the rim.
@@ -245,6 +286,14 @@ public final class PhantomLook {
 		@Override
 		public void addVertex(float x, float y, float z, int color, float u, float v, int packedOverlay, int packedLight,
 				float normalX, float normalY, float normalZ) {
+		}
+
+		// Sodium's VertexBufferWriter, which the core's mixin plugin adds to this class when Sodium is present; its raw
+		// writes are dropped as the vertex-by-vertex ones are (sodium$-prefixed in newer Sodium, plain in older).
+		public void sodium$push(MemoryStack stack, long pointer, int count, VertexFormat format) {
+		}
+
+		public void push(MemoryStack stack, long pointer, int count, VertexFormat format) {
 		}
 	}
 }

@@ -7,10 +7,12 @@ import java.util.Objects;
 import javax.annotation.Nullable;
 
 import rotp.core.subsystems.history.apply.BlockWork;
+import rotp.core.subsystems.history.journal.SilentWriteListeners;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -27,7 +29,29 @@ import net.minecraft.world.level.chunk.LevelChunk;
  * change.</p>
  */
 public final class SilentBlocks {
+	/** Hears of silent writes, see {@link #listen}. */
+	@FunctionalInterface
+	public interface WriteListener {
+		/**
+		 * The block at this position or what it holds is about to be replaced; both are still there. May look, but must
+		 * not change the world. The chunk is loaded.
+		 */
+		void beforeWrite(ServerLevel level, BlockPos pos);
+	}
+
 	private SilentBlocks() {}
+
+	/**
+	 * Silent writes pass by the game's own block changes, so an add-on that journals those would miss them. A listener
+	 * hears of each one right before it happens: the writes of this class, of every rewind and of
+	 * {@link AreaHistory}. Not of a chunk that is brought in line while it loads. Register once, during mod
+	 * initialization. A listener that throws is logged once and does not stop the write.
+	 *
+	 * @param owner the ability or add-on that listens; one listener for each
+	 */
+	public static void listen(ResourceLocation owner, WriteListener listener) {
+		SilentWriteListeners.add(owner, listener);
+	}
 
 	/**
 	 * Sets a block without the old block's removal reaction, the new block's placement reaction and neighbour shape
@@ -50,7 +74,11 @@ public final class SilentBlocks {
 	public static boolean loadBlockEntity(ServerLevel level, BlockPos pos, CompoundTag saved) {
 		Objects.requireNonNull(saved, "saved");
 		LevelChunk chunk = chunk(level, pos);
-		if (chunk == null || !BlockWork.replaceBlockEntity(chunk, pos.immutable(), saved, level.registryAccess())) {
+		if (chunk == null) {
+			return false;
+		}
+		SilentWriteListeners.beforeWrite(level, pos.immutable());
+		if (!BlockWork.replaceBlockEntity(chunk, pos.immutable(), saved, level.registryAccess())) {
 			return false;
 		}
 		level.getChunkSource().blockChanged(pos);
@@ -58,8 +86,8 @@ public final class SilentBlocks {
 	}
 
 	/**
-	 * After the writes of one restore: a restored fluid ticks again and each loaded neighbour hears that the block
-	 * beside it changed. No chunk is loaded for it.
+	 * After the writes of one restore: a restored fluid ticks again, and each loaded neighbour and a comparator that reads
+	 * the block hear that it changed. No chunk is loaded for it.
 	 */
 	public static void wake(ServerLevel level, Collection<BlockPos> written) {
 		requireServerThread(level);

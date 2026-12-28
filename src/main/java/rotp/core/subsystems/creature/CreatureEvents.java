@@ -30,6 +30,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.goal.WrappedGoal;
+import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.neoforged.bus.api.EventPriority;
@@ -246,6 +247,7 @@ public final class CreatureEvents {
 	public static void onStandNullified(StandNullificationEvent.Others event) {
 		for (Mob mob : event.getLevel().getEntitiesOfClass(Mob.class, event.getRegion(),
 				mob -> !event.isContact() || event.getContactBodies().contains(mob))) {
+			if (event.sparesHelp() && !(mob instanceof Enemy)) continue;
 			CreatureOrderState orders = CreatureOrderState.existing(mob);
 			if (orders != null && !orders.isEmpty()) {
 				orders.stopAll(OrderEndReason.NULLIFIED,

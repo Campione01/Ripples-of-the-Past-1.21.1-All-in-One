@@ -2,7 +2,12 @@ package rotp.core.client.input.clickhold;
 
 import javax.annotation.Nullable;
 
+import org.jetbrains.annotations.ApiStatus;
+
 import rotp.core.client.input.controlscheme.ClientKey;
+import rotp.core.powersystem.Power;
+import rotp.core.powersystem.ability.condition.AvailableAbilities;
+import rotp.core.powersystem.ability.condition.AvailableAbilities.AbilityConditionCheck;
 
 import net.minecraft.client.Minecraft;
 
@@ -19,6 +24,13 @@ public class AmbiguousKeyPress {
 	public InputResolved onHold;
 	public InputResolved onClick;
 	public DualClickHandler onDualKeyClick;
+
+	/** A refusal belongs to key-down, even when the action ends before the click or hold resolves. */
+	@ApiStatus.Internal
+	@Nullable
+	public static InputResolved atPress(@Nullable Power<?> power, AbilityConditionCheck choice, InputResolved resolution) {
+		return AvailableAbilities.refusesOwnPressOfReleasedAction(power, choice) ? null : resolution;
+	}
 
 	public AmbiguousKeyPress() {
 		this(timeAssumeHold, timeIsHold);

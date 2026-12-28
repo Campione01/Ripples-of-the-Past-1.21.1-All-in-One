@@ -1,5 +1,7 @@
 package rotp.core.impl.powers.vampirism.abilities;
 
+import rotp.core.api.damage.LimitBreakingHits;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.mechanics.KnockbackCollisionImpact;
 import rotp.core.powersystem.Power;
@@ -98,11 +100,11 @@ public class VampirismClawLacerateAbility extends VampirismActionAbility {
 			if (!JojoModUtil.canHarm(user, target)) {
 				return;
 			}
-			float damage = (float) user.getAttributeValue(Attributes.ATTACK_DAMAGE) + 4.0F;
+			float damage = (float) user.getAttributeValue(Attributes.ATTACK_DAMAGE) + 4.0F * StandUserSize.power(user).statScale();
 			DamageSource damageSource = user instanceof Player player
 					? level.damageSources().playerAttack(player)
 					: level.damageSources().mobAttack(user);
-			if (target.hurt(damageSource, damage)) {
+			if (LimitBreakingHits.hurt(target, damageSource, damage)) {
 				level.playSound(null, target, ModSoundEvents.VAMPIRE_CLAW_LACERATE.get(),
 						target.getSoundSource(), 1.2F, 0.8F);
 				target.knockback(2.0D, user.getX() - target.getX(), user.getZ() - target.getZ());

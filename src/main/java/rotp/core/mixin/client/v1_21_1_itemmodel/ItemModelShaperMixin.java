@@ -9,6 +9,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import rotp.core.compat.v1_21_4.itemmodel.__ItemModelComponent;
 import rotp.core.compat.v1_21_4.itemmodel.client.StandaloneItemModelLoader;
+import rotp.core.mechanics.clothes.ClothesItem;
 
 import net.minecraft.client.renderer.ItemModelShaper;
 import net.minecraft.client.resources.model.BakedModel;
@@ -24,7 +25,8 @@ public class ItemModelShaperMixin {
 
 	@Inject(method = "getItemModel", at = @At("HEAD"), cancellable = true)
 	public void jojo_ripples$customItemModel(ItemStack stack, CallbackInfoReturnable<BakedModel> ci) {
-		ResourceLocation customModel = __ItemModelComponent.get(stack);
+		ResourceLocation customModel = stack.getItem() instanceof ClothesItem ? ClothesItem.shownModel(stack)
+				: __ItemModelComponent.get(stack);
 		if (customModel != null) {
 			BakedModel model = null;
 			ModelResourceLocation modelId = StandaloneItemModelLoader.getModelLocation(customModel);

@@ -1,5 +1,6 @@
 package rotp.core.impl.stands.magiciansred;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
 
 import rotp.core.init.ModSoundEvents;
@@ -126,6 +127,11 @@ public class MagiciansRedCrossfireHurricaneAbility extends StandEntityAbility im
 	}
 
 	public static class CrossfireShot extends EntityActionInstance {
+		@Override
+		protected boolean usesStandAttackContacts() {
+			return true;
+		}
+
 		// server only: the press shout is said once per charge
 		private boolean pressShoutSaid;
 
@@ -174,6 +180,8 @@ public class MagiciansRedCrossfireHurricaneAbility extends StandEntityAbility im
 				MRCrossfireHurricaneEntity cross = new MRCrossfireHurricaneEntity(special, performer, level);
 				cross.setShootingPosOf(performer);
 				cross.setScale((float) stand.getStandEfficiency());
+				// the flame's own strike; its burst has the user's size once already, in its radius
+				cross.setDamageFactor(StandUserSize.of(stand).statScale());
 				if (special && targetPos != null) {
 					cross.setSpecial(targetPos);
 				}
@@ -204,8 +212,9 @@ public class MagiciansRedCrossfireHurricaneAbility extends StandEntityAbility im
 
 		private Vec3 getAimTarget(Level level, StandEntity stand, LivingEntity user) {
 			ActionTarget target = getActionTargetSnapshot(level);
+			double aimRange = specialAimRange(stand);
 			if (!target.isEmpty(level)
-					&& !HitResultUtil.isTargetWithinRange(target, stand, level, SPECIAL_AIM_RANGE, SPECIAL_AIM_RANGE)) {
+					&& !HitResultUtil.isTargetWithinRange(target, stand, level, aimRange, aimRange)) {
 				target = ActionTarget.EMPTY;
 			}
 			if (target.isEmpty(level)) {
@@ -217,6 +226,10 @@ public class MagiciansRedCrossfireHurricaneAbility extends StandEntityAbility im
 			// 1.16 aimWithThisOrUser: MCUtil.rotateTowards by at most attackSpeed / 16 x 18 degrees, the shots leave on that look
 			stand.turnTowardsStrike(target);
 			return getOriginalSpecialTargetPos(target);
+		}
+
+		private static double specialAimRange(StandEntity stand) {
+			return SPECIAL_AIM_RANGE * StandUserSize.of(stand).rangeScale();
 		}
 
 		private static Vec3 getOriginalSpecialTargetPos(ActionTarget target) {
@@ -241,8 +254,9 @@ public class MagiciansRedCrossfireHurricaneAbility extends StandEntityAbility im
 		// met a block by its outline
 		private static ActionTarget clipAim(Level level, LivingEntity aiming, StandEntity stand) {
 			double standPrecision = StandEntityPunchAbility.aimAssist(stand.getUser()) ? stand.getPrecision() : 0.0D;
+			double aimRange = specialAimRange(stand);
 			return HitResultUtil.clip(aiming.getEyePosition(), aiming.getLookAngle(),
-					SPECIAL_AIM_RANGE, SPECIAL_AIM_RANGE, level,
+					aimRange, aimRange, level,
 					entity -> StandEntityPunchAbility.canStandHit(stand, entity),
 					aiming, standPrecision, ClipContext.Block.OUTLINE);
 		}

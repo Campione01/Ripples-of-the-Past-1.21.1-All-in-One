@@ -4,6 +4,8 @@ import java.util.Optional;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandAwakeningRolls;
+import rotp.core.core.JojoMod;
 import rotp.core.customobjects.StatusEffectApplicable;
 import rotp.core.customobjects.StatusEffectModified;
 import rotp.core.entityattachment.custom_effect.EntityCustomEffect;
@@ -15,6 +17,7 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.EntityTypeTags;
 import net.minecraft.world.effect.MobEffectCategory;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -24,6 +27,8 @@ import net.minecraft.world.entity.LivingEntity;
 // is pretty much only needed to show up in the UI, the actual logic is now in StandVirusActualEffect class
 public class StandVirusEffect extends StatusEffectModified implements StatusEffectApplicable {
 
+    private static final ResourceLocation METEORITE = JojoMod.resLoc("meteorite_virus");
+
     public StandVirusEffect(MobEffectCategory category, int color) {
         super(category, color);
         this.isUncurable = true;
@@ -31,17 +36,17 @@ public class StandVirusEffect extends StatusEffectModified implements StatusEffe
 
 	
 	public static void onNearbyVirusSource(LivingEntity entity) {
-    	// TODO event
-		if (!entity.getType().is(EntityTypeTags.UNDEAD)
+		if (!entity.level().isClientSide() && !entity.getType().is(EntityTypeTags.UNDEAD)
 				&& entity.getHealth() < entity.getMaxHealth()
 				&& !StandVirusEffect.isImmuneToMeteoriteStrain(entity)
-				&& !entity.hasEffect(ModStatusEffects.STAND_VIRUS)) {
-			entity.addEffect(new MobEffectInstance(ModStatusEffects.STAND_VIRUS, 600, 0, false, false, true));
+				&& !entity.hasEffect(ModStatusEffects.STAND_VIRUS)
+				&& entity.addEffect(new MobEffectInstance(ModStatusEffects.STAND_VIRUS, 600, 0, false, false, true))) {
+			StandAwakeningRolls.tryFirstRoll(entity, METEORITE);
 		}
 	}
 
 	public static boolean isImmuneToMeteoriteStrain(LivingEntity entity) {
-		if (entity instanceof StandEntity) return true;
+		if (entity instanceof StandEntity || StandAwakeningRolls.hasRolled(entity, METEORITE)) return true;
 		StandPower stand = StandPower.get(entity);
 		return stand != null && (stand.hasPower() || stand.userStandAwakeningState.hadStandBefore);
 	}

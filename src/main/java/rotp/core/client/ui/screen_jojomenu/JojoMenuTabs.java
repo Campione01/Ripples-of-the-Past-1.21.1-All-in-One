@@ -17,6 +17,7 @@ import rotp.core.client.ui.screen.follower.FollowerRosterScreen;
 import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.client.ui.utils.GuiIcon;
 import rotp.core.client.util.functions.ClientUtil;
+import rotp.core.config.client.screen.HudLayoutScreen;
 import rotp.core.config.client.screen.ModConfigScreen;
 import rotp.core.core.JojoMod;
 import rotp.core.init.power.ModPlayerPowers;
@@ -38,6 +39,8 @@ import rotp.core.impl.powers.vampirism.client.VampirismStatsScreen;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformRoster;
 import rotp.core.impl.stands.goldexperience.client.GoldExperienceLifeformsScreen;
 import rotp.core.powersystem.ability.Ability;
+
+import com.mojang.blaze3d.systems.RenderSystem;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -77,24 +80,25 @@ public class JojoMenuTabs {
 		return EDIT_CONTROL_SCHEMES;
 	}
 
+	// the Stand category shows with no Stand too (its skins tab browses every Stand's): the key asks for a power held
 	private static TabCategory getPowerCategoryToOpenOnMenuKey(
 			List<TabCategory> active) {
 		if (curCategory != null && curCategory.powerClass != null
-				&& active.contains(curCategory)) {
+				&& active.contains(curCategory) && curCategory.hasItsPower()) {
 			return curCategory;
 		}
-		if (active.contains(CATEGORY_STAND)) {
+		if (active.contains(CATEGORY_STAND) && CATEGORY_STAND.hasItsPower()) {
 			return CATEGORY_STAND;
 		}
 		return active.stream()
-				.filter(category -> category.powerClass != null)
+				.filter(category -> category.powerClass != null && category.hasItsPower())
 				.findFirst()
 				.orElse(null);
 	}
 	
 	public static Tab getTabToOpen(TabCategory category) {
 		Tab tab = curTabs.get(category);
-		if (tab != null && tab.isActive()) {
+		if (tab != null && category.getActiveTabs().contains(tab)) {
 			return tab;
 		}
 		List<Tab> active = category.getActiveTabs();
@@ -132,8 +136,7 @@ public class JojoMenuTabs {
 
 	private static void logControlsFallback(List<TabCategory> active) {
 		boolean onlyGlobalCategories = active.stream()
-				.noneMatch(activeCategory ->
-						activeCategory.powerClass != null);
+				.noneMatch(TabCategory::hasItsPower);
 		if (onlyGlobalCategories) {
 			if (!controlsFallbackLogged) {
 				controlsFallbackLogged = true;
@@ -219,8 +222,22 @@ public class JojoMenuTabs {
 	// Stand
 	
 	public static final TabCategory CATEGORY_STAND = new TabCategory(PowerClass.STAND, null) {
+		// with no Stand the category stays, holding its skins tab alone, to browse every Stand's skins
+		@Override
+		public boolean isActive() {
+			return true;
+		}
+
+		@Override
+		public List<Tab> getActiveTabs() {
+			return hasItsPower() ? super.getActiveTabs() : List.of(STAND_SKINS);
+		}
+
 		@Override
 		public Component getName() {
+			if (!hasItsPower()) {
+				return STAND_SKINS.getName();
+			}
 			StandPower standPower =
 					getPowerForMenu(PowerClass.STAND);
 			return Component.translatable(
@@ -233,11 +250,9 @@ public class JojoMenuTabs {
 		@Override
 		public void renderIcon(GuiGraphics guiGraphics, int x, int y) {
 			StandSkin skin = StandSkinsLoader.getCurSkin();
-			if (skin != null) {
-				this.icon = skin.getStandIcon();
-				if (icon != null) {
-					super.renderIcon(guiGraphics, x, y);
-				}
+			this.icon = skin != null ? skin.getStandIcon() : StandSkinsScreen.browseIcon();
+			if (icon != null) {
+				super.renderIcon(guiGraphics, x, y);
 			}
 		}
 	};
@@ -254,7 +269,8 @@ public class JojoMenuTabs {
 	public static final Tab STAND_SKILLS = new Tab(CATEGORY_STAND)
 			.withName(Component.translatable(JojoMod.MOD_ID + ".menu.stand.skills"))
 			.withScreen(JojoMenuTabs::createStandSkillsScreen)
-			.withIcon(new GuiIcon(ResourceLocation.withDefaultNamespace("textures/item/book.png"), 16, 16));
+			.withIcon(new GuiIcon(ResourceLocation.withDefaultNamespace("textures/item/book.png"), 16, 16))
+			.withClassicIcon(new GuiIcon(JojoMod.resLoc("textures/gui/classic/stand_skills.png"), 16, 16));
 	
 	public static final Tab STAND_SKINS = new Tab(CATEGORY_STAND) {
 		@Override
@@ -271,14 +287,18 @@ public class JojoMenuTabs {
 					icon = cycledSkin.getStandIcon();
 				}
 			}
+			else {
+				icon = StandSkinsScreen.browseIcon();
+			}
 			super.renderIcon(guiGraphics, x, y);
 		}
 	}
 			.withName(Component.translatable(JojoMod.MOD_ID + ".menu.stand.skins"))
+			// with no Stand, the skins of every Stand, to pick one ahead for each
 			.withScreen(tab -> {
-				return PowerClass.STAND.getOptional(ClientProxy.getClientPlayer()).map(playerStand -> {
-					return playerStand.hasPower() ? new StandSkinsScreen(playerStand) : null;
-				}).orElse(null);
+				StandPower playerStand = PowerClass.STAND.getOptional(ClientProxy.getClientPlayer()).orElse(null);
+				return playerStand != null && playerStand.hasPower() ? new StandSkinsScreen(playerStand)
+						: StandSkinsScreen.browse(playerStand, tab, null);
 			});
 
 	public static final Tab STAND_DISPLAY_SETTINGS = new Tab(CATEGORY_STAND)
@@ -289,7 +309,8 @@ public class JojoMenuTabs {
 	public static final Tab STAND_TOGGLES = new Tab(CATEGORY_STAND)
 			.withName(Component.translatable("jojo_ripples.menu.stand.toggles"))
 			.withScreen(tab -> new StandTogglesScreen(tab.getCategory(), tab))
-			.withIcon(new GuiIcon(JojoMod.resLoc("textures/gui/stand_toggles.png"), 16, 16));
+			.withIcon(new GuiIcon(JojoMod.resLoc("textures/gui/stand_toggles.png"), 16, 16))
+			.withClassicIcon(new GuiIcon(JojoMod.resLoc("textures/gui/classic/stand_toggles.png"), 16, 16));
 
 	// the lifeforms a Gold Experience user made, which Revert also opens; its icon is his Stand's Revert
 	public static final Tab STAND_LIFEFORMS = new Tab(CATEGORY_STAND) {
@@ -303,8 +324,11 @@ public class JojoMenuTabs {
 			StandPower standPower = getPowerForMenu(PowerClass.STAND);
 			Ability revert = standPower != null ? GoldExperienceLifeformRoster.revertAbility(standPower) : null;
 			if (revert != null) {
+				RenderSystem.enableBlend();
+				RenderSystem.defaultBlendFunc();
 				guiGraphics.blit(x, y, 0, 16, 16, StandSkinsLoader.getInstance().abilityIcons
 						.getAbilityIcon(revert, standPower, StandSkinsLoader.getCurSkin()));
+				RenderSystem.disableBlend();
 			}
 		}
 	}
@@ -397,10 +421,13 @@ public class JojoMenuTabs {
 		int strengthWidth = (int) (11.0F * data.getHamonStrengthLevel() / HamonData.MAX_STAT_LEVEL);
 		int controlWidth = (int) (11.0F * data.getHamonControlLevel() / HamonData.MAX_STAT_LEVEL);
 		int breathingWidth = (int) (11.0F * data.getBreathingLevel() / HamonData.MAX_BREATHING_LEVEL);
+		RenderSystem.enableBlend();
+		RenderSystem.defaultBlendFunc();
 		blitHamonIcon(gui, HAMON_SKILLS, x + 3, y, strengthWidth, 16, 229, 0, 22, 32);
 		blitHamonIcon(gui, HAMON_SKILLS, x + 3, y, controlWidth, 16, 229, 32, 22, 32);
 		blitHamonIcon(gui, HAMON_SKILLS, x + 3, y, breathingWidth, 16, 229, 64, 22, 32);
 		blitHamonIcon(gui, HAMON_SKILLS, x, y, 16, 16, 192, 0, 32, 32);
+		RenderSystem.disableBlend();
 	}
 
 	private static void renderHamonTechniqueIcon(GuiGraphics gui, int x, int y) {
@@ -487,5 +514,22 @@ public class JojoMenuTabs {
 			.withName(Component.translatable("jojo_ripples.config.screen.page.stands"))
 			.withScreen(tab -> new ModConfigScreen(null, ModConfigScreen.Page.STANDS))
 			.withIcon(new GuiIcon(JojoMod.resLoc("textures/gui/settings/stands.png"), 16, 16));
+
+	public static final Tab SETTINGS_HUD_LAYOUT = new Tab(CATEGORY_SETTINGS)
+			.withName(Component.translatable("jojo_ripples.hud_layout.title"))
+			.withScreen(tab -> new HudLayoutScreen(null))
+			.withIcon(new GuiIcon(JojoMod.resLoc("textures/gui/settings/hud_layout.png"), 16, 16));
+
+	// the skins of every Stand, to pick one ahead for each (StandSkinPresets); the title screen's settings too
+	public static final Tab SETTINGS_STAND_SKINS = new Tab(CATEGORY_SETTINGS) {
+		@Override
+		public void renderIcon(GuiGraphics guiGraphics, int x, int y) {
+			icon = StandSkinsScreen.browseIcon();
+			super.renderIcon(guiGraphics, x, y);
+		}
+	}
+			.withName(StandSkinsScreen.presetsTitle())
+			.withScreen(tab -> StandSkinsScreen.browse(
+					PowerClass.STAND.getOptional(ClientProxy.getClientPlayer()).orElse(null), tab, null));
 
 }

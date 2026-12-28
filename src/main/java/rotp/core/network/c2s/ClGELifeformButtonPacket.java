@@ -1,6 +1,7 @@
 package rotp.core.network.c2s;
 
 import rotp.core.PacketsRegister;
+import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformVariants.Selection;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformState;
 
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -10,7 +11,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
-public record ClGELifeformButtonPacket(String selectedLifeformId) implements CustomPacketPayload {
+public record ClGELifeformButtonPacket(String selectedLifeformId, Selection variant) implements CustomPacketPayload {
     private static final int MAX_LIFEFORM_ID_LENGTH = 256;
     private static CustomPacketPayload.Type<ClGELifeformButtonPacket> type;
 
@@ -36,16 +37,21 @@ public record ClGELifeformButtonPacket(String selectedLifeformId) implements Cus
         @Override
         public void handle(ClGELifeformButtonPacket payload, IPayloadContext context) {
             Player player = context.player();
-            GoldExperienceLifeformState.get(player).setSelected(payload.selectedLifeformId());
+            GoldExperienceLifeformState.get(player).setSelected(payload.selectedLifeformId(), payload.variant());
         }
     }
 
+    public ClGELifeformButtonPacket(String selectedLifeformId) {
+        this(selectedLifeformId, Selection.DEFAULT);
+    }
+
     public ClGELifeformButtonPacket(RegistryFriendlyByteBuf buf) {
-        this(buf.readUtf(MAX_LIFEFORM_ID_LENGTH));
+        this(buf.readUtf(MAX_LIFEFORM_ID_LENGTH), Selection.STREAM_CODEC.decode(buf));
     }
 
     public void write(RegistryFriendlyByteBuf buf) {
         buf.writeUtf(selectedLifeformId, MAX_LIFEFORM_ID_LENGTH);
+        Selection.STREAM_CODEC.encode(buf, variant);
     }
 
     @Override

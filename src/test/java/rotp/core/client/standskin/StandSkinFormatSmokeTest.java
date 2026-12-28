@@ -55,8 +55,14 @@ public final class StandSkinFormatSmokeTest {
 				"{\"authors\": [\"Day_GeE\", \" Second \", \"\", 7, null]}").getAsJsonObject();
 		check(java.util.List.of("Day_GeE", "Second").equals(StandSkin.authorsFrom(credited)),
 				"authors must be the names in the array, trimmed, without what is no name: " + StandSkin.authorsFrom(credited));
-		info.addProperty("authors", "Day_GeE");
-		check(StandSkin.authorsFrom(info).isEmpty(), "authors that are no array must not refuse the skin");
+		// official skin packs write one string: it is one author, credited in both looks
+		info.addProperty("authors", " Day_GeE ");
+		check(java.util.List.of("Day_GeE").equals(StandSkin.authorsFrom(info)),
+				"authors written as one string must be that one author, trimmed: " + StandSkin.authorsFrom(info));
+		info.addProperty("authors", " ");
+		check(StandSkin.authorsFrom(info).isEmpty(), "a blank authors string must name no one");
+		info.addProperty("authors", 7);
+		check(StandSkin.authorsFrom(info).isEmpty(), "authors that are no name nor array must not refuse the skin");
 	}
 
 	private static void check(boolean condition, String message) {

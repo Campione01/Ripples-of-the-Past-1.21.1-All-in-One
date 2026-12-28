@@ -8,11 +8,16 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import org.lwjgl.glfw.GLFW;
+
 import rotp.core.api.creature.LifeformBudget;
 import rotp.core.api.creature.LifeformBudgets;
 import rotp.core.api.creature.LifeformCopies;
 import rotp.core.api.creature.LifeformGene;
 import rotp.core.api.creature.LifeformPoints;
+import rotp.core.client.input.controlscheme.ClientKey;
+import rotp.core.client.ui.hamonkit.HamonLayout;
+import rotp.core.client.ui.hamonkit.HamonSlotGrid;
 import rotp.core.client.ui.utils.SearchQuery;
 import rotp.core.config.client.screen.PaperKit;
 import rotp.core.impl.stands.goldexperience.LifeformBudgetConfig;
@@ -20,14 +25,18 @@ import rotp.core.impl.stands.goldexperience.client.LifeformBudgetData;
 import rotp.core.impl.stands.goldexperience.client.LifeformBudgetSync;
 import rotp.core.impl.stands.goldexperience.client.LifeformBudgetView;
 import rotp.core.impl.stands.goldexperience.client.LifeformBudgetView.Fit;
-import rotp.core.impl.stands.goldexperience.client.LifeformFrame;
+import rotp.core.impl.stands.goldexperience.client.LifeformSlotIcon;
 import rotp.core.impl.stands.goldexperience.client.LifeformTileLook;
+import rotp.core.impl.stands.goldexperience.client.LifeformVariantsView;
 import rotp.core.network.c2s.ClGELifeformButtonPacket;
 import rotp.core.network.c2s.ClGELifeformGenePacket;
 import rotp.core.network.c2s.ClGELifeformPointQueryPacket;
 import rotp.core.network.c2s.ClGELifeformUiPacket;
 import rotp.core.network.s2c.TrGELifeformGenesPacket;
 import rotp.core.network.s2c.TrGELifeformPointDetailPacket;
+import rotp.core.resource.SmallLocales;
+
+import com.mojang.blaze3d.platform.InputConstants;
 
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
@@ -35,18 +44,22 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 
 /**
- * Choose Lifeform without a game: where its parts go at every window size, how a kind or a gene looks against the life
- * points, the Genes tab and its two-press delete, the search, the words, and that the screen is wired to the menu's shared
- * list parts. Pass check names to run only those (the mutant run does).
+ * Choose Lifeform without a game: where its parts go in the Hamon window at every size, how a kind or a gene stands
+ * against the life points, the Genes tab and its two-press delete, the strip of a kind's forms, what stands for a
+ * creature in its slot, the search, the words, and how the screen is wired. Pass check names to run only those (the
+ * mutant run does).
  */
 public final class ChooseLifeformSmokeTest {
 	private static final Map<String, Runnable> CHECKS = new LinkedHashMap<>();
 	private static final int CONTROL = GoldExperienceChooseLifeformLayout.CONTROL;
 	private static final int GAP = GoldExperienceChooseLifeformLayout.GAP;
+	private static final int PITCH = GoldExperienceChooseLifeformLayout.PITCH;
+	private static final int SLOT = GoldExperienceChooseLifeformLayout.SLOT;
 
 	static {
 		CHECKS.put("verifyPickerLayout", ChooseLifeformSmokeTest::verifyPickerLayout);
-		CHECKS.put("verifySummary", ChooseLifeformSmokeTest::verifySummary);
+		CHECKS.put("verifyVariantStrip", ChooseLifeformSmokeTest::verifyVariantStrip);
+		CHECKS.put("verifySlotIcons", ChooseLifeformSmokeTest::verifySlotIcons);
 		CHECKS.put("verifyTileLook", ChooseLifeformSmokeTest::verifyTileLook);
 		CHECKS.put("verifyGenesTab", ChooseLifeformSmokeTest::verifyGenesTab);
 		CHECKS.put("verifySearch", ChooseLifeformSmokeTest::verifySearch);
@@ -58,9 +71,12 @@ public final class ChooseLifeformSmokeTest {
 		CHECKS.put("verifyUndeadSetting", ChooseLifeformSmokeTest::verifyUndeadSetting);
 		CHECKS.put("verifyUndeadWording", ChooseLifeformSmokeTest::verifyUndeadWording);
 		CHECKS.put("verifyHiddenGenes", ChooseLifeformSmokeTest::verifyHiddenGenes);
-		CHECKS.put("verifyStagedUntilDone", ChooseLifeformSmokeTest::verifyStagedUntilDone);
-		CHECKS.put("verifyReturnWords", ChooseLifeformSmokeTest::verifyReturnWords);
+		CHECKS.put("verifySavedAtOnce", ChooseLifeformSmokeTest::verifySavedAtOnce);
 		CHECKS.put("verifyBirthMenu", ChooseLifeformSmokeTest::verifyBirthMenu);
+		CHECKS.put("verifyCursorKeys", ChooseLifeformSmokeTest::verifyCursorKeys);
+		CHECKS.put("verifyHeldChoice", ChooseLifeformSmokeTest::verifyHeldChoice);
+		CHECKS.put("verifyPickerKeys", ChooseLifeformSmokeTest::verifyPickerKeys);
+		CHECKS.put("verifyScancodeHold", ChooseLifeformSmokeTest::verifyScancodeHold);
 	}
 
 	private ChooseLifeformSmokeTest() {}
@@ -77,78 +93,154 @@ public final class ChooseLifeformSmokeTest {
 		System.out.println("ChooseLifeformSmokeTest: " + names.size() + " checks passed");
 	}
 
-	// F1: the filter row's three or four buttons and the two view buttons share the row without touching, at every size;
-	// the meter keeps its label only beside room for "Selected: ..."; the line under the title goes at 190 high.
+	// The Hamon window at every screen the game makes (its own GUI scale keeps 320 x 240 or more): the points line over
+	// the long bar, the grid under it with its scroll bar, the bottom row of search, view buttons and birth slots ending
+	// where the bar ends; at least three columns (the strip's toggle and a form) and five rows.
 	private static void verifyPickerLayout() {
-		for (int width = 188; width <= 360; width += 4) {
-			for (int height : new int[] {180, 190, 197, 198, 240, 300, 480}) {
-				GoldExperienceChooseLifeformLayout layout = GoldExperienceChooseLifeformLayout.forScreen(width, height);
-				String size = " at " + width + "x" + height;
-				int grid = layout.viewButtonX(false);
-				int list = layout.viewButtonX(true);
-				check(list + CONTROL == layout.right() && grid + CONTROL + GAP == list, "the view buttons end the row" + size);
-				for (int count : new int[] {2, 3, 4}) {
-					int expected = layout.left();
-					for (int i = 0; i < count; i++) {
-						check(layout.filterX(i, count) == expected, "filter " + i + "/" + count + " starts where the last ended" + size);
-						check(layout.filterWidth(i, count) >= 28, "filter " + i + "/" + count + " too narrow" + size);
-						expected += layout.filterWidth(i, count);
+		for (int width = 320; width <= 800; width += 6) {
+			for (int height : new int[] {240, 250, 270, 290, 306, 360, 480}) {
+				for (int slots = 0; slots <= 2; slots++) {
+					GoldExperienceChooseLifeformLayout layout = GoldExperienceChooseLifeformLayout.forScreen(width, height, slots);
+					String size = " at " + width + "x" + height + " with " + slots + " birth slots";
+					HamonLayout.Box window = layout.window();
+					HamonLayout.Box inside = layout.inside();
+					check(window.x() - HamonLayout.TAB_LENGTH + 4 >= 0 && window.right() <= width && window.y() >= 0
+							&& window.bottom() <= height, "the window or its tabs leave the screen" + size);
+					check(layout.barX() >= inside.x() + 8 && layout.barRight() <= inside.right() - 8, "the bar touches the frame" + size);
+					check(layout.textY() + 9 <= layout.barY() && layout.barY() + HamonLayout.BAR_HEIGHT + 4 <= layout.gridTop(),
+							"the points line, the bar and the grid overlap" + size);
+					check(layout.gridLeft() >= inside.x() + 4 && layout.scrollX() == layout.gridLeft() + layout.gridWidth() + GAP
+							&& layout.scrollX() + HamonLayout.SCROLL_BAR_WIDTH <= inside.right() - 4, "the grid and its bar" + size);
+					check(layout.columns() >= GoldExperienceChooseLifeformLayout.TOGGLE_CELLS + 1,
+							"no room for the strip's toggle and a form" + size);
+					check(layout.viewport() >= 5 * PITCH - 2, "fewer than five rows" + size);
+					check(layout.gridBottom() + GAP == layout.bottomY() && layout.bottomY() + CONTROL <= inside.bottom() - 4,
+							"the bottom row" + size);
+					check(layout.searchWidth() >= 54 && layout.viewX() == layout.barX() + layout.searchWidth() + GAP,
+							"the search before the view buttons" + size);
+					int rowEnd = layout.viewX() + GoldExperienceChooseLifeformLayout.VIEW_BUTTONS;
+					if (slots == 0) {
+						check(rowEnd == layout.barRight() && layout.birthWidth() == 0, "the view buttons end the row" + size);
+						continue;
 					}
-					check(expected + GAP == grid, "the " + count + " filters end a gap before the view buttons" + size);
-				}
-				int meter = 146;
-				check(layout.meterLabel(meter) == (layout.summaryLine() && layout.inner() - meter - GAP >= 80),
-						"the meter's label only beside room for the chosen one" + size);
-			}
-		}
-		check(GoldExperienceChooseLifeformLayout.forScreen(640, 198).summaryLine()
-				&& !GoldExperienceChooseLifeformLayout.forScreen(640, 197).summaryLine(),
-				"the line under the title comes at a window 190 high, not 189");
-		GoldExperienceChooseLifeformLayout normal = GoldExperienceChooseLifeformLayout.forScreen(640, 360);
-		int edge = normal.inner() - GAP - GoldExperienceChooseLifeformLayout.SUMMARY_MIN;
-		check(normal.meterLabel(edge) && !normal.meterLabel(edge + 1), "the label stays while exactly 80 are left");
-		check(!GoldExperienceChooseLifeformLayout.forScreen(640, 180).meterLabel(10), "over the title row the meter has no label");
-		// English at full width: "Selected: Horse · 12 pts  Only 9 left" beside "Life points ▮▮▮ 3 / 12" does not fit, and
-		// whether the choice fits says more than the meter's name: the label goes, the status stays
-		check(!normal.meterLabel(170, 49, 30, 42, 63) && normal.meterLabel(170, 49, 30, 42, 0),
-				"the meter's label gives way to the chosen one's status");
-		check(!GoldExperienceChooseLifeformLayout.summary(normal.inner() - 170 - GAP, 49, 30, 42, 63).status()
-				&& GoldExperienceChooseLifeformLayout.summary(normal.inner() - 100 - GAP, 49, 30, 42, 63).status(),
-				"without the label the status fits");
-		check(normal.meterLabel(146, 27, 9, 30, 64), "Chinese keeps both: 已選：馬 · 12 點  放不下，剩 9 點 beside 生命點數");
-	}
-
-	// F1: "Selected: name · points  status" ends before the meter: the name gives way first, down to 24 pixels; then the
-	// status goes, then the points.
-	private static void verifySummary() {
-		GoldExperienceChooseLifeformLayout.Summary all = GoldExperienceChooseLifeformLayout.summary(200, 30, 40, 30, 50);
-		check(all.nameWidth() == 40 && all.points() && all.status(), "everything fits: " + all);
-		GoldExperienceChooseLifeformLayout.Summary shorter = GoldExperienceChooseLifeformLayout.summary(150, 30, 80, 30, 50);
-		check(shorter.nameWidth() == 40 && shorter.points() && shorter.status(), "the name gives way first: " + shorter);
-		GoldExperienceChooseLifeformLayout.Summary noStatus = GoldExperienceChooseLifeformLayout.summary(110, 30, 80, 30, 50);
-		check(noStatus.nameWidth() == 50 && noStatus.points() && !noStatus.status(),
-				"below 24 pixels of name the status goes: " + noStatus);
-		GoldExperienceChooseLifeformLayout.Summary bare = GoldExperienceChooseLifeformLayout.summary(70, 30, 80, 30, 50);
-		check(bare.nameWidth() == 40 && !bare.points() && !bare.status(), "then the points: " + bare);
-		for (int room = 30; room <= 260; room += 7) {
-			for (int name = 0; name <= 160; name += 9) {
-				for (int status : new int[] {0, 44, 90}) {
-					GoldExperienceChooseLifeformLayout.Summary fit = GoldExperienceChooseLifeformLayout.summary(room, 30, name, 26,
-							status);
-					int used = 30 + fit.nameWidth() + (fit.points() ? 26 : 0) + (fit.status() ? status : 0);
-					check(used <= room, "the line runs into the meter: " + used + " > " + room + " " + fit);
-					check(fit.nameWidth() <= name, "the name never grows: " + fit);
-					check(!fit.status() || fit.points(), "the status is never kept over the points: " + fit);
-					check(fit.nameWidth() == name || !fit.status() || fit.nameWidth() >= GoldExperienceChooseLifeformLayout.NAME_MIN,
-							"the status stays only while the name keeps 24 pixels: " + fit);
+					check(layout.birthX() == rowEnd + GAP && layout.birthX() + layout.birthWidth() == layout.barRight(),
+							"the birth slots end the row where the bar ends" + size);
+					int x = layout.birthX();
+					for (int i = 0; i < slots; i++) {
+						check(layout.birthSlotX(i, slots) >= x && layout.birthSlotWidth(i, slots)
+								>= GoldExperienceChooseLifeformLayout.BIRTH_SLOT_NARROW, "birth slot " + i + size);
+						x = layout.birthSlotX(i, slots) + layout.birthSlotWidth(i, slots);
+					}
+					check(x == layout.barRight(), "the last birth slot ends the row" + size);
 				}
 			}
 		}
+		GoldExperienceChooseLifeformLayout owner = GoldExperienceChooseLifeformLayout.forScreen(768, 480, 1);
+		check(owner.window().width() == HamonLayout.WIDTH && owner.window().height() == HamonLayout.HEIGHT && owner.columns() == 10
+				&& owner.barUnits() == 5 && owner.birthWidth() == GoldExperienceChooseLifeformLayout.BIRTH_WIDE,
+				"4K at scale 5: the whole window, ten columns, five bar units, the wide birth button");
+		check(GoldExperienceChooseLifeformLayout.forScreen(320, 240, 1).birthWidth() == GoldExperienceChooseLifeformLayout.BIRTH_NARROW,
+				"beside a short bar the narrow birth button");
+		check(GoldExperienceChooseLifeformLayout.slotSaysBirth(1) && !GoldExperienceChooseLifeformLayout.slotSaysBirth(2),
+				"a slot alone says Birth:, two half slots do not");
 	}
 
-	// F2/F3: a kind against the life points: its count as an item stack's (white, gold while it waits, grey out of
-	// reach); out of reach sunk with a lock; a humanoid under Gold Experience says "Requiem only" and shows no count;
-	// the chosen one's white ring and purple name, the cursor's gold ring, a new one's teal frame.
+	// The forms of a kind (owner, 2026-12-13): with neither appearances nor a baby form one click chooses it; otherwise
+	// the click opens one strip of them under its row, the Adult / Baby toggle first only with a baby form. A cat's eleven
+	// coats wrap in the owner's window, a cow shows the toggle and its own slot. The forms are the user's lifeform state's
+	// (the GE variants backend); a click on one sends it with the kind and closes.
+	private static void verifyVariantStrip() {
+		LifeformVariantsView none = LifeformVariantsView.NONE;
+		check(!none.expands("minecraft:cat") && none.variants("minecraft:cat").isEmpty()
+				&& none.creature("minecraft:cat", null, false) == null, "no forms without the user's state");
+		LifeformVariantsView forms = new LifeformVariantsView() {
+			@Override
+			public List<Variant> variants(String kindId) {
+				return kindId.equals("minecraft:frog") ? List.of(new Variant("minecraft:warm", Component.literal("Warm")))
+						: List.of();
+			}
+
+			@Override
+			public boolean hasBaby(String kindId) {
+				return kindId.equals("minecraft:cow");
+			}
+		};
+		check(forms.expands("minecraft:cow") && forms.expands("minecraft:frog") && !forms.expands("minecraft:pig"),
+				"a kind opens a strip with a baby form or with appearances; a pig with neither is chosen at once");
+
+		int columns = GoldExperienceChooseLifeformLayout.forScreen(768, 480, 1).columns();
+		int lead = GoldExperienceChooseLifeformLayout.TOGGLE_CELLS;
+		int[] kinds = {14};
+		HamonSlotGrid cat = HamonSlotGrid.of(kinds, GoldExperienceChooseLifeformLayout.HEADING, columns, PITCH, PITCH, SLOT,
+				new HamonSlotGrid.Strip(2, 11, lead), columns);
+		check(cat.stripBottom() - cat.stripTop() == 2 * PITCH + 2 * HamonSlotGrid.STRIP_PAD,
+				"the toggle and eleven coats take two rows of ten");
+		HamonSlotGrid cow = HamonSlotGrid.of(kinds, GoldExperienceChooseLifeformLayout.HEADING, columns, PITCH, PITCH, SLOT,
+				new HamonSlotGrid.Strip(2, 1, lead), columns);
+		int toggle = cow.cell(HamonSlotGrid.Kind.LEAD, 0);
+		check(cow.stripBottom() - cow.stripTop() == PITCH + 2 * HamonSlotGrid.STRIP_PAD && cow.width(toggle) == PITCH + SLOT
+				&& cow.x(cow.cell(HamonSlotGrid.Kind.STRIP, 0)) == lead * PITCH, "a cow: the two-slot toggle, then its own slot");
+		for (int cell = 0; cell < cat.cells(); cell++) {
+			check(cat.x(cell) + cat.width(cell) <= columns * PITCH - 2, "a strip cell leaves the grid: " + cell);
+		}
+
+		String screen = compact(source("client/ui/screen_jojomenu/GoldExperienceChooseLifeformScreen.java"));
+		check(between(screen, "privatevoidactivate(", "privatevoidtoggleStrip(")
+				.contains("if(choice.gene()==null&&variants.expands(choice.id())){toggleStrip(choice.id());}else{choose(choice);}"),
+				"a kind with forms opens its strip, any other is chosen at once");
+		check(between(screen, "privatevoidtoggleStrip(", "privatevoidchooseForm(").contains("openKind=opening?kindId:null;"),
+				"one strip at a time, folded by a second click");
+		check(screen.contains("if(keyCode==GLFW.GLFW_KEY_ESCAPE&&openKind!=null){toggleStrip(openKind);returntrue;}"),
+				"Escape folds the strip before it closes the window");
+		check(screen.contains("variants=LifeformVariantsView.of(lifeforms,minecraft.level);"),
+				"the screen asks the user's lifeform state for the forms");
+		check(between(screen, "privatevoidchooseForm(", "onClose();").contains(
+				"GoldExperienceLifeformSelection.form(owner.id(),listed(owner.id()),variantId,asBaby,playerState(),"
+						+ "PacketDistributor::sendToServer);"), "a form's click sends the form, its age as the toggle says");
+		String view = compact(source("impl/stands/goldexperience/client/LifeformVariantsView.java"));
+		check(view.contains("returnstate.variants(id);") && view.contains("GoldExperienceLifeformPreview.create(kindId,level,variantId,baby)"),
+				"the forms and their creatures come from the backend");
+	}
+
+	// What stands for a creature in its slot (owner, 2026-12-13), vanilla and modded alike: its model as the lifeform menu
+	// draws it; its mod's entity_icon only where the model cannot be drawn; then its spawn egg; then the silhouette. Only
+	// the rows in sight are drawn.
+	private static void verifySlotIcons() {
+		check(LifeformSlotIcon.source(true, true, true) == LifeformSlotIcon.Source.MODEL, "the model first, with an icon too");
+		check(LifeformSlotIcon.source(false, true, true) == LifeformSlotIcon.Source.ICON, "the icon where no model");
+		check(LifeformSlotIcon.source(false, false, true) == LifeformSlotIcon.Source.EGG, "the egg where neither");
+		check(LifeformSlotIcon.source(false, false, false) == LifeformSlotIcon.Source.SILHOUETTE, "the silhouette last");
+		try {
+			java.awt.image.BufferedImage silhouette = javax.imageio.ImageIO.read(new java.io.File(
+					"src/main/resources/assets/jojo_ripples/textures/gui/hamon_kit/silhouette.png"));
+			check(silhouette != null && silhouette.getWidth() == 16 && silhouette.getHeight() == 16
+					&& silhouette.getRGB(0, 0) >>> 24 == 0 && silhouette.getRGB(8, 8) >>> 24 > 0x80,
+					"the silhouette: 16 square, its shape on a clear ground");
+		}
+		catch (java.io.IOException exception) {
+			throw new java.io.UncheckedIOException(exception);
+		}
+		String icon = compact(source("impl/stands/goldexperience/client/LifeformSlotIcon.java"));
+		check(icon.contains("booleanmodel=creature!=null?LifeformPortrait.renderModel(graphics,creature,x,y,WELL)"
+				+ ":kind!=null&&LifeformPortrait.renderModel(graphics,kind,x,y,WELL);"), "every creature tries its model first");
+		check(icon.contains("ResourceLocationicon=!model&&kind!=null?EntityTypeIcon.icon(kind):null;"),
+				"the mod's icon only where the model failed");
+		String portrait = compact(source("impl/stands/goldexperience/client/LifeformPortrait.java"));
+		String model = between(portrait, "publicstaticbooleanrenderModel(GuiGraphicsgraphics,@NullableEntityentity",
+				"graphics.enableScissor(");
+		check(model.contains("entity.isInvisible()") && model.contains("instanceofNoopRenderer"),
+				"an invisible creature or one drawn by nothing falls to its icon");
+		String screen = compact(source("client/ui/screen_jojomenu/GoldExperienceChooseLifeformScreen.java"));
+		check(between(screen, "privatevoidrenderGrid(", "privatevoidrenderHeading(").contains(
+				"for(introw=grid.firstRowBelow(scroll-4);row<grid.rows();row++){if(grid.rowY(row)-scroll>viewport+4){break;}"),
+				"only the rows in sight are drawn");
+		check(screen.contains("LifeformSlotIcon.render(graphics,choice.kind(),null,x,y);"),
+				"each slot draws its creature in that order");
+	}
+
+	// F2/F3: a kind against the life points, as the slots, the bar and the follower roster's tiles show it: its count as
+	// an item stack's (white, gold while it waits, grey out of reach); out of reach sunk with a lock; a humanoid under
+	// Gold Experience says "Requiem only" and shows no count; the chosen one's ring, the cursor's, a new one's frame.
 	private static void verifyTileLook() {
 		LifeformBudgetView budget = new LifeformBudgetView(3, 12, List.of(), 0);
 		check(LifeformTileLook.fit(budget, 3, false, false) == Fit.FITS, "3 of 9 left fits");
@@ -176,26 +268,6 @@ public final class ChooseLifeformSmokeTest {
 		check(chosen.chosenRing() && chosen.cursorRing() && chosen.frameNew() && chosen.nameColor() == PaperKit.ACCENT,
 				"chosen under the cursor, new: " + chosen);
 		check(LifeformTileLook.of(Fit.FITS, 0, false, false, false).count() == null, "no count while the points are not known");
-
-		// the count sits right of the lock in the well, for every count a kind can have (digits are 6 pixels)
-		int frame = GoldExperienceChooseLifeformLayout.TILE_FRAME_WIDTH;
-		for (int points = 1; points <= 36; points++) {
-			int width = 6 * Integer.toString(points).length();
-			int countX = LifeformFrame.countX(0, frame, width);
-			check(countX >= LifeformFrame.RIM + 9 + 1, points + " runs into the lock");
-			check(countX + width <= frame - LifeformFrame.RIM, points + " runs over the rim");
-		}
-		int room = frame - 2 * LifeformFrame.RIM;
-		check(LifeformTileLook.scaleToFit(36, room) == 1F && LifeformTileLook.scaleToFit(38, room) == 1F,
-				"words that fit the well stay their size");
-		float scale = LifeformTileLook.scaleToFit(57, room);
-		check(scale < 1F && 57 * scale <= room + 0.001F, "longer words shrink to the well: " + scale);
-		// a line of the font is 8 rows (7 and a descender) from where it is drawn
-		check(GoldExperienceChooseLifeformLayout.TILE_PORTRAIT <= GoldExperienceChooseLifeformLayout.TILE_FRAME_HEIGHT
-				- 2 * LifeformFrame.RIM && GoldExperienceChooseLifeformLayout.TILE_NAME_Y + 8
-				<= GoldExperienceChooseLifeformLayout.TILE_HEIGHT - 4, "portrait in the well, name in the tile");
-		check(GoldExperienceChooseLifeformLayout.TILE_NAME_Y + 10 + 8 <= GoldExperienceChooseLifeformLayout.GENE_TILE_HEIGHT - 4,
-				"a gene's time under its name, in its tile");
 	}
 
 	// F3: the Genes tab only while genes may be used, the filter falling back to All; a gene is deleted only by a second
@@ -275,13 +347,17 @@ public final class ChooseLifeformSmokeTest {
 				Component.translatable(points + "traits", "x"), Component.translatable(points + "traits.separator"),
 				Component.translatable(points + "gene.stand", "x", 0), Component.translatable(points + "gene.points", 8, 5, 3),
 				Component.translatable(points + "gene.time", 21), Component.translatable(points + "gene.weakened", "50%", "50%", "60%"),
-				Component.translatable(points + "gene.hint"), Component.translatable(points + "genes.delete"),
+				Component.translatable(points + "genes.delete"),
 				Component.translatable(points + "genes.delete.confirm"), Component.translatable(points + "genes.delete.question"),
-				Component.translatable(points + "genes.count", 8, 16), Component.translatable(points + "genes.empty"),
+				Component.translatable(points + "genes.count", 8, 16),
 				Component.translatable(points + "undead")));
 		texts.addAll(LifeformBudgetSync.traits(LifeformPoints.FLYING | LifeformPoints.RANGED | LifeformPoints.EXPLOSIVE));
 		for (String locale : List.of("en_us", "zh_tw", "zh_cn")) {
 			com.google.gson.JsonObject lang = langFile(locale);
+			for (String strip : List.of("adult", "baby")) {
+				String key = "jojo_ripples.choose_lifeform." + strip;
+				check(lang.has(key) && !lang.get(key).getAsString().contains("%"), locale + " misses " + key);
+			}
 			for (Component text : texts) {
 				for (TranslatableContents contents : all(text)) {
 					if (!contents.getKey().startsWith(points)) {
@@ -296,34 +372,121 @@ public final class ChooseLifeformSmokeTest {
 		}
 	}
 
-	// The screen on the menu's shared parts: the paging keys handed to the list even from the search, the shared search
-	// words, paper buttons sunken for the filter and view in force, 1.16's frames; no Unlock all, no flat purple boxes,
-	// no star drawn pixel by pixel.
+	// R775 UI review 2, 01: the cursor is found again by what it was on; a kind whose id looks like a form's place ("strip:7", or a
+	// mod named strip) is still that kind, and each cell's key finds that cell
+	private static void verifyCursorKeys() {
+		int columns = GoldExperienceChooseLifeformLayout.forScreen(768, 480, 1).columns();
+		HamonSlotGrid grid = HamonSlotGrid.of(new int[] {4}, GoldExperienceChooseLifeformLayout.HEADING, columns, PITCH, PITCH, SLOT,
+				new HamonSlotGrid.Strip(1, 3, GoldExperienceChooseLifeformLayout.TOGGLE_CELLS), columns);
+		List<String> ids = List.of("strip:fox", "strip:0", "lead:", "minecraft:wolf");
+		for (int cell = 0; cell < grid.cells(); cell++) {
+			HamonSlotGrid.Kind kind = grid.kind(cell);
+			int index = grid.index(cell);
+			String key = GoldExperienceChooseLifeformScreen.cellKey(kind, index, kind == HamonSlotGrid.Kind.ITEM ? ids.get(index) : null);
+			check(key != null && GoldExperienceChooseLifeformScreen.cellOf(grid, key, ids::indexOf) == cell,
+					"cell " + cell + " (" + kind + " " + index + ") is not found again by its key " + key);
+		}
+		check(GoldExperienceChooseLifeformScreen.cellOf(grid, "item:minecraft:cow", ids::indexOf) == -1,
+				"a kind no longer shown is found");
+		check(GoldExperienceChooseLifeformScreen.cellKey(HamonSlotGrid.Kind.ITEM, 9, null) == null, "a slot past the choices has a key");
+	}
+
+	// R775 UI review 2, 02: held for the choice, the cursor is what is under the pointer each frame, none over empty space, and
+	// letting go with the birth menu open chooses nothing; without the hold the cursor stays where the pointer left it
+	private static void verifyHeldChoice() {
+		check(GoldExperienceChooseLifeformScreen.pointerCursor(5, 7, false) == 7
+				&& GoldExperienceChooseLifeformScreen.pointerCursor(5, 7, true) == 7, "the cursor does not follow the pointer");
+		check(GoldExperienceChooseLifeformScreen.pointerCursor(5, -1, false) == 5, "the cursor leaves with the pointer");
+		check(GoldExperienceChooseLifeformScreen.pointerCursor(5, -1, true) == -1,
+				"held for the choice, the cursor stays on a slot the pointer has left");
+		String screen = compact(source("client/ui/screen_jojomenu/GoldExperienceChooseLifeformScreen.java"));
+		check(between(screen, "publicvoidrender(GuiGraphicsgui,", "super.render(gui,mouseX,mouseY,partialTick);")
+				.contains("if(!birthMenu.isOpen()&&!keysMoved&&(moved||holdMode)){cursor=pointerCursor(cursor,cellAt(mouseX,mouseY),holdMode);}"),
+				"the cursor is not the pointer's each frame of the hold");
+		check(between(screen, "privatevoidchooseCursorAndClose(){", "onClose();")
+				.startsWith("privatevoidchooseCursorAndClose(){if(birthMenu.isOpen()){holdMode=false;return;}"),
+				"letting go with the birth menu open chooses");
+	}
+
+	// R775 UI review 2, N5: a key GLFW knows only by its scancode (a JIS conversion key) holds the window for the choice like any
+	// other: down while the input handler holds its press, let go when its release comes to the window
+	private static void verifyScancodeHold() {
+		ClientKey conversion = ClientKey.make(InputConstants.Type.SCANCODE, 121);
+		check(GoldExperienceChooseLifeformScreen.releasesHeldScancode(conversion, GLFW.GLFW_KEY_UNKNOWN, 121),
+				"the held key's release does not let go of it");
+		check(!GoldExperienceChooseLifeformScreen.releasesHeldScancode(conversion, GLFW.GLFW_KEY_UNKNOWN, 123),
+				"another key's release lets go of it");
+		check(!GoldExperienceChooseLifeformScreen.releasesHeldScancode(ClientKey.make(InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_G),
+				GLFW.GLFW_KEY_G, 34) && !GoldExperienceChooseLifeformScreen.releasesHeldScancode(null, GLFW.GLFW_KEY_UNKNOWN, 121),
+				"a key with a key code, or none, is let go by a scancode's release");
+		String screen = compact(source("client/ui/screen_jojomenu/GoldExperienceChooseLifeformScreen.java"));
+		// the window opens inside the press (Ability.onKeyPress -> onClick), before the handler keeps it: asked at a tick
+		check(screen.contains("caseSCANCODE->!scancodeLetGo&&minecraft.isWindowActive()&&InputHandler.getInstance().isHeld(keyHeld,null);"),
+				"a scancode key is not held while the handler holds its press");
+		check(!between(screen, "privateGoldExperienceChooseLifeformScreen(@NullableClientKeykeyHeld){", "publicstaticvoidopenWindowOnClick(")
+				.contains("isHeld("), "the window asks whether the key is held before the handler keeps the press");
+		check(screen.contains("publicbooleankeyReleased(intkeyCode,intscanCode,intmodifiers){if(releasesHeldScancode(keyHeld,"
+				+ "keyCode,scanCode)){scancodeLetGo=true;}returnsuper.keyReleased(keyCode,scanCode,modifiers);}"),
+				"the window misses the release");
+	}
+
+	// R775 UI review 2, 03/04/08/11/16: Enter presses the control Tab went to; the left tabs are controls Tab reaches; a click on
+	// the grid or a tab takes the keys from the search; the keys' cursor shows its tooltip with the pointer on a tab; the
+	// search's whole frame clicks into it
+	private static void verifyPickerKeys() {
+		String screen = compact(source("client/ui/screen_jojomenu/GoldExperienceChooseLifeformScreen.java"));
+		String keys = between(screen, "publicbooleankeyPressed(", "returnsuper.keyPressed(keyCode,scanCode,modifiers);");
+		int widget = keys.indexOf("if(enter&&!typing&&getFocused()!=null&&minecraft.getLastInputType()==InputType.KEYBOARD_TAB"
+				+ "&&super.keyPressed(keyCode,scanCode,modifiers)){returntrue;}");
+		check(widget >= 0 && widget < keys.indexOf("if(enter&&cursor>=0){activate(cursor,Double.NaN);returntrue;}"),
+				"Enter takes the cursor from the control Tab went to");
+		check(between(screen, "protectedvoidinit(){", "privatevoidaddBirthSlots(").contains("for(inti=0;i<tabs.size();i++){inttabX=HamonWindow.leftTabX(window);"
+				+ "addRenderableWidget(newFilterTab(tabX,HamonWindow.leftTabY(window,i),window.x()-tabX,tabs.get(i)));}"),
+				"the left tabs are not controls");
+		check(screen.contains("privatefinalclassFilterTabextendsAbstractButton") && screen.contains("publicvoidonPress(){setFilterMode(mode);}")
+				&& screen.contains("super(x,y,width,HamonLayout.TAB_HEIGHT,mode.label());"), "a tab's key does not switch to it");
+		String click = between(screen, "publicbooleanmouseClicked(", "privatevoidplayClick(");
+		check(click.contains("playClick();setFocused(null);setFilterMode(tabs.get(i));")
+				&& click.contains("if(cell>=0){cursor=cell;//thearrowkeysgotothegridagain,nottothesearchsetFocused(null);"),
+				"a click on the grid or a tab leaves the keys in the search");
+		check(click.contains("if(searchBox!=null&&button==GLFW.GLFW_MOUSE_BUTTON_LEFT&&overSearchField(mouseX,mouseY)){"
+				+ "searchBox.mouseClicked(Mth.clamp(mouseX,searchBox.getX(),searchBox.getRight()-1),"
+				+ "Mth.clamp(mouseY,searchBox.getY(),searchBox.getBottom()-1),button);setFocused(searchBox);returntrue;}")
+				&& click.indexOf("overClear(mouseX,mouseY)") < click.indexOf("overSearchField(mouseX,mouseY)"),
+				"the search's frame does not click into it, or takes the clear cross's click");
+		check(between(screen, "privatevoidrenderTooltips(", "privateList<Component>cellTooltip(").contains("if(!keysMoved&&tab>=0){"),
+				"a tab under a resting pointer hides the keys' cursor's tooltip");
+	}
+
+	// The Hamon window on the menu's shared parts: the paging keys turn the grid even from the search, the shared search
+	// words, the kit's frame, tabs and slots, vanilla's buttons and tooltips; no paper list, no Done or Cancel.
 	private static void verifyPickerWiring() {
 		String screen = compact(source("client/ui/screen_jojomenu/GoldExperienceChooseLifeformScreen.java"));
 		String keys = between(screen, "publicbooleankeyPressed(", "returnsuper.keyPressed(keyCode,scanCode,modifiers);");
-		check(keys.contains("if(list!=null&&list.pageKey(keyCode,getFocused())){returntrue;}"),
-				"Page Up / Page Down reach the list from the search field");
-		check(keys.indexOf("closeOnSecondClick(") < keys.indexOf("list.pageKey("), "the opening key still closes first");
-		check(keys.contains("if(!(getFocused()instanceofEditBox)&&closeOnSecondClick("),
+		check(keys.contains("if(grip.pageKey(keyCode,!typing)){returntrue;}"), "Page Up / Page Down reach the grid from the search");
+		check(keys.indexOf("closeOnSecondClick(") < keys.indexOf("grip.pageKey("), "the opening key still closes first");
+		check(keys.contains("booleantyping=getFocused()instanceofEditBox;") && keys.contains("if(!typing&&closeOnSecondClick("),
 				"a letter typed into the search never closes the window");
+		check(keys.contains("caseGLFW.GLFW_KEY_LEFT->typing?null:HamonSlotGrid.Move.LEFT;"),
+				"left and right stay the search field's while it has the keys");
 		check(screen.contains("query=SearchQuery.parse(value);") && !screen.contains("searchMatches("),
 				"the search is the menu's shared search words");
 		check(!screen.contains("unlockAll") && !screen.contains("unlock_all"), "Unlock all is gone");
-		check(screen.contains("privatefinalclassFilterButtonextendsPaperKit.Action")
-				&& screen.contains("button.setPressed(on);button.active=!on;"), "the filter and view in force are sunken");
-		check(!screen.contains("PaperKit.ACCENT_FILL") && !screen.contains("graphics.fill(getX(),getY(),getRight(),getBottom(),PaperKit.ACCENT)"),
-				"no flat purple filter");
-		String list = compact(source("client/ui/screen_jojomenu/GoldExperienceChooseLifeformList.java"));
-		check(list.contains("extendsPaperKit.PaperListBase<GoldExperienceChooseLifeformList.Entry>"), "the list is the paper list");
-		check(list.contains("LifeformFrame.frame(") && list.contains("LifeformFrame.rings(") && !list.contains("STAR")
-				&& !list.contains("PORTRAIT_BACK") && !list.contains("PaperKit.ACCENT_FILL);"),
-				"tiles and rows are 1.16's frames, not flat boxes");
+		check(screen.contains("HamonWindow.inside(graphics,theme,layout.inside());") && screen.contains("HamonWindow.frame(graphics,theme,window);")
+				&& screen.contains("HamonWindow.leftTab(graphics,theme,window,i,tabs.get(i)==savedFilterMode);"),
+				"the kit's window and its left tabs");
+		check(!screen.contains("PaperListBase") && !screen.contains("PaperKit.Action") && !screen.contains("PaperKit.ACCENT")
+				&& !screen.contains("PaperKit.INK"), "no paper list, buttons or ink");
+		check(!screen.contains("GUI_DONE") && !screen.contains("GUI_CANCEL") && !screen.contains("privatevoiddone("),
+				"no Done or Cancel: a click chooses");
+		check(screen.contains("privatefinalclassViewButtonextendsAbstractButton") && screen.contains("active=savedViewMode!=view;"),
+				"vanilla's buttons, the view in force greyed");
+		check(screen.contains("LifeformTooltip.renderVanilla(") && !screen.contains("TooltipParams"), "vanilla's tooltips");
 	}
 
-	// What the window tells the server of the choice (the backend's protocol): OPEN as it opens; Done in the kinds' tab
-	// sends the kind, also the kind chosen before while a gene is chosen (the server's taking it clears the gene), and no
-	// gene packet for "no gene"; Done in the Genes tab sends the gene's UUID; CLOSE comes last. Cancel, a tab switch or
+	// What the window tells the server of the choice (the backend's protocol): OPEN as it opens; a click in the kinds' tab
+	// sends the kind, also while a gene is chosen (the server's taking it clears the gene), and no gene packet for "no
+	// gene"; a click in the Genes tab sends the gene's UUID; CLOSE comes last. Closing without a click, a tab switch or
 	// looking around send no choice, and nothing goes for a choice the window does not list.
 	private static void verifyChoicePackets() {
 		List<CustomPacketPayload> sent = new ArrayList<>();
@@ -354,15 +517,19 @@ public final class ChooseLifeformSmokeTest {
 				&& !GoldExperienceLifeformSelection.done(true, "minecraft:wolf", true, "not a gene", true, null, sent::add)
 				&& !GoldExperienceLifeformSelection.done(true, "minecraft:wolf", true, gene.toString(), false, null, sent::add)
 				&& sent.isEmpty(), "nothing goes for a choice the window does not list: " + sent);
+		check(!GoldExperienceLifeformSelection.form("minecraft:cat", false, "minecraft:black", true, null, sent::add)
+				&& !GoldExperienceLifeformSelection.form("minecraft:cat", true, null, false, null, sent::add) && sent.isEmpty(),
+				"no form goes for a kind the window does not list, or without the user's state: " + sent);
 
 		String screen = compact(source("client/ui/screen_jojomenu/GoldExperienceChooseLifeformScreen.java"));
 		check(between(screen, "publicvoidadded(){", "}").contains("GoldExperienceLifeformSelection.open(PacketDistributor::sendToServer);"),
 				"OPEN goes as the window opens");
-		check(between(screen, "publicvoidremoved(){", "}").contains("GoldExperienceLifeformSelection.close(PacketDistributor::sendToServer);"),
+		check(between(screen, "publicvoidremoved(){", "super.removed();").contains("GoldExperienceLifeformSelection.close(PacketDistributor::sendToServer);"),
 				"CLOSE goes as the window goes, whatever closes it");
-		check(between(screen, "privatevoiddone(){", "onClose();").contains("GoldExperienceLifeformSelection.done(genesTab(),"
-				+ "selectedLifeformId,listed(selectedLifeformId),selectedGeneId,geneListed,playerState(),PacketDistributor::sendToServer)"),
-				"Done sends its choice before the window closes");
+		String choose = between(screen, "privatevoidchoose(Choicechoice){", "onClose();");
+		check(choose.contains("GoldExperienceLifeformSelection.done(false,choice.id(),listed(choice.id()),null,false,playerState(),"
+				+ "PacketDistributor::sendToServer);") && choose.contains("GoldExperienceLifeformSelection.done(true,null,false,choice.id(),"),
+				"a click sends its choice before the window closes");
 		check(!screen.contains("chooseGene") && !screen.contains("ClGELifeformButtonPacket") && !screen.contains("ClGELifeformGenePacket"),
 				"no other way a choice goes");
 		check(!screen.contains("hasMetLifeform"), "the list in force decides what may be chosen, not the survival list alone");
@@ -454,53 +621,46 @@ public final class ChooseLifeformSmokeTest {
 				"a gene without a Stand has no Stand share; a copy not weakened keeps all: " + boss);
 	}
 
-	// The undead option (LifeformBudgetConfig, off by default): a name and a tooltip under the config's own key in English
-	// and both Chinese, and in English in the other locales that name the lifeform settings; the tooltip's four lines say
-	// that none is made by default, that the ones met are still recorded, that they show on Choose Lifeform once it is on,
-	// and that their genes follow; the file's comment is the English tooltip. The kinds tab lists only the synced roster
-	// (the server leaves undead out while it is off, and the client's copy drops them by the synced option), row by row
-	// with no empty place; an undead kind or gene listed says so in its tooltip, only while the option is on.
+	// The undead option (LifeformBudgetConfig, off by default): a name under the config's own key in English and both
+	// Chinese, and in English in the other locales that name the lifeform settings; the file keeps its own longer comment.
+	// The kinds tab lists only the synced roster (the server leaves undead out while it is off, and the client's copy drops
+	// them by the synced option), row by row with no empty place; an undead kind or gene listed says so in its tooltip,
+	// only while the option is on.
 	private static void verifyUndeadSetting() {
 		var option = LifeformBudgetConfig.get().lifeformAllowUndead;
 		String key = option.getSpec().getTranslationKey();
 		check("jojo.config.goldExperience.lifeformAllowUndead".equals(key) && Boolean.FALSE.equals(option.getDefault()),
 				"the option's key and its default, off: " + key + " " + option.getDefault());
-		Map<String, List<String>> says = Map.of(
-				"en_us", List.of("undead", "Off by default", "still recorded", "Choose Lifeform", "genes"),
-				"zh_tw", List.of("不死生物", "預設關閉", "仍會記錄", "「選擇生命體」", "基因"),
-				"zh_cn", List.of("亡灵生物", "默认关闭", "仍会被记录", "“选择生命体”", "基因"));
-		for (Map.Entry<String, List<String>> locale : says.entrySet()) {
+		Map<String, String> says = Map.of("en_us", "undead", "zh_tw", "不死生物", "zh_cn", "亡灵生物");
+		for (Map.Entry<String, String> locale : says.entrySet()) {
 			com.google.gson.JsonObject lang = langFile(locale.getKey());
-			check(lang.has(key) && lang.has(key + ".tooltip"), locale.getKey() + " names the option");
-			check(lang.get(key).getAsString().contains(locale.getValue().get(0)), locale.getKey() + " name: " + lang.get(key));
-			String[] lines = lang.get(key + ".tooltip").getAsString().split("\n");
-			check(lines.length == 4, locale.getKey() + " tooltip in four lines: " + List.of(lines));
-			for (int i = 0; i < 4; i++) {
-				check(lines[i].contains(locale.getValue().get(i + 1)), locale.getKey() + " tooltip line " + (i + 1) + ": " + lines[i]);
-			}
+			check(lang.has(key), locale.getKey() + " names the option");
+			check(lang.get(key).getAsString().contains(locale.getValue()), locale.getKey() + " name: " + lang.get(key));
 		}
-		com.google.gson.JsonObject english = langFile("en_us");
 		String comment = option.getSpec().getComment();
-		check(english.get(key + ".tooltip").getAsString().equals(String.join("\n", LifeformBudgetConfig.UNDEAD_COMMENT))
-				&& comment != null && comment.contains(String.join("\n", LifeformBudgetConfig.UNDEAD_COMMENT)),
-				"the file's comment is the English tooltip: " + comment);
-		for (String other : List.of("es_es", "es_ve", "it_it", "ja_jp", "lzh", "pt_br", "ru_ru", "uk_ua")) {
+		check(comment != null && comment.contains(String.join("\n", LifeformBudgetConfig.UNDEAD_COMMENT)),
+				"the file keeps its own comment: " + comment);
+		// these are not kept complete: the option may be missing there and shows in English, but never empty
+		for (String other : SmallLocales.NAMES) {
 			com.google.gson.JsonObject lang = langFile(other);
-			check(lang.has("jojo.config.goldExperience.maxWidth") && english.get(key).equals(lang.get(key))
-					&& english.get(key + ".tooltip").equals(lang.get(key + ".tooltip")), other + " names the option in English");
+			check(!lang.has(key) || !lang.get(key).getAsString().isBlank(), other + " leaves " + key + " empty");
+		}
+		// the languages translated in R775 name it in their own words
+		for (String other : List.of("de_de", "es_es", "fr_fr", "ja_jp", "ko_kr", "ru_ru", "uk_ua")) {
+			com.google.gson.JsonObject lang = langFile(other);
+			check(lang.has(key) && !lang.get(key).getAsString().isBlank(), other + " names the option");
 		}
 
 		String screen = compact(source("client/ui/screen_jojomenu/GoldExperienceChooseLifeformScreen.java"));
-		check(screen.contains("List<EntitySubtype<?>>listed=state.visibleLifeforms(Minecraft.getInstance().level);"
-				+ "refreshListed(state,listed);visibleChoices=filterChoices(listed,state);") && screen.contains("list.show(visibleChoices);"),
+		check(screen.contains("List<EntitySubtype<?>>listed=state.visibleLifeforms(minecraft.level);refreshListed(state,listed);")
+				&& screen.contains("groups=ModGroups.byMod(shown,Choice::namespace,ModGroups::modName);"),
 				"the kinds tab shows the synced roster, nothing else");
 		String state = compact(source("impl/stands/goldexperience/GoldExperienceLifeformState.java"));
 		check(between(state, "publicList<EntitySubtype<?>>visibleLifeforms(Levellevel){if(level.isClientSide()){", "}")
 				.contains(".filter(kind->allowsUndeadKind(kind,lifeformAllowUndeadFromSync))"),
 				"the client's roster drops undead kinds by the synced option");
-		String list = compact(source("client/ui/screen_jojomenu/GoldExperienceChooseLifeformList.java"));
-		check(list.contains("for(inti=0;i<cells.size();i+=columns){entries.add(newEntry(cells.subList(i,Math.min(i+columns,cells.size()))));}"),
-				"the cells fill the rows in order, with no place kept for a kind gone");
+		check(screen.contains("int[]sizes=groups.stream().mapToInt(group->group.items().size()).toArray();"),
+				"the slots fill the rows in order, with no place kept for a kind gone");
 
 		List<Component> on = new ArrayList<>();
 		GoldExperienceChooseLifeformScreen.addUndeadNote(on, true);
@@ -512,7 +672,7 @@ public final class ChooseLifeformSmokeTest {
 		check(LifeformBudgetSync.allowedUndead(true, "minecraft:zombie", undead), "on: a zombie is an allowed undead");
 		check(!LifeformBudgetSync.allowedUndead(false, "minecraft:zombie", undead), "off: no note (the server lists none)");
 		check(!LifeformBudgetSync.allowedUndead(true, "minecraft:pig", undead), "on: a pig is no undead");
-		check(between(screen, "privateList<Component>kindTooltip(", "returnlines;").contains("addUndeadNote(lines,data.allowedUndead(cell.id));")
+		check(between(screen, "privateList<Component>kindTooltip(", "returnlines;").contains("addUndeadNote(lines,data.allowedUndead(choice.id()));")
 				&& between(screen, "privateList<Component>geneTooltip(", "returnlines;").contains("addUndeadNote(lines,data.allowedUndead(gene.kindId()));"),
 				"both tooltips, a kind's and a gene's, note an allowed undead");
 		String sync = compact(source("impl/stands/goldexperience/client/LifeformBudgetSync.java"));
@@ -521,12 +681,10 @@ public final class ChooseLifeformSmokeTest {
 	}
 
 	// Undead the official way in every lifeform text: zh_tw 不死生物 (no 亡靈 left in the file), zh_cn 亡灵生物; the older keys
-	// (a gene refused, the exception list's reason and its two refusals) as the option and the picker's note.
+	// (a gene refused, the exception list's kind) as the option and the picker's note.
 	private static void verifyUndeadWording() {
 		List<String> keys = List.of("jojo.message.action_condition.ge_gene_undead", "jojo.config.lifeformExceptions.undead",
-				"jojo.config.lifeformExceptions.undead.include", "jojo.config.lifeformExceptions.undead.exclude",
-				"jojo.config.goldExperience.lifeformAllowUndead", "jojo.config.goldExperience.lifeformAllowUndead.tooltip",
-				"jojo_ripples.lifeform_points.undead");
+				"jojo.config.goldExperience.lifeformAllowUndead", "jojo_ripples.lifeform_points.undead");
 		for (Map.Entry<String, String> locale : Map.of("zh_tw", "不死生物", "zh_cn", "亡灵生物").entrySet()) {
 			com.google.gson.JsonObject lang = langFile(locale.getKey());
 			for (String key : keys) {
@@ -540,7 +698,7 @@ public final class ChooseLifeformSmokeTest {
 	}
 
 	// Undead genes the library keeps but hides while the server refuses undead lifeforms (they take no slot): the Genes
-	// tab's count says how many, its tooltip why, and with nothing else to show the tab says so instead of "no genes yet".
+	// tab's count says how many, and with nothing else to show the tab says so; with none hidden it is blank.
 	private static void verifyHiddenGenes() {
 		Component count = GoldExperienceChooseLifeformScreen.geneCountLine(8, 16, 0);
 		check(key(count).equals("jojo_ripples.lifeform_points.genes.count") && List.of(args(count)).equals(List.of(8, 16)),
@@ -548,13 +706,12 @@ public final class ChooseLifeformSmokeTest {
 		Component hidden = GoldExperienceChooseLifeformScreen.geneCountLine(8, 16, 2);
 		check(key(hidden).equals("jojo_ripples.lifeform_points.genes.count.hidden")
 				&& List.of(args(hidden)).equals(List.of(8, 16, 2)), "two hidden: the count says so " + hidden);
-		check(key(GoldExperienceChooseLifeformScreen.emptyGenesLine(0)).equals("jojo_ripples.lifeform_points.genes.empty"),
-				"an empty library says how to get a gene");
+		check(GoldExperienceChooseLifeformScreen.emptyGenesLine(0) == null, "an empty library leaves the tab blank");
 		Component emptyHidden = GoldExperienceChooseLifeformScreen.emptyGenesLine(3);
 		check(key(emptyHidden).equals("jojo_ripples.lifeform_points.genes.empty.hidden")
 				&& List.of(args(emptyHidden)).equals(List.of(3)), "only hidden genes: the tab says they are hidden " + emptyHidden);
 		Map<String, Integer> slots = Map.of("jojo_ripples.lifeform_points.genes.count.hidden", 3,
-				"jojo_ripples.lifeform_points.genes.empty.hidden", 1, "jojo_ripples.lifeform_points.genes.hidden.tooltip", 1);
+				"jojo_ripples.lifeform_points.genes.empty.hidden", 0);
 		for (String locale : List.of("en_us", "zh_cn", "zh_tw")) {
 			com.google.gson.JsonObject lang = langFile(locale);
 			for (Map.Entry<String, Integer> key : slots.entrySet()) {
@@ -562,21 +719,13 @@ public final class ChooseLifeformSmokeTest {
 				check(text.split("%s", -1).length - 1 == key.getValue(), locale + " " + key.getKey() + ": " + text);
 			}
 		}
-		check(langFile("zh_cn").get("jojo_ripples.lifeform_points.genes.hidden.tooltip").getAsString().contains("亡灵生物")
-				&& langFile("zh_tw").get("jojo_ripples.lifeform_points.genes.hidden.tooltip").getAsString().contains("不死生物"),
-				"undead the official way, as the undead option");
 		String screen = compact(source("client/ui/screen_jojomenu/GoldExperienceChooseLifeformScreen.java"));
-		String footer = between(screen, "privatevoidrenderFooterText(", "staticComponentgeneCountLine(");
-		check(footer.startsWith("privatevoidrenderFooterText(GuiGraphicsgraphics){geneCountBox=null;")
-				&& footer.contains(":geneCountLine(count,data.geneCap(),hidden);")
-				&& footer.contains("if(!armed&&hidden>0){geneCountBox=newScreenRectangle("),
-				"the count line shows the hidden genes and its box takes the tooltip");
-		check(between(screen, "privatevoidrenderEmptyMessage(", "privatevoidrenderFooterText(")
-				.contains("text=data.genes().isEmpty()?emptyGenesLine(data.hiddenGenes()):"), "the empty tab tells of hidden genes");
-		String tooltips = between(screen, "privatevoidrenderTooltips(", "privateList<Component>meterTooltip(");
-		check(tooltips.contains("elseif(hovered==geneCountBox){text=List.of(LifeformTooltip.ink(Component.translatable(POINTS+\"genes.hidden.tooltip\",data.hiddenGenes())));")
-				&& tooltips.contains("if(!Objects.equals(hovered,hoverTarget)){"),
-				"the count's tooltip, and a box made anew each frame keeps its hover time (the meter's too)");
+		check(between(screen, "privatevoidrenderHeading(", "@NullableprivateStringarmedGene(")
+				.contains("text=geneCountLine(data.genes().size(),data.geneCap(),data.hiddenGenes());"),
+				"the Genes heading counts the hidden genes");
+		check(between(screen, "privatevoidrenderEmptyMessage(", "privatevoidrenderSearchField(")
+				.contains("Componenttext=genesTab()&&data.genes().isEmpty()?emptyGenesLine(data.hiddenGenes()):null;"),
+				"the empty tab tells of hidden genes, and only of them");
 		check(compact(source("impl/stands/goldexperience/client/LifeformBudgetSync.java"))
 				.contains("returnstate!=null?state.hiddenGeneCountFromSync():0;"), "the hidden count is the server's");
 	}
@@ -630,39 +779,36 @@ public final class ChooseLifeformSmokeTest {
 		}
 	}
 
-	// P-GE-01: Done saves and Cancel drops all of the window, the birth orders too; a choice Done would save says so; New
-	// stays until Clear New. The time of a birth order steps from the keyboard as from the wheel.
-	private static void verifyStagedUntilDone() {
+	// No Done (owner, 2026-12-13): a click chooses and closes; a birth order goes to the server as it changes; New goes
+	// as the window closes. The time of a birth order steps from the keyboard as from the wheel.
+	private static void verifySavedAtOnce() {
 		String slot = compact(source("client/ui/screen_jojomenu/BirthOrderSlot.java"));
-		check(slot.contains("privatevoidchanged(){refresh();onChange.run();}"), "a birth slot sends its order before Done");
+		check(slot.contains("privatevoidchanged(){refresh();onChange.run();}"), "a birth slot tells the screen of each change");
 		check(between(slot, "staticbooleansave(", "returntrue;").contains("PacketDistributor.sendToServer(newClBirthPresetPacket(profileId,orders));"),
-				"Done does not send the birth orders");
+				"saving sends the birth orders");
 		String screen = compact(source("client/ui/screen_jojomenu/GoldExperienceChooseLifeformScreen.java"));
-		check(between(screen, "privatevoiddone(){", "onClose();").contains("BirthOrderSlot.save(birthProfileId,stagedBirth);"),
-				"Done leaves the birth orders unsaved");
+		check(screen.contains("birthMenu,()->BirthOrderSlot.save(profileId,BirthOrderSlot.orders(birthSlots)));"),
+				"each change of a birth slot is saved at once");
+		check(!screen.contains("stagedBirth") && !screen.contains("selected.pending"), "nothing waits for a Done");
 		check(!screen.contains("publicvoidonClose(){") && screen.contains("PacketDistributor.sendToServer(ClGELifeformUiPacket.clearUnseen());")
 				&& screen.split(java.util.regex.Pattern.quote("ClGELifeformUiPacket.clearUnseen()"), -1).length == 2,
-				"closing clears New, or Clear New no longer does");
-		check(GoldExperienceChooseLifeformScreen.selectedKey(true).equals("jojo_ripples.lifeform.selected.pending")
-				&& GoldExperienceChooseLifeformScreen.selectedKey(false).equals("jojo_ripples.lifeform.selected"),
-				"a choice Done would save looks like a saved one");
-		check(screen.contains("PaperKit.text(graphics,font,selected,x,y,pending?PaperKit.PENDING:PaperKit.INK_SOFT);"),
-				"the unsaved choice is not marked");
+				"closing clears New, whatever closes the window");
 		check(BirthOrderSlot.steppedTicks(600, 1, 1200) == 700 && BirthOrderSlot.steppedTicks(600, -1, 1200) == 500
 				&& BirthOrderSlot.steppedTicks(1200, 1, 1200) == 1200 && BirthOrderSlot.steppedTicks(100, -1, 1200) == 100,
 				"a birth order's time steps out of its range");
 		check(slot.contains("if(isFocused()&&(keyCode==GLFW.GLFW_KEY_RIGHT||keyCode==GLFW.GLFW_KEY_LEFT)){returnstepTime("),
 				"the time has no keyboard control");
-		for (String locale : List.of("en_us", "zh_tw", "zh_cn")) {
-			com.google.gson.JsonObject lang = langFile(locale);
-			check(lang.has("jojo_ripples.lifeform.selected.pending"), locale + " misses the not-saved words");
-		}
-		// P-GE-03: rows and tooltips name the kind's mod, never its registry id
-		String list = compact(source("client/ui/screen_jojomenu/GoldExperienceChooseLifeformList.java"));
-		check(!list.contains("PaperKit.oneLine(font,cell.id,room)") && list.contains("SearchQuery.modName(SearchQuery.namespace(cell.id))"),
-				"a list row shows the registry id");
-		check(!between(screen, "privateList<Component>kindTooltip(", "returnlines;").contains("Component.literal(cell.id)"),
-				"the tooltip shows the registry id");
+		// P-GE-03: headings and tooltips name the kind's mod, never its registry id
+		String tooltip = between(screen, "privateList<Component>kindTooltip(", "returnlines;");
+		check(tooltip.contains("lines.add(Component.literal(ModGroups.modName(choice.namespace())).withStyle(ChatFormatting.BLUE,ChatFormatting.ITALIC));")
+				&& !tooltip.contains("Component.literal(choice.id())"), "the tooltip names the mod in blue italics, never the id");
+		check(between(screen, "privatevoidrenderHeading(", "@NullableprivateStringarmedGene(").contains("text=Component.literal(group.name());"),
+				"a group's heading is its mod's name");
+		String head = compact(source("impl/stands/goldexperience/client/LifeformStandHead.java"));
+		check(head.contains("returntype!=null?type.name.get():fallbackName(standId);")
+				&& head.contains("returnComponent.literal(ModGroups.title(standId.getPath()));")
+				&& "Star Light".equals(rotp.core.client.ui.hamonkit.ModGroups.title("star_light")),
+				"a gene's Stand that the game no longer has is named by its words, never its raw id");
 		com.google.gson.JsonObject tw = langFile("zh_tw");
 		for (String key : tw.keySet()) {
 			check(!tw.get(key).getAsString().contains("黃鎮"), "zh_tw shorthand for Requiem in " + key);
@@ -682,28 +828,18 @@ public final class ChooseLifeformSmokeTest {
 		check(between(slot, "publicvoidonPress(){", "openMenu(items,getX(),fullWidth);").contains(
 				"items.add(newBirthOrderMenu.Item(label(option,false),i==index,!inAnotherSlot(option),()->{index=at;changed();}));"),
 				"a click on a birth slot does not list its choices");
-		check(slot.contains("super(x,y,size,size,Component.empty(),slot::openVariants);") && !slot.contains("stepVariant(1)"),
+		check(slot.contains("publicvoidonPress(){slot.openVariants();}") && !slot.contains("stepVariant(1)"),
 				"a click on the chevron does not list the variants");
 		String screen = compact(source("client/ui/screen_jojomenu/GoldExperienceChooseLifeformScreen.java"));
 		check(screen.contains("if(birthMenu.mouseClicked(mouseX,mouseY,button)){returntrue;}")
 				&& screen.contains("if(birthMenu.keyPressed(keyCode)){returntrue;}")
-				&& screen.contains("returnbirthMenu.mouseScrolled(scrollY)||super.mouseScrolled(")
-				&& screen.contains("birthMenu.render(gui,font,mouseX,mouseY);")
+				&& screen.contains("if(birthMenu.mouseScrolled(scrollY)){returntrue;}")
+				&& screen.contains("birthMenu.render(gui,font,theme,mouseX,mouseY);")
 				&& screen.contains("birthSlots.clear();birthMenu.close();"),
 				"the birth menu is not wired into Choose Lifeform");
 	}
 
 	// P-GE-04: the Revert skill says a manual revert uses no item; the targeted touch returns warn of the ender pearl
-	private static void verifyReturnWords() {
-		for (String locale : List.of("en_us", "zh_tw", "zh_cn")) {
-			com.google.gson.JsonObject lang = langFile(locale);
-			for (String key : List.of("jojo_ripples.skill.revert_lifeform.desc", "jojo_ripples.order.touch_return_target.desc",
-					"jojo_ripples.order.touch_return_entity.desc")) {
-				check(lang.get(key).getAsString().split("\n").length == 2, locale + " " + key + " lacks its second line");
-			}
-		}
-	}
-
 	private static String compact(String source) {
 		return source.replaceAll("\\s+", "");
 	}

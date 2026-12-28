@@ -24,15 +24,18 @@ import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.game.ClientboundBundlePacket;
+import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.AABB;
@@ -62,6 +65,7 @@ import rotp.core.customobjects.RoadRollerEntity;
 import rotp.core.customobjects.entity_projectile.KnifeEntity;
 import rotp.core.customobjects.entity_projectile.SpaceRipperStingyEyesEntity;
 import rotp.core.event.ModEventHooks;
+import rotp.core.event.RipplesAbilityKeyPressEvent;
 import rotp.core.impl.stands.theworld.TimeStopAbility;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModItems;
@@ -69,12 +73,20 @@ import rotp.core.init.ModSoundEvents;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.network.s2c.TrTimeStopInstancePacket;
 import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.ability.controls.InputMethod;
+import rotp.core.powersystem.ability.input.AbilityInput;
+import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
+import rotp.core.powersystem.entityaction.ActionPhase;
+import rotp.core.powersystem.entityaction.EntityActionInputState;
+import rotp.core.powersystem.entityaction.EntityActionInputState.HeldInputEntry;
+import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.netcode.SyncType;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.type.StandType;
+import rotp.core.subsystems.movement_input_sync.PlayerMovementInputData;
 import rotp.core.subsystems.timestop.TimeStopLearning;
 import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.subsystems.timestop.TimeStopState.Instance;
@@ -104,7 +116,7 @@ public final class AbsoluteTimeStopGameTests {
 
 	private AbsoluteTimeStopGameTests() {}
 
-	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	@GameTest(template = "empty", batch = GameTestBatches.ABSOLUTE_TIME_STOP)
 	public static void absolutePolicyFlagRoundTripsToClient(GameTestHelper helper) {
 		try (Scene scene = new Scene(helper)) {
 			Stopper holder = scene.stopper("the_world");
@@ -127,7 +139,7 @@ public final class AbsoluteTimeStopGameTests {
 		helper.succeed();
 	}
 
-	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	@GameTest(template = "empty", batch = GameTestBatches.ABSOLUTE_TIME_STOP)
 	public static void absoluteStopBlocksOwnStopMovement(GameTestHelper helper) {
 		try (Scene scene = new Scene(helper)) {
 			Stopper holder = scene.stopper("the_world");
@@ -142,11 +154,160 @@ public final class AbsoluteTimeStopGameTests {
 			scene.assertFrozen(holder.player, false, "absolute owner under a nested ordinary stop");
 			helper.assertTrue(scene.state.canPlayerSeeAndMove(nested.player).equals(new TimeStopState.Awareness(true, false)),
 					"The nested stopper did not keep sight while losing movement");
+			helper.assertTrue(!scene.state.requestManualResume(nested.player) && !scene.state.requestManualResume(nested.id())
+							&& scene.require(nested).equals(own),
+					"A frozen stopper shortened the ordinary stop by pressing resume");
+			RecordingPlayer player = nested.player;
+			player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.SHIELD));
+			player.connection.handleUseItem(new ServerboundUseItemPacket(InteractionHand.MAIN_HAND, 1, 0, 0));
+			helper.assertTrue(!player.isUsingItem(), "The frozen stopper raised a shield");
+			player.setOnGround(false);
+			player.setDeltaMovement(0, -0.2, 0);
+			PlayerMovementInputData input = PlayerMovementInputData.get(player);
+			input.timeStopFloatActive = true;
+			helper.assertTrue(!TimeStopState.applyTimeStopFloat(player, true) && !input.timeStopFloatActive
+							&& player.getDeltaMovement().y == -0.2,
+					"A stale sprint-float input lifted the frozen stopper");
+			scene.end(holder);
+			player.connection.handleUseItem(new ServerboundUseItemPacket(InteractionHand.MAIN_HAND, 2, 0, 0));
+			helper.assertTrue(player.isUsingItem(), "The same shield press failed after the absolute stop ended");
+			player.stopUsingItem();
+			player.setDeltaMovement(0, -0.2, 0);
+			helper.assertTrue(TimeStopState.applyTimeStopFloat(player, true) && player.getDeltaMovement().y > 0,
+					"The ordinary stopper could no longer sprint-float after the absolute stop ended");
 		}
 		helper.succeed();
 	}
 
-	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	@GameTest(template = "empty", batch = GameTestBatches.ABSOLUTE_TIME_STOP)
+	public static void absoluteStopRejectsForeignTimeStopActions(GameTestHelper helper) {
+		try (Scene scene = new Scene(helper)) {
+			Stopper holder = scene.stopper("the_world");
+			Stopper platinum = scene.stopper("star_platinum");
+			scene.summon(platinum);
+			List<Stopper> targets = List.of(platinum, scene.stopper("the_world"));
+			for (Stopper target : targets) {
+				helper.assertTrue(target.power.getAbility(TimeStopLearning.TIME_STOP).checkConditions(target.power).isPositive(),
+						"Fixture did not admit the time stop before coverage for " + target.type.getId());
+			}
+			Instance absolute = scene.install(holder, true, 100);
+			for (Stopper target : targets) {
+				RecordingPlayer user = target.player;
+				TimeStopAbility ability = (TimeStopAbility) target.power.getAbility(TimeStopLearning.TIME_STOP);
+				LivingComponentAction slot = LivingComponentAction.getComponent(user, PowerClass.STAND);
+				float stamina = target.power.getStamina();
+				helper.assertTrue(scene.state.canPlayerSeeAndMove(user).equals(new TimeStopState.Awareness(true, false))
+								&& !ability.checkMainModLogicConditions(target.power).isPositive(),
+						"The frozen stopper lost sight or could still select Time Stop for " + target.type.getId());
+				BufferingState press = BufferingState.clickCanBuffer();
+				helper.assertTrue(ability.onKeyPress(scene.level, user, null, InputMethod.HOLD, 0, press) == null
+								&& !press.isActionSuccess && !press.shouldBuffer && slot.getAction() == null,
+						"A direct press started or queued a time stop for " + target.type.getId());
+				// A perform callback already in flight must refuse before PreStart or payment.
+				Consumer<TimeStopLifecycleEvent.PreStart> unexpectedStart = event -> {
+					if (event.getLevel() == scene.level && event.getInstance().userId() == target.id()) {
+						helper.fail("The frozen perform reached PreStart for " + target.type.getId());
+					}
+				};
+				NeoForge.EVENT_BUS.addListener(unexpectedStart);
+				try {
+					var action = new TimeStopAbility.TimeStopAction(ability) {
+						{
+							performer = user;
+							powerUser.setEntity(user);
+						}
+					};
+					ability.initActionFromConfig(action, scene.level, user, user);
+					action.setStartingPhase();
+					action.actionPerformStart();
+				}
+				finally {
+					NeoForge.EVENT_BUS.unregister(unexpectedStart);
+					slot.setAction(null, SyncType.NO_SYNC);
+				}
+				Instance draft = new Instance(target.id(), 60, 60, user.chunkPosition(), 1, target.id(), SOURCE)
+						.withStandSkin(target.power);
+				helper.assertTrue(!scene.state.commitPreStart(ModEventHooks.onTimeStopPreStart(scene.level, draft), ability)
+								&& scene.state.getInstance(target.id()).isEmpty() && !user.hasEffect(ModStatusEffects.TIME_STOP)
+								&& target.power.getStamina() == stamina && !target.power.isAbilityOnCooldown(TimeStopLearning.TIME_STOP)
+								&& scene.require(holder).equals(absolute),
+						"The frozen stopper committed a draft, paid for a cast or changed the absolute stop");
+			}
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = GameTestBatches.ABSOLUTE_TIME_STOP)
+	public static void absoluteStopDiscardsHeldAndBufferedInputs(GameTestHelper helper) {
+		try (Scene scene = new Scene(helper)) {
+			Stopper holder = scene.stopper("star_platinum");
+			Stopper target = scene.stopper("the_world");
+			RecordingPlayer user = target.player;
+			var registered = target.power.getAbility(TimeStopLearning.TIME_STOP);
+			TimeStopAbility ability = new TimeStopAbility(registered.abilityType, registered.abilityId) {
+				@Override public EntityActionInstance createActionObj() {
+					return new TimeStopAction(this) {
+						@Override public void onButtonStopHold() {
+							helper.fail("A frozen release invoked the ability's fire callback");
+						}
+					};
+				}
+			};
+			short heldKey = 41;
+			short queuedKey = 42;
+			EntityActionInputState input = user.getData(ModDataAttachmentTypes.ENTITY_ABILITY_INPUT.get());
+			LivingComponentAction slot = LivingComponentAction.getComponent(user, PowerClass.STAND);
+			HeldInputEntry held = AbilityInput.keyPress(heldKey, ability, user, null, InputMethod.HOLD, 0,
+					BufferingState.clickCanBuffer(), registered.abilityId);
+			EntityActionInstance charge = slot.getAction();
+			helper.assertTrue(held != null && held.action == charge && charge != null
+							&& charge.getPhase() == ActionPhase.BUTTON_CHARGE && ability.canFireReleasedHold(charge),
+					"Fixture could not hold an eligible time stop");
+			slot.tick();
+			float progress = charge.getPhaseTick();
+			float stamina = target.power.getStamina();
+			Runnable queue = () -> input.heldKeys.put(queuedKey, new HeldInputEntry(queuedKey, PowerClass.STAND,
+					input.inputBuffer.bufferHeldInput(registered.abilityId)));
+			queue.run();
+			scene.install(holder, true, 100);
+			helper.assertTrue(!input.heldKeys.containsKey(queuedKey), "The queued key survived the start of an absolute stop");
+			slot.tick();
+			helper.assertTrue(slot.getAction() == charge && slot.isActionPausedInStoppedTime()
+							&& charge.getPhaseTick() == progress && !ability.canFireReleasedHold(charge),
+					"The existing charge advanced or could fire during an absolute stop");
+			Consumer<RipplesAbilityKeyPressEvent> unexpectedPress = event -> {
+				if (event.getEntity() == user) helper.fail("A frozen or discarded press reached the ability event");
+			};
+			NeoForge.EVENT_BUS.addListener(unexpectedPress);
+			try {
+				BufferingState blocked = BufferingState.clickCanBuffer();
+				helper.assertTrue(AbilityInput.keyPress(queuedKey, registered, user, null, InputMethod.HOLD, 0,
+								blocked, registered.abilityId) == null && !blocked.shouldBuffer && !blocked.isActionSuccess,
+						"A new time stop press was accepted during an absolute stop");
+				queue.run();
+				input.tick();
+				helper.assertTrue(!input.heldKeys.containsKey(queuedKey), "Frozen input kept a queued hold until thaw");
+				queue.run();
+				input.inputBuffer.tickInputBuffer(input);
+				helper.assertTrue(!input.heldKeys.containsKey(queuedKey), "A direct buffer tick retained the queued key");
+				helper.assertTrue(AbilityInput.keyReleaseFromNetwork(heldKey, user) && !input.heldKeys.containsKey(heldKey)
+								&& charge.isOver(), "The matching frozen release left its charge armed");
+				slot.tick();
+				scene.end(holder);
+				input.tick();
+				slot.tick();
+				helper.assertTrue(slot.getAction() == null && scene.state.getInstance(target.id()).isEmpty()
+								&& target.power.getStamina() == stamina && !target.power.isAbilityOnCooldown(TimeStopLearning.TIME_STOP),
+						"The frozen charge fired, charged stamina or started a cooldown after thaw");
+			}
+			finally {
+				NeoForge.EVENT_BUS.unregister(unexpectedPress);
+			}
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = GameTestBatches.ABSOLUTE_TIME_STOP)
 	public static void absoluteStopRejectsLegacyMovementOverrides(GameTestHelper helper) {
 		try (Scene scene = new Scene(helper)) {
 			Player holder = scene.plainPlayer();
@@ -201,7 +362,7 @@ public final class AbsoluteTimeStopGameTests {
 		helper.succeed();
 	}
 
-	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	@GameTest(template = "empty", batch = GameTestBatches.ABSOLUTE_TIME_STOP)
 	public static void absoluteStopAllowsOwnerBoundCreativeAndWorldExemptions(GameTestHelper helper) {
 		try (Scene scene = new Scene(helper)) {
 			Stopper holder = scene.stopper("the_world");
@@ -236,7 +397,7 @@ public final class AbsoluteTimeStopGameTests {
 		helper.succeed();
 	}
 
-	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	@GameTest(template = "empty", batch = GameTestBatches.ABSOLUTE_TIME_STOP)
 	public static void absoluteStartInterruptsEveryCoveringOrdinaryStop(GameTestHelper helper) {
 		try (Scene scene = new Scene(helper, helper.absolutePos(new BlockPos(1, 2, 1)), true)) {
 			Stopper holder = scene.stopper("the_world");
@@ -332,13 +493,12 @@ public final class AbsoluteTimeStopGameTests {
 		// FakePlayer.tick() is a no-op. A regular mock player follows the real Stand stamina tick path.
 		Player nested = scene.plainPlayer();
 		StandPower nestedPower = scene.grantStopper(nested, "the_world");
-		scene.install(holder, true, 100);
-		float beforeStart = nestedPower.getStamina();
-		Instance ordinary = scene.cast(nested, nestedPower, ORDINARY);
-		helper.assertTrue(!ordinary.absolute() && nestedPower.getStamina() < beforeStart,
-				"The nested ordinary stop did not pay its normal startup cost");
-		int opening = Math.max(0, -ordinary.ticksPassed());
-		helper.runAfterDelay(opening + 1, () -> {
+		ChunkPos footprint = new ChunkPos(cell);
+		scene.install(holder.player, scene.draft(holder.player, true, 100, 0.0F).withArea(footprint, 1), 0.0F);
+		// Model an existing stop whose owner is now covered, without casting a new one while frozen.
+		float tickCost = TimeStopLearning.getTimeStopStaminaCostTick(nestedPower);
+		scene.install(nested, scene.draft(nested, false, 80, tickCost).withArea(footprint, 1), 0.0F);
+		helper.runAfterDelay(1, () -> {
 			int startingTicks = scene.require(nested).ticksLeft();
 			float startingStamina = nestedPower.getStamina();
 			helper.runAfterDelay(3, () -> {
@@ -355,7 +515,7 @@ public final class AbsoluteTimeStopGameTests {
 		});
 	}
 
-	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	@GameTest(template = "empty", batch = GameTestBatches.ABSOLUTE_TIME_STOP)
 	public static void everyForeignAbsoluteStopMustAllowMovement(GameTestHelper helper) {
 		try (Scene scene = new Scene(helper)) {
 			Stopper first = scene.stopper("the_world");
@@ -371,7 +531,7 @@ public final class AbsoluteTimeStopGameTests {
 		helper.succeed();
 	}
 
-	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	@GameTest(template = "empty", batch = GameTestBatches.ABSOLUTE_TIME_STOP)
 	public static void absoluteStopSurvivesNullification(GameTestHelper helper) {
 		try (Scene scene = new Scene(helper)) {
 			Stopper holder = scene.stopper("the_world");
@@ -389,7 +549,7 @@ public final class AbsoluteTimeStopGameTests {
 		helper.succeed();
 	}
 
-	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	@GameTest(template = "empty", batch = GameTestBatches.ABSOLUTE_TIME_STOP)
 	public static void absoluteStopSurvivesRewind(GameTestHelper helper) {
 		try (Scene scene = new Scene(helper)) {
 			Stopper holder = scene.stopper("the_world");
@@ -410,7 +570,7 @@ public final class AbsoluteTimeStopGameTests {
 		helper.succeed();
 	}
 
-	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	@GameTest(template = "empty", batch = GameTestBatches.ABSOLUTE_TIME_STOP)
 	public static void absoluteStopSurvivesDirectRemoval(GameTestHelper helper) {
 		try (Scene scene = new Scene(helper)) {
 			Stopper holder = scene.stopper("the_world");
@@ -427,7 +587,7 @@ public final class AbsoluteTimeStopGameTests {
 		helper.succeed();
 	}
 
-	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	@GameTest(template = "empty", batch = GameTestBatches.ABSOLUTE_TIME_STOP)
 	public static void absoluteStopExpiresAndResumes(GameTestHelper helper) {
 		try (Scene scene = new Scene(helper, helper.absolutePos(new BlockPos(1, 2, 1)), true)) {
 			Stopper expiring = scene.stopper("the_world");
@@ -463,7 +623,7 @@ public final class AbsoluteTimeStopGameTests {
 		helper.succeed();
 	}
 
-	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	@GameTest(template = "empty", batch = GameTestBatches.ABSOLUTE_TIME_STOP)
 	public static void absoluteOvertimeKeepsItsOwnerAndFlag(GameTestHelper helper) {
 		try (Scene scene = new Scene(helper, helper.absolutePos(new BlockPos(1, 2, 1)), true)) {
 			Stopper holder = scene.stopper("the_world");
@@ -647,10 +807,17 @@ public final class AbsoluteTimeStopGameTests {
 		}
 
 		private Instance install(Player owner, boolean absolute, int ticks, float tickCost, float startupCharge) {
+			return install(owner, draft(owner, absolute, ticks, tickCost), startupCharge);
+		}
+
+		private Instance draft(Player owner, boolean absolute, int ticks, float tickCost) {
 			int id = owner.getId();
+			return new Instance(id, ticks, ticks, owner.chunkPosition(), 1,
+					id, SOURCE, id, id, tickCost).withStandSkin(StandPower.get(owner)).withAbsolute(absolute);
+		}
+
+		private Instance install(Player owner, Instance draft, float startupCharge) {
 			StandPower power = StandPower.get(owner);
-			Instance draft = new Instance(id, ticks, ticks, owner.chunkPosition(), 1,
-					id, SOURCE, id, id, tickCost).withStandSkin(power).withAbsolute(absolute);
 			owner.addEffect(new MobEffectInstance(ModStatusEffects.TIME_STOP, 200, 0, false, false, true));
 			if (startupCharge > 0.0F) power.setStamina(power.getStamina() - startupCharge);
 			boolean committed = startupCharge > 0.0F

@@ -26,6 +26,7 @@ import rotp.core.powersystem.playerpower.PlayerPowerData;
 import rotp.core.powersystem.playerpower.PlayerPowerType;
 import rotp.core.powersystem.unlockableskill.ClLearnSkillPacket;
 import rotp.core.powersystem.unlockableskill.UnlockableSkill;
+import rotp.core.util.functions.OptionalText;
 import com.mojang.blaze3d.systems.RenderSystem;
 
 import net.minecraft.ChatFormatting;
@@ -40,7 +41,6 @@ import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.network.PacketDistributor;
 
@@ -141,8 +141,6 @@ public class PlayerPowerSkillsScreen extends PlaceholderScreen {
 
 		if (data == null || playerPower == null) {
 			setButtonsVisible(false);
-			drawWrapped(gui, Component.translatable("jojo_ripples.hamon.stats.unavailable"),
-					x + 14, y + LIST_Y + 4, getWindowWidth() - 28, PaperKit.INK_SOFT);
 			renderTabTooltip(gui, this, mouseX, mouseY);
 			return;
 		}
@@ -151,10 +149,6 @@ public class PlayerPowerSkillsScreen extends PlaceholderScreen {
 		updateButtons(data, playerPower, player);
 		gui.fill(x + DIVIDER_X, y + LIST_Y, x + DIVIDER_X + 1, y + LIST_Y + LIST_HEIGHT, PaperKit.LINE_SOFT);
 		list.render(gui, mouseX, mouseY, partialTick);
-		if (list.children().isEmpty()) {
-			drawWrapped(gui, Component.translatable(abilityOverview ? "jojo_ripples.player_power.skills.ability_overview.none"
-					: "jojo_ripples.player_power.skills.none"), x + LIST_X + 4, y + LIST_Y + 4, LIST_WIDTH - 12, PaperKit.INK_SOFT);
-		}
 		renderDetails(gui, data, playerPower, player);
 		for (Button button : List.of(learnSkillButton, resetSkillsButton, learnAllSkillsButton)) {
 			button.render(gui, mouseX, mouseY, partialTick);
@@ -212,45 +206,36 @@ public class PlayerPowerSkillsScreen extends PlaceholderScreen {
 		ConditionCheck canLearn = selectedSkill != null ? selectedSkill.canUnlockFromMenu(playerPower, data) : ConditionCheck.NEGATIVE;
 		learnSkillButton.visible = selectedSkill != null && !selectedLearned;
 		learnSkillButton.active = selectedSkill != null && (creative || canLearn.isPositive());
-		if (creative && selectedSkill != null && !selectedLearned) {
-			learnSkillButton.setTooltip(Tooltip.create(Component.translatable("jojo_ripples.player_power.skills.creative_unlock")));
-		}
-		else {
-			Component warning = canLearn.getWarning();
-			learnSkillButton.setTooltip(warning != null ? Tooltip.create(warning.plainCopy().withStyle(ChatFormatting.RED)) : null);
-		}
+		Component warning = creative ? null : canLearn.getWarning();
+		learnSkillButton.setTooltip(warning != null ? Tooltip.create(warning.plainCopy().withStyle(ChatFormatting.RED)) : null);
 		resetSkillsButton.visible = selectedSkill == null && creative && !skills.isEmpty();
 		learnAllSkillsButton.visible = selectedSkill == null && creative && !skills.isEmpty();
 	}
 
-	// the right column: the selected one's name and what it says, scrolled in a box with the small bar of the Stand skills page
+	// the right column: the selected one's name and what it says, scrolled in a box with the small bar of the Stand skills
+	// page; blank while nothing is selected
 	private void renderDetails(GuiGraphics gui, PlayerPowerData data, PlayerPower playerPower, Player player) {
 		MutableComponent text = Component.empty();
 		if (abilityOverview) {
 			if (selectedAbility != null) {
-				text.append(selectedAbility.getName(playerPower).copy().withStyle(ChatFormatting.BOLD)).append("\n\n");
-			}
-			text.append(Component.translatable("jojo_ripples.player_power.skills.ability_overview").withStyle(ChatFormatting.DARK_GRAY));
-		}
-		else if (selectedSkill == null) {
-			text.append(Component.translatable("jojo_ripples.player_power.skills.not_selected").withStyle(ChatFormatting.DARK_GRAY));
-			if (player != null && player.isCreative() && !skills.isEmpty()) {
-				text.append("\n\n").append(Component.translatable("jojo_ripples.player_power.skills.creative_hint").withStyle(ChatFormatting.DARK_GRAY));
+				text.append(selectedAbility.getName(playerPower).copy().withStyle(ChatFormatting.BOLD));
 			}
 		}
-		else {
+		else if (selectedSkill != null) {
 			boolean learned = data.isSkillUnlocked(selectedSkill.skillName);
 			ConditionCheck canLearn = selectedSkill.canUnlockFromMenu(playerPower, data);
 			text.append(selectedSkill.textName.copy().withStyle(ChatFormatting.BOLD)).append("\n");
 			text.append(learned ? Component.translatable("jojo_ripples.hamon.skills.learned").withStyle(ChatFormatting.DARK_GREEN)
 					: canLearn.isPositive() ? Component.translatable("jojo_ripples.stand_skills.learn")
 							: Component.translatable("jojo_ripples.hamon.skills.locked").withStyle(ChatFormatting.DARK_RED));
-			text.append("\n\n").append(selectedSkill.textDesc);
+			if (OptionalText.says(selectedSkill.textDesc)) {
+				text.append("\n\n").append(selectedSkill.textDesc);
+			}
 			if (!selectedSkill.unlocksAbilities.isEmpty()) {
 				text.append("\n\n").append(Component.translatable("jojo_ripples.hamon.skills.unlocks",
 						String.join(", ", selectedSkill.unlocksAbilities)).withStyle(ChatFormatting.DARK_GRAY));
 			}
-			if (selectedSkill.textControls != null) {
+			if (OptionalText.says(selectedSkill.textControls)) {
 				text.append("\n\n").append(Component.translatable("jojo_ripples.player_power.skills.controls",
 						selectedSkill.textControls).withStyle(ChatFormatting.DARK_GRAY));
 			}
@@ -266,14 +251,6 @@ public class PlayerPowerSkillsScreen extends PlaceholderScreen {
 		}
 		details.draw(details.xOffset, details.yOffset, gui, font, PaperKit.INK, false);
 		details.drawSmallScrollBar(gui);
-	}
-
-	private int drawWrapped(GuiGraphics gui, Component text, int x, int y, int width, int color) {
-		for (FormattedCharSequence line : CjkText.split(font, text, width)) {
-			gui.drawString(font, line, x, y, color, false);
-			y += 10;
-		}
-		return y;
 	}
 
 	private void select(Object value) {

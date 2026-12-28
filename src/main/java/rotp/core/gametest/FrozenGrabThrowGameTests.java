@@ -3,6 +3,7 @@ package rotp.core.gametest;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 
@@ -47,6 +48,7 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
@@ -148,6 +150,39 @@ public final class FrozenGrabThrowGameTests {
 			f.assertImpact();
 			helper.assertTrue(f.standGrab.getGrabbedEntity() == null && !f.targetGrab.isGrabbed(),
 					"Normal-time throw did not release both sides of the grab");
+		}
+		helper.succeed();
+	}
+
+	/**
+	 * A thrown body that cannot move stays armed and probes its path each tick; the thrower's own Stand standing in that
+	 * path must not take the hit and pass its knockback on to the thrower.
+	 */
+	@GameTest(template = "empty", timeoutTicks = 80)
+	public static void stuckThrownBodyDoesNotLaunchTheThrowerThroughTheirOwnStand(GameTestHelper helper) {
+		try (Fixture f = new Fixture(helper, "stuck_own_stand")) {
+			f.target.setNoAi(true);
+			f.stand.setYRot(0);
+			f.stand.setYHeadRot(0);
+			f.stand.setYBodyRot(0);
+			f.stand.setXRot(0);
+			f.grab();
+			Vec3 throwVec = f.throwTarget();
+			f.assertImpact();
+			helper.assertTrue(throwVec.z > 1.9 && Math.abs(throwVec.x) < 1E-6 && Math.abs(throwVec.y) < 1E-6,
+					"The throw did not go straight along +z: " + throwVec);
+			AABB widened = f.target.getBoundingBox().inflate(0.25);
+			f.stand.setPos(f.target.getX(), f.target.getY(), widened.maxZ + 0.05 + f.stand.getBbWidth() / 2);
+			helper.assertTrue(!f.stand.getBoundingBox().intersects(widened)
+					&& f.stand.getBoundingBox().intersects(widened.expandTowards(throwVec)),
+					"The Stand is not just past the thrown body's widened box, in its path");
+			f.user.setDeltaMovement(Vec3.ZERO);
+			f.user.hurtMarked = false;
+			f.impact.tick();
+			f.impact.tick();
+			helper.assertTrue(f.user.getDeltaMovement().lengthSqr() < 1E-10 && !f.user.hurtMarked,
+					"The stuck thrown body launched the thrower through their own Stand: " + f.user.getDeltaMovement()
+					+ ", hurtMarked " + f.user.hurtMarked);
 		}
 		helper.succeed();
 	}
@@ -442,6 +477,15 @@ public final class FrozenGrabThrowGameTests {
 				f.resume(stop);
 				f.assertDeferred();
 			}
+		}
+		try (Fixture f = new Fixture(helper, "carry_rewind_spared")) {
+			f.stopForCarry();
+			f.grab();
+			RewindAppliedEvent.post(null, helper.getLevel(), helper.getLevel().getGameTime() - 1,
+					f.target.getBoundingBox().inflate(2), JojoMod.resLoc("test_frozen_carry_rewind"), Set.of(),
+					Set.of(f.user.getUUID()));
+			helper.assertTrue(f.standGrab.getGrabbedEntity() == f.target && f.targetGrab.isGrabbed(),
+					"A rewind that does not reach the user took the target out of the grip in which his stop holds it");
 		}
 		helper.succeed();
 	}

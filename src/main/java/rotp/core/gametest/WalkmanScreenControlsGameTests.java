@@ -15,6 +15,7 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.TextColor;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -62,7 +63,8 @@ public final class WalkmanScreenControlsGameTests {
 		helper.assertTrue("walkman.button.rewind".equals(WalkmanScreenLayout.rewindKey(false)),
 				"rewind to an earlier track must say walkman.button.rewind");
 		Component error = WalkmanScreenLayout.missingTrackName();
-		helper.assertTrue("ERROR".equals(error.getString()), "missing track name must read ERROR");
+		helper.assertTrue(error.getContents() instanceof TranslatableContents text && "walkman.track.missing".equals(text.getKey()),
+				"missing track name must be the walkman.track.missing key");
 		helper.assertTrue(TextColor.fromLegacyFormat(ChatFormatting.RED).equals(error.getStyle().getColor())
 				&& error.getStyle().isBold(), "missing track name must be red and bold");
 		helper.succeed();

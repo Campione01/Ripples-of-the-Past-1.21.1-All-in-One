@@ -171,7 +171,7 @@ public class BlockShardEntity extends ModdedProjectileEntity implements EntityMa
                         (soundType.getVolume() + 1.0F) / 2.0F, soundType.getPitch() * 0.8F, false);
             }
             
-            CustomParticlesHelper.addBlockShardBreakParticles(position, blockState);
+            CustomParticlesHelper.addBlockShardBreakParticles(position, blockState, getFxScale());
         }
         super.breakProjectile(targetType, hitTarget);
     }

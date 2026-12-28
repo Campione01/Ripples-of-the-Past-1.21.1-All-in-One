@@ -10,7 +10,9 @@ import java.util.function.Consumer;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
+import rotp.core.customobjects.entity_projectile.BlockShardEntity;
 import rotp.core.impl.stands._entitybase.StandEntityBarrageAbility;
+import rotp.core.impl.stands._entitybase.StandEntityHeavyPunchAbility;
 import rotp.core.impl.stands._entitybase.StandEntityPunchAbility;
 import rotp.core.init.ModGamerules;
 import rotp.core.powersystem.PowerClass;
@@ -24,20 +26,36 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.ServerBlockDestroyTracker;
+import rotp.core.subsystems.entity_useitem.ClStandClickPacket;
+import rotp.core.subsystems.entity_useitem.HitResultSync;
 import rotp.core.subsystems.target.ActionTarget;
 import com.mojang.authlib.GameProfile;
 
+import net.minecraft.advancements.critereon.BlockPredicate;
+import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponentType;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
-import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.AdventureModePredicate;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
@@ -47,7 +65,10 @@ import net.neoforged.neoforge.event.entity.living.LivingDestroyBlockEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
-/** Stand light punch and barrage obey jojoAbilitiesBreakBlocks and block-protection events, as 1.16 StandEntity.breakBlock did. */
+/**
+ * Stand light punch and barrage obey jojoAbilitiesBreakBlocks and block-protection events, as 1.16 StandEntity.breakBlock did;
+ * in Adventure mode every hand of a Stand does what the item in it may do there.
+ */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class StandPunchBlockGateGameTests {
@@ -221,6 +242,69 @@ public final class StandPunchBlockGateGameTests {
 		helper.succeed();
 	}
 
+	// a batch of its own: the blast of its heavy punch reaches past its cell
+	@GameTest(template = "empty", timeoutTicks = 60, batch = "stand_hands_in_adventure_mode")
+	public static void inAdventureModeAStandsHandsDoOnlyWhatTheirItemMay(GameTestHelper helper) {
+		BlockPos wall = helper.absolutePos(CENTRE);
+		BlockPos pane = wall.west();
+		BlockPos shelf = wall.above();
+		try (Fixture f = new Fixture(helper, "adventure")) {
+			f.setBreakBlocks(true);
+			f.user.setGameMode(GameType.ADVENTURE);
+			f.user.moveTo(pane.getX() + 0.5D, pane.getY() - 1.0D, pane.getZ() - 1.5D);
+			f.user.lookAt(EntityAnchorArgument.Anchor.EYES, Vec3.atCenterOf(pane));
+			f.stand.setYRot(0.0F);
+			f.place(wall, Blocks.STONE.defaultBlockState());
+			f.place(pane, Blocks.GLASS.defaultBlockState());
+			f.place(shelf, Blocks.AIR.defaultBlockState());
+			ArmorStand armour = new ArmorStand(helper.getLevel(), wall.getX() + 1.5D, wall.getY() - 1.0D, wall.getZ() - 0.5D);
+			helper.getLevel().addFreshEntity(armour);
+
+			f.hold(new ItemStack(Items.COBBLESTONE, 2));
+			f.clickTopOf(wall);
+			f.punch(pane);
+			f.punchHard(wall);
+			f.grab();
+			helper.assertTrue(f.is(shelf, Blocks.AIR) && f.is(pane, Blocks.GLASS) && f.is(wall, Blocks.STONE)
+					&& f.stand.getMainHandItem().getCount() == 2 && f.stand.getOffhandItem().isEmpty(),
+					"With a plain item an adventurer's Stand placed, broke or took a block; above the wall " + f.level().getBlockState(shelf)
+							+ ", pane " + f.level().getBlockState(pane) + ", wall " + f.level().getBlockState(wall)
+							+ ", in its hands " + f.stand.getMainHandItem() + " and " + f.stand.getOffhandItem());
+
+			f.hold(allowed(Items.COBBLESTONE.getDefaultInstance(), DataComponents.CAN_PLACE_ON, Blocks.STONE));
+			f.clickTopOf(wall);
+			helper.assertTrue(f.is(shelf, Blocks.COBBLESTONE) && f.stand.getMainHandItem().isEmpty(),
+					"The Stand did not place on the stone what may be placed there");
+
+			f.hold(allowed(Items.STICK.getDefaultInstance(), DataComponents.CAN_BREAK, Blocks.GLASS));
+			f.grab();
+			helper.assertTrue(f.is(pane, Blocks.AIR) && f.stand.getOffhandItem().is(Items.GLASS),
+					"The Stand did not take the glass its item can break; in its hand " + f.stand.getOffhandItem());
+			f.place(pane, Blocks.GLASS.defaultBlockState());
+			f.punch(pane);
+			helper.assertTrue(f.is(pane, Blocks.AIR), "The Stand did not break the glass its item can break");
+			f.place(pane, Blocks.GLASS.defaultBlockState());
+			f.punchHard(wall);
+			helper.assertTrue(f.is(pane, Blocks.AIR) && f.is(wall, Blocks.STONE) && f.is(shelf, Blocks.COBBLESTONE),
+					"The blast of a heavy punch must take the glass and leave the rest; pane " + f.level().getBlockState(pane)
+							+ ", wall " + f.level().getBlockState(wall) + ", above it " + f.level().getBlockState(shelf));
+
+			helper.assertTrue(armour.isAlive(), "The blast of an adventurer's Stand broke an armour stand");
+			f.setBreakBlocks(false);
+			f.user.setGameMode(GameType.SURVIVAL);
+			f.punchHard(wall);
+			helper.assertTrue(!armour.isAlive(), "In Survival mode the same blast must break it");
+		}
+		helper.getLevel().getEntitiesOfClass(Entity.class, new AABB(wall).inflate(16.0D),
+				entity -> entity instanceof ItemEntity || entity instanceof BlockShardEntity).forEach(Entity::discard);
+		helper.succeed();
+	}
+
+	private static ItemStack allowed(ItemStack stack, DataComponentType<AdventureModePredicate> what, Block block) {
+		stack.set(what, new AdventureModePredicate(List.of(BlockPredicate.Builder.block().of(block).build()), true));
+		return stack;
+	}
+
 	/** Counts block-category sounds played at the centre of one block. */
 	private static final class BlockHitSounds {
 		int count;
@@ -277,12 +361,13 @@ public final class StandPunchBlockGateGameTests {
 
 	private static final class Fixture implements AutoCloseable {
 		private final GameTestHelper helper;
-		private final Player user;
+		private final ServerPlayer user;
 		private final StandType standType;
 		private final StandPower power;
 		private final StandEntity stand;
 		private final boolean breakBlocks;
 		private final List<BlockPos> placed = new ArrayList<>();
+		private long clicks;
 
 		private Fixture(GameTestHelper helper, String name) {
 			this.helper = helper;
@@ -329,6 +414,31 @@ public final class StandPunchBlockGateGameTests {
 
 		private void punch(BlockPos pos) {
 			StandEntityPunchAbility.StandEntityPunch.hitBlockTarget(target(pos), level(), stand, false);
+		}
+
+		private void punchHard(BlockPos pos) {
+			StandEntityHeavyPunchAbility.StandEntityHeavyPunch.hitBlockAsHeavyPunch(
+					new ActionTarget(pos, Direction.NORTH), level(), stand, false, null);
+		}
+
+		private void grab() {
+			initAction("grab").actionPerformStart();
+			LivingComponentAction.getComponent(stand).setAction(null, user, SyncType.NO_SYNC);
+		}
+
+		/** The user's right click with the crosshair on the top of this block. */
+		private void clickTopOf(BlockPos pos) {
+			PuppetScene.send(user, new ClStandClickPacket(new HitResultSync(new BlockHitResult(
+					Vec3.atCenterOf(pos).add(0.0D, 0.5D, 0.0D), Direction.UP, pos, false)), ++clicks,
+					InteractionHand.MAIN_HAND, InteractionHand.OFF_HAND), ClStandClickPacket.Handler::new);
+		}
+
+		private void hold(ItemStack item) {
+			stand.setItemInHand(InteractionHand.MAIN_HAND, item);
+		}
+
+		private boolean is(BlockPos pos, Block block) {
+			return level().getBlockState(pos).is(block);
 		}
 
 		private void hitUntilBroken(BlockPos pos, String what, Runnable hit) {

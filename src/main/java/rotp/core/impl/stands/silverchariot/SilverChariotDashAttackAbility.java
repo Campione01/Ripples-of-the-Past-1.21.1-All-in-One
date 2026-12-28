@@ -1,5 +1,7 @@
 package rotp.core.impl.stands.silverchariot;
 
+import rotp.core.api.stand.StandBlow;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
@@ -9,7 +11,10 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Predicate;
 
+import javax.annotation.Nullable;
+
 import rotp.core.api.stand.StandSkillWalls;
+import rotp.core.api.stand.StandWeaponProfiles;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.init.ModSoundEvents;
@@ -36,9 +41,11 @@ import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 import rotp.core.impl.stands._entitybase.StandEntityHeavyPunchAbility;
 import rotp.core.impl.stands._entitybase.StandEntityPunchAbility;
 import rotp.core.impl.stands._entitybase.StandEntityPunchAbility.CrosshairRule;
+import rotp.core.powersystem.standpower.entity.StandWeaponHands;
 
 import net.minecraft.util.Mth;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -117,8 +124,9 @@ public class SilverChariotDashAttackAbility extends StandEntityAbility {
 		}
 		KnockbackCollisionImpact kbImpact = KnockbackCollisionImpact.getHandler(knockedBack);
 		if (kbImpact != null) {
+			float explRadius = StandEntityHeavyPunchAbility.calcExplosionRadius(stand);
 			kbImpact.onPunchSetKnockbackImpact(knockedBack.getDeltaMovement(), stand)
-					.withImpactExplosion(Math.max(StandEntityHeavyPunchAbility.calcExplosionRadius(stand) - 0.5F, 0), null, 0);
+					.withImpactExplosion(StandStatFormulas.getHeavyImpactBlastRadius(stand, explRadius), null, 0);
 		}
 	}
 
@@ -128,15 +136,15 @@ public class SilverChariotDashAttackAbility extends StandEntityAbility {
 		if (!check.isPositive()) {
 			return check;
 		}
-		if (lacksRapier(context)) {
+		if (lacksBlade(context)) {
 			return ConditionCheck.createNegative("chariot_rapier");
 		}
 		return check;
 	}
 
-	private static boolean lacksRapier(Power<?> context) {
+	private static boolean lacksBlade(Power<?> context) {
 		// Client-aware: the HUD greys the move from the Stand's synced flag
-		return !SilverChariotState.hasRapier(PowerClass.STAND.cast(context));
+		return !SilverChariotState.hasBlade(PowerClass.STAND.cast(context));
 	}
 
 	@Override
@@ -155,6 +163,11 @@ public class SilverChariotDashAttackAbility extends StandEntityAbility {
 	}
 
 	public static class DashStrike extends EntityActionInstance {
+		@Override
+		protected boolean usesStandAttackContacts() {
+			return true;
+		}
+
 		private final Set<Integer> hitEntities = new HashSet<>();
 		private Vec3 dashStep = Vec3.ZERO;
 		private Vec3 dashForward = Vec3.ZERO;
@@ -173,6 +186,12 @@ public class SilverChariotDashAttackAbility extends StandEntityAbility {
 				retractAfterDash = stand.followingUserIsEnabled() && !stand.isManuallyControlled() && !stand.isBeingRetracted();
 				setHeavyFinisher(this, stand);
 			}
+		}
+
+		@Override
+		@Nullable
+		public InteractionHand getStrikingHand() {
+			return getPerformer() instanceof StandEntity stand ? StandWeaponHands.silverChariotThrust(stand) : null;
 		}
 
 		@Override
@@ -199,7 +218,7 @@ public class SilverChariotDashAttackAbility extends StandEntityAbility {
 					return;
 				}
 				SilverChariotState state = SilverChariotState.get(user);
-				if (state != null && !state.hasRapier()) {
+				if (state != null && !state.hasRapier() && StandWeaponProfiles.held(stand) == null) {
 					startRecovery();
 					return;
 				}
@@ -207,18 +226,19 @@ public class SilverChariotDashAttackAbility extends StandEntityAbility {
 				StandAbilityStamina.consume(ability, StandPower.get(user), STAMINA_COST, false);
 			}
 			else if (ClientGlobals.canHearStand(stand)) {
-				level().playLocalSound(stand, ClientsideSoundsHelper.withStandSkin(
-						ModSoundEvents.SILVER_CHARIOT_DASH.get(), stand), 
+				level().playLocalSound(stand, ClientsideSoundsHelper.withStandSkin(StandWeaponHands.swingSound(stand,
+						StandBlow.HEAVY, getStrikingHand(), ModSoundEvents.SILVER_CHARIOT_DASH.get()), stand),
 						stand.getSoundSource(), 1.0F, 1.0F);
 			}
 			dashForward = dashLook(stand, user);
 			hitEntities.clear();
+			StandUserSize.Snapshot size = StandUserSize.of(stand);
 			if (!level().isClientSide() && retractAfterDash && stand.getAttackSpeed() < 24 && user != null) {
-				Vec3 userForward = horizontalLook(user, null, 0.0);
+				Vec3 userForward = horizontalLook(user, null, 0.0).scale(size.visualScale());
 				stand.setPos(user.getX() + userForward.x, stand.getY(), user.getZ() + userForward.z);
 			}
 			float performTicks = Math.max(phasesLength.getFloat(ActionPhase.PERFORM), 1.0F);
-			dashStep = dashForward.scale(10D / performTicks);
+			dashStep = dashForward.scale(10D * size.reachScale() / performTicks);
 		}
 
 		@Override
@@ -268,13 +288,17 @@ public class SilverChariotDashAttackAbility extends StandEntityAbility {
 			return getPhase() == ActionPhase.RECOVERY && cancellingAbility == ability;
 		}
 
+		private static double rayMargin(StandEntity stand) {
+			return 0.25D * StandUserSize.of(stand).moveSizeScale();
+		}
+
 		private void hitDashTargets(Level level, StandEntity stand) {
 			double reach = stand.getAttributeValue(Attributes.ENTITY_INTERACTION_RANGE);
 			// 1.16's ray took what StandEntity.canTarget took; the strike's own harm check spares what the Stand may not harm
 			Predicate<Entity> canTarget = StandPrecisionRay.canTarget(stand);
 			List<ActionTarget> targets = StandSkillWalls.wallsHideEntities(level, this)
 					? dashTargetsBeforeWalls(level, stand, reach, canTarget)
-					: HitResultUtil.clipMultipleTargets(stand, reach, canTarget, 0.25D, stand.getPrecision());
+					: HitResultUtil.clipMultipleTargets(stand, reach, canTarget, rayMargin(stand), stand.getPrecision());
 			if (targets.isEmpty()) {
 				// 1.16 punched the miss of a ray that met nothing in the air
 				hitReaimedDashTarget(level, stand);
@@ -325,10 +349,11 @@ public class SilverChariotDashAttackAbility extends StandEntityAbility {
 			BlockHitResult wall = HitResultUtil.clipBlocks(new ClipContext(start, end,
 					ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, stand), level);
 			double pathSqr = wall.getType() == HitResult.Type.MISS ? Double.MAX_VALUE : start.distanceToSqr(wall.getLocation());
-			List<ActionTarget> entities = HitResultUtil.clipMultipleEntities(stand, reach, canTarget, 0.25D, stand.getPrecision())
+			// Test sight before the ray keeps one contact per body. A hidden limb can be closer than an exposed one.
+			Predicate<Entity> visible = canTarget.and(contact -> !StandEntityHeavyPunchAbility.wallHidesFromStand(stand, contact));
+			List<ActionTarget> entities = HitResultUtil.clipMultipleEntities(stand, reach, visible, rayMargin(stand), stand.getPrecision())
 					.stream()
-					.filter(target -> target.getClipPos().map(clip -> start.distanceToSqr(clip) <= pathSqr).orElse(true)
-							&& !StandEntityHeavyPunchAbility.wallHidesFromStand(stand, target.getEntity()))
+					.filter(target -> target.getClipPos().map(clip -> start.distanceToSqr(clip) <= pathSqr).orElse(true))
 					.toList();
 			if (!entities.isEmpty()) {
 				return entities;
@@ -362,7 +387,7 @@ public class SilverChariotDashAttackAbility extends StandEntityAbility {
 						break;
 					}
 					if (!(entity instanceof LivingEntity candidate)) {
-						strikeNonLiving(stand, entity);
+						strikeNonLiving(stand, entity, target.getEntity());
 						break;
 					}
 					// 1.16's Stand invulnerability gave a hurt target no damage on the later forward ticks; one that was
@@ -378,7 +403,7 @@ public class SilverChariotDashAttackAbility extends StandEntityAbility {
 					float sideYaw = sideKnockbackYaw(stand, candidate);
 					// read before the hit, which starts the Stand invulnerability
 					boolean admitted = damage > 0 && stand.canAttackEntity(candidate) && !StandEntity.isStandAttackInvulnerable(candidate);
-					boolean hurt = standEntityAttack(stand, candidate, dmgSource, damage);
+					boolean hurt = standEntityAttack(stand, target.getEntity(), dmgSource, damage);
 					// 1.16 StandEntityPunch.doAttack: one push for a hurt target, then knockbackTarget's for every admitted one
 					if (admitted) {
 						if (hurt) {
@@ -387,6 +412,9 @@ public class SilverChariotDashAttackAbility extends StandEntityAbility {
 						knockbackTarget(stand, candidate, sideYaw, hurt);
 					}
 					if (hurt) {
+						if (hitEntities.isEmpty()) {
+							StandWeaponHands.playHitSound(stand, StandBlow.HEAVY, getStrikingHand(), target.getCenterPos());
+						}
 						hitEntities.add(candidate.getId());
 						candidate.hurtMarked = true;
 						afterHeavyHit(stand, candidate);
@@ -405,13 +433,13 @@ public class SilverChariotDashAttackAbility extends StandEntityAbility {
 		 * knockback set as the entity's motion whether the hit hurt it or not, and afterAttack on a hurt one. No impact
 		 * sound: the dash's punchEntity set it to null.
 		 */
-		private void strikeNonLiving(StandEntity stand, Entity entity) {
+		private void strikeNonLiving(StandEntity stand, Entity entity, Entity contact) {
 			float damage = StandStatFormulas.getHeavyAttackDamage(stand.getAttackDamage());
 			if (damage <= 0 || !stand.canAttackEntity(entity)) {
 				return;
 			}
 			float sideYaw = sideKnockbackYaw(stand, entity);
-			boolean hurt = standEntityAttack(stand, entity, makePunchDamageSource(), damage);
+			boolean hurt = standEntityAttack(stand, contact, makePunchDamageSource(), damage);
 			if (stand.getAttackSpeed() < 24) {
 				entity.setDeltaMovement(new Vec3(0.0D, 0.0D, ARMORED_DASH_EXTRA_KNOCKBACK * DASH_KNOCKBACK_TO_STRENGTH)
 						.yRot(-sideYaw * MathUtil.DEG_TO_RAD));

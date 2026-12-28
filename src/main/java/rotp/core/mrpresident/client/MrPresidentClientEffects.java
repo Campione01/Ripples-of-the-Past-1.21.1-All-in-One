@@ -102,7 +102,7 @@ public final class MrPresidentClientEffects {
 		turtle.yBodyRotO = player.yBodyRotO;
 		turtle.yHeadRot = player.yHeadRot;
 		turtle.yHeadRotO = player.yHeadRotO;
-		turtle.walkAnimation.setSpeed(player.walkAnimation.speed());
+		PlayerFormRenderer.copyWalk(player.walkAnimation, turtle.walkAnimation);
 		turtle.tickCount = player.tickCount;
 	}
 

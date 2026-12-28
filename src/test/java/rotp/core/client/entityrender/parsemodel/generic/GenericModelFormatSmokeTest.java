@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CyclicBarrier;
@@ -23,6 +24,7 @@ import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.mojang.blaze3d.vertex.PoseStack;
 
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.geom.PartPose;
@@ -30,6 +32,7 @@ import net.minecraft.client.model.geom.builders.CubeListBuilder;
 import net.minecraft.client.model.geom.builders.LayerDefinition;
 import net.minecraft.client.model.geom.builders.MeshDefinition;
 import net.minecraft.client.model.geom.builders.PartDefinition;
+import net.minecraft.core.Direction;
 
 public final class GenericModelFormatSmokeTest {
 	private GenericModelFormatSmokeTest() {}
@@ -54,8 +57,8 @@ public final class GenericModelFormatSmokeTest {
 			System.out.println("Supplied model baked: faces=" + faces + ", path=" + path);
 		}
 		System.out.println("GenericModelFormat smoke tests passed: outliner, triangle/quad, "
-				+ "convex/concave/tilted polygons, collinear quad boundary, The World helmet, UVs, finite unit normals "
-				+ "and model-part attachment order");
+				+ "convex/concave/tilted polygons, collinear quad boundary, The World helmet, UVs, finite unit normals, "
+				+ "flat box sides and model-part attachment order");
 	}
 
 	public static void run() {
@@ -74,10 +77,16 @@ public final class GenericModelFormatSmokeTest {
 		verifyQuadWithCollinearBoundaryBake();
 		verifyDirectQuadWithCollinearLeadingVertices();
 		verifyTheWorldCollapsedQuad();
+		verifyMeshyMeshIsNotMirrored();
+		verifyRootParentWithoutRootBone();
+		verifyRootBoneKeepsItsChildren();
 		verifyBundledTheWorldMeshBakes();
 		verifyTranslatedClosedMeshBoundsAndNormals();
 		verifyRepeatedVertexIdPreservesOrder();
 		verifyDegenerateNormalFails();
+		verifyFlatBoxLeavesOutItsEmptySide();
+		verifyFlatBoxSetsItsTwoPicturesApart();
+		verifyOtherBoxesKeepEverySide();
 		verifyConcurrentMeshParsingIsIsolated();
 	}
 
@@ -397,6 +406,119 @@ public final class GenericModelFormatSmokeTest {
 		}
 	}
 
+	// R775 live re-check CLOTHES-1: as in official, a Meshy mesh lands where a cube at the same place does, not mirrored.
+	private static void verifyMeshyMeshIsNotMirrored() {
+		ModelPart bone = GeckoModelFormat.parseGeckoModel(JsonParser.parseString("""
+				{"format_version": "1.12.0", "minecraft:geometry": [{
+					"description": {"identifier": "geometry.meshy_side", "texture_width": 16, "texture_height": 16},
+					"bones": [{"name": "bone", "pivot": [1, 24, 0],
+						"cubes": [{"origin": [2, 24, 0], "size": [2, 2, 1], "uv": [0, 0]}],
+						"poly_mesh": {"normalized_uvs": false,
+							"positions": [[2, 24, 0], [4, 24, 0], [2, 26, 0]],
+							"normals": [[0, 0, 1]],
+							"uvs": [[0, 0], [2, 0], [0, 2]],
+							"polys": [[[0, 0, 0], [1, 0, 1], [2, 0, 2]]]}}]}]}
+				""")).bakeRoot().getChild("bone");
+		check(bone.cubes.size() == 2, "the test bone must bake its cube and its mesh");
+		float[] cube = bounds(bone.cubes.get(0));
+		float[] mesh = bounds(bone.cubes.get(1));
+		check(mesh[0] == cube[0] && mesh[1] == cube[1],
+				"a Meshy mesh must land on the same X side of its bone as a cube at the same place, not mirrored: mesh x "
+				+ mesh[0] + ".." + mesh[1] + ", cube x " + cube[0] + ".." + cube[1]);
+		check(mesh[2] == cube[2] && mesh[3] == cube[3],
+				"a Meshy mesh must keep the height of a cube at the same place: mesh y " + mesh[2] + ".." + mesh[3]
+				+ ", cube y " + cube[2] + ".." + cube[3]);
+	}
+
+	// R775 live re-check CLOTHES-1: official reads the parent "root" as the model root; a model with its own "root" bone keeps it.
+	private static void verifyRootParentWithoutRootBone() {
+		String message = "a bone parented to \"root\" in a model without a root bone must hang from the model root";
+		ModelPart root;
+		try {
+			root = GeckoModelFormat.parseGeckoModel(JsonParser.parseString("""
+					{"format_version": "1.12.0", "minecraft:geometry": [{
+						"description": {"identifier": "geometry.root_parent", "texture_width": 16, "texture_height": 16},
+						"bones": [
+							{"name": "body", "parent": "root", "pivot": [0, 12, 0],
+								"cubes": [{"origin": [-1, 12, -1], "size": [2, 2, 2], "uv": [0, 0]}]},
+							{"name": "arm", "parent": "body", "pivot": [3, 12, 0],
+								"cubes": [{"origin": [2, 10, -1], "size": [2, 2, 2], "uv": [0, 0]}]}]}]}
+					""")).bakeRoot();
+		}
+		catch (RuntimeException error) {
+			throw new AssertionError(message, error);
+		}
+		check(root.hasChild("body") && root.getChild("body").hasChild("arm"), message);
+		ModelPart body = root.getChild("body");
+		ModelPart arm = body.getChild("arm");
+		check(body.x == 0 && body.y == 12 && body.z == 0 && arm.x == 3 && arm.y == 0 && arm.z == 0,
+				"a bone hanging from the model root must sit where a top-level bone sits: body " + body.x + "," + body.y + ","
+				+ body.z + ", arm " + arm.x + "," + arm.y + "," + arm.z);
+	}
+
+	private static void verifyRootBoneKeepsItsChildren() {
+		String logo;
+		try (InputStream input = GenericModelFormatSmokeTest.class.getResourceAsStream("/assets/jojo_ripples/geo/rotp/mod_logo.geo.json")) {
+			check(input != null, "the mod logo model resource is missing");
+			logo = new String(input.readAllBytes(), StandardCharsets.UTF_8);
+		}
+		catch (IOException error) {
+			throw new AssertionError("Cannot read the mod logo model", error);
+		}
+		check(logo.contains("\"name\": \"root\"") && logo.contains("\"parent\": \"root\""),
+				"the mod logo model no longer has a root bone with children; pick another model for this check");
+		check(sameGeometry(logo, logo.replace("\"root\"", "\"logo_root\"")),
+				"a model with its own \"root\" bone must keep its children under it: the mod logo moved");
+		String addonStyle = """
+				{"format_version": "1.12.0", "minecraft:geometry": [{
+					"description": {"identifier": "geometry.root_bone", "texture_width": 16, "texture_height": 16},
+					"bones": [
+						{"name": "body_rot", "pivot": [0, 24, 0], "rotation": [0, 30, 0]},
+						{"name": "root", "parent": "body_rot", "pivot": [1, 14, 2], "rotation": [10, 0, -20]},
+						{"name": "head", "parent": "root", "pivot": [0, 24, 0],
+							"cubes": [{"origin": [-2, 24, -2], "size": [4, 4, 4], "uv": [0, 0]}]},
+						{"name": "tail", "parent": "root", "pivot": [0, 12, 3], "rotation": [-45, 0, 0],
+							"cubes": [{"origin": [-1, 11, 3], "size": [2, 2, 5], "uv": [0, 0]}]}]}]}
+				""";
+		check(sameGeometry(addonStyle, addonStyle.replace("\"root\"", "\"model_root\"")),
+				"a model with its own \"root\" bone must keep its children under it: an add-on style model moved");
+	}
+
+	private static boolean sameGeometry(String model, String renamed) {
+		List<String> expected = bakedVertices(renamed);
+		check(!expected.isEmpty(), "the reference model baked no vertices");
+		return expected.equals(bakedVertices(model));
+	}
+
+	private static List<String> bakedVertices(String model) {
+		List<String> vertices = new ArrayList<>();
+		GeckoModelFormat.parseGeckoModel(JsonParser.parseString(model)).bakeRoot().visit(new PoseStack(),
+				(pose, path, index, cube) -> {
+					for (ModelPart.Polygon polygon : cube.polygons) {
+						for (ModelPart.Vertex vertex : polygon.vertices) {
+							Vector3f at = pose.pose().transformPosition(
+									vertex.pos.x() / 16.0F, vertex.pos.y() / 16.0F, vertex.pos.z() / 16.0F, new Vector3f());
+							vertices.add(String.format(Locale.ROOT, "%.4f %.4f %.4f", at.x(), at.y(), at.z()));
+						}
+					}
+				});
+		Collections.sort(vertices);
+		return vertices;
+	}
+
+	private static float[] bounds(ModelPart.Cube cube) {
+		float[] bounds = { Float.MAX_VALUE, -Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE };
+		for (ModelPart.Polygon polygon : cube.polygons) {
+			for (ModelPart.Vertex vertex : polygon.vertices) {
+				bounds[0] = Math.min(bounds[0], vertex.pos.x());
+				bounds[1] = Math.max(bounds[1], vertex.pos.x());
+				bounds[2] = Math.min(bounds[2], vertex.pos.y());
+				bounds[3] = Math.max(bounds[3], vertex.pos.y());
+			}
+		}
+		return bounds;
+	}
+
 	private static void verifyBundledTheWorldMeshBakes() {
 		String resource = "/assets/jojo_ripples/stand_skins/the_world/assets/jojo_ripples/geo/the_world.geo.json";
 		try (InputStream input = GenericModelFormatSmokeTest.class.getResourceAsStream(resource)) {
@@ -475,6 +597,156 @@ public final class GenericModelFormatSmokeTest {
 		}
 		catch (IllegalArgumentException expected) {
 			check(expected.getMessage().contains("normal"), "non-finite normal needs an actionable error");
+		}
+	}
+
+	private record BoxSide(Direction looks, float... xyzuv) {}
+
+	private static void verifyFlatBoxLeavesOutItsEmptySide() {
+		// The star Mark1 and a bar of eye2 from D4C's second look. A baked box has x and y of the file negated.
+		verifyBox("D4C's star", "[7.275, 14.75, -1]", "[7.275, 15.75, 1]", 0, """
+				"north": {"uv": [0, 0, 0, 4], "texture": 0}, "east": {"uv": [156, 68, 164, 72], "texture": 0},
+				"south": {"uv": [0, 0, 0, 4], "texture": 0}, "west": {"uv": [0, 0, 0, 4], "texture": 0},
+				"up": {"uv": [0, 8, 0, 0], "texture": 0}, "down": {"uv": [0, 0, 0, 8], "texture": 0}""",
+				new float[] { -7.275F, -15.75F, -1, -7.275F, -14.75F, 1 },
+				new BoxSide(Direction.DOWN, -7.275F, -15.75F, 1, 0, 0, -7.275F, -15.75F, 1, 0, 0,
+						-7.275F, -15.75F, -1, 0, 8, -7.275F, -15.75F, -1, 0, 8),
+				new BoxSide(Direction.UP, -7.275F, -14.75F, -1, 0, 8, -7.275F, -14.75F, -1, 0, 8,
+						-7.275F, -14.75F, 1, 0, 0, -7.275F, -14.75F, 1, 0, 0),
+				new BoxSide(Direction.NORTH, -7.275F, -15.75F, -1, 0, 0, -7.275F, -15.75F, -1, 0, 0,
+						-7.275F, -14.75F, -1, 0, 4, -7.275F, -14.75F, -1, 0, 4),
+				new BoxSide(Direction.SOUTH, -7.275F, -15.75F, 1, 0, 0, -7.275F, -15.75F, 1, 0, 0,
+						-7.275F, -14.75F, 1, 0, 4, -7.275F, -14.75F, 1, 0, 4),
+				new BoxSide(Direction.WEST, -7.275F, -15.75F, -1, 164, 68, -7.275F, -15.75F, 1, 156, 68,
+						-7.275F, -14.75F, 1, 156, 72, -7.275F, -14.75F, -1, 164, 72));
+		verifyBox("D4C's eye bar", "[0.9, 28, -3.995]", "[1.15, 31, -3.995]", 0, """
+				"north": {"uv": [132, 164, 134, 176], "texture": 0}, "east": {"uv": [0, 0, 0, 12], "texture": 0},
+				"south": {"uv": [0, 0, 0, 12], "texture": 0}, "west": {"uv": [0, 0, 0, 12], "texture": 0},
+				"up": {"uv": [2, 0, 0, 0], "texture": 0}, "down": {"uv": [2, 0, 0, 0], "texture": 0}""",
+				new float[] { -1.15F, -31, -3.995F, -0.9F, -28, -3.995F },
+				new BoxSide(Direction.DOWN, -0.9F, -31, -3.995F, 2, 0, -1.15F, -31, -3.995F, 0, 0,
+						-1.15F, -31, -3.995F, 0, 0, -0.9F, -31, -3.995F, 2, 0),
+				new BoxSide(Direction.UP, -0.9F, -28, -3.995F, 2, 0, -1.15F, -28, -3.995F, 0, 0,
+						-1.15F, -28, -3.995F, 0, 0, -0.9F, -28, -3.995F, 2, 0),
+				new BoxSide(Direction.NORTH, -0.9F, -31, -3.995F, 134, 164, -1.15F, -31, -3.995F, 132, 164,
+						-1.15F, -28, -3.995F, 132, 176, -0.9F, -28, -3.995F, 134, 176),
+				new BoxSide(Direction.WEST, -1.15F, -31, -3.995F, 0, 0, -1.15F, -31, -3.995F, 0, 0,
+						-1.15F, -28, -3.995F, 0, 12, -1.15F, -28, -3.995F, 0, 12),
+				new BoxSide(Direction.EAST, -0.9F, -31, -3.995F, 0, 0, -0.9F, -31, -3.995F, 0, 0,
+						-0.9F, -28, -3.995F, 0, 12, -0.9F, -28, -3.995F, 0, 12));
+
+		float[] lying = { -5, -2, 3, -1, -2, 9 };
+		verifyBox("lying box with an empty down side", "[1, 2, 3]", "[5, 2, 9]", 0, """
+				"up": {"uv": [10, 20, 14, 26]}, "down": {"uv": [7, 7, 7, 7]}""", lying,
+				new BoxSide(Direction.DOWN, -1, -2, 9, 10, 26, -5, -2, 9, 14, 26, -5, -2, 3, 14, 20, -1, -2, 3, 10, 20));
+		verifyBox("lying box with an empty up side", "[1, 2, 3]", "[5, 2, 9]", 0, """
+				"up": {"uv": [7, 7, 9, 7]}, "down": {"uv": [30, 40, 34, 46]}""", lying,
+				new BoxSide(Direction.UP, -1, -2, 3, 30, 46, -5, -2, 3, 34, 46, -5, -2, 9, 34, 40, -1, -2, 9, 30, 40));
+	}
+
+	private static void verifyFlatBoxSetsItsTwoPicturesApart() {
+		// Tusk's bone27 of ACT2 with all its faces, and the two sides of a finger, bone24 of ACT3, that show one picture twice.
+		verifyBox("Tusk ACT2's strip", "[-1.20345, 2.44078, 2.7073]", "[-1.20345, 3.94078, 3.7073]", 0, """
+				"north": {"uv": [78, 51, 78, 52], "texture": 0}, "east": {"uv": [79, 51, 78, 52], "texture": 0},
+				"south": {"uv": [79, 51, 79, 52], "texture": 0}, "west": {"uv": [78, 51, 77, 52], "texture": 0},
+				"up": {"uv": [78, 51, 78, 50], "texture": 0}, "down": {"uv": [78, 50, 78, 51], "texture": 0}""",
+				new float[] { 1.20345F, -3.94078F, 2.7073F, 1.20345F, -2.44078F, 3.7073F },
+				new BoxSide(Direction.DOWN, 1.20345F, -3.94078F, 3.7073F, 78, 50, 1.20345F, -3.94078F, 3.7073F, 78, 50,
+						1.20345F, -3.94078F, 2.7073F, 78, 51, 1.20345F, -3.94078F, 2.7073F, 78, 51),
+				new BoxSide(Direction.UP, 1.20345F, -2.44078F, 2.7073F, 78, 51, 1.20345F, -2.44078F, 2.7073F, 78, 51,
+						1.20345F, -2.44078F, 3.7073F, 78, 50, 1.20345F, -2.44078F, 3.7073F, 78, 50),
+				new BoxSide(Direction.NORTH, 1.20345F, -3.94078F, 2.7073F, 78, 51, 1.20345F, -3.94078F, 2.7073F, 78, 51,
+						1.20345F, -2.44078F, 2.7073F, 78, 52, 1.20345F, -2.44078F, 2.7073F, 78, 52),
+				new BoxSide(Direction.SOUTH, 1.20345F, -3.94078F, 3.7073F, 79, 51, 1.20345F, -3.94078F, 3.7073F, 79, 51,
+						1.20345F, -2.44078F, 3.7073F, 79, 52, 1.20345F, -2.44078F, 3.7073F, 79, 52),
+				new BoxSide(Direction.WEST, 1.19345F, -3.94078F, 2.7073F, 78, 51, 1.19345F, -3.94078F, 3.7073F, 79, 51,
+						1.19345F, -2.44078F, 3.7073F, 79, 52, 1.19345F, -2.44078F, 2.7073F, 78, 52),
+				new BoxSide(Direction.EAST, 1.21345F, -3.94078F, 3.7073F, 77, 51, 1.21345F, -3.94078F, 2.7073F, 78, 51,
+						1.21345F, -2.44078F, 2.7073F, 78, 52, 1.21345F, -2.44078F, 3.7073F, 77, 52));
+		verifyBox("Tusk ACT3's finger", "[-1.56779, 0.90248, 0.52012]", "[-1.56779, 3.40248, 1.12012]", 0, """
+				"east": {"uv": [102, 56.95, 102.5, 58.95], "texture": 0},
+				"west": {"uv": [102, 56.95, 102.5, 58.95], "texture": 0}""",
+				new float[] { 1.56779F, -3.40248F, 0.52012F, 1.56779F, -0.90248F, 1.12012F },
+				new BoxSide(Direction.WEST, 1.55779F, -3.40248F, 0.52012F, 102.5F, 56.95F,
+						1.55779F, -3.40248F, 1.12012F, 102, 56.95F, 1.55779F, -0.90248F, 1.12012F, 102, 58.95F,
+						1.55779F, -0.90248F, 0.52012F, 102.5F, 58.95F),
+				new BoxSide(Direction.EAST, 1.57779F, -3.40248F, 1.12012F, 102.5F, 56.95F,
+						1.57779F, -3.40248F, 0.52012F, 102, 56.95F, 1.57779F, -0.90248F, 0.52012F, 102, 58.95F,
+						1.57779F, -0.90248F, 1.12012F, 102.5F, 58.95F));
+		verifyBox("lying box with two pictures", "[1, 2, 3]", "[5, 2, 9]", 0, """
+				"up": {"uv": [10, 20, 14, 26]}, "down": {"uv": [30, 40, 34, 46]}""",
+				new float[] { -5, -2, 3, -1, -2, 9 },
+				new BoxSide(Direction.DOWN, -1, -2.01F, 9, 10, 26, -5, -2.01F, 9, 14, 26,
+						-5, -2.01F, 3, 14, 20, -1, -2.01F, 3, 10, 20),
+				new BoxSide(Direction.UP, -1, -1.99F, 3, 30, 46, -5, -1.99F, 3, 34, 46,
+						-5, -1.99F, 9, 34, 40, -1, -1.99F, 9, 30, 40));
+		verifyBox("upright box with two pictures", "[1, 2, 3]", "[5, 4, 3]", 0, """
+				"north": {"uv": [10, 20, 14, 22]}, "south": {"uv": [30, 20, 34, 22]}""",
+				new float[] { -5, -4, 3, -1, -2, 3 },
+				new BoxSide(Direction.NORTH, -1, -4, 2.99F, 14, 20, -5, -4, 2.99F, 10, 20,
+						-5, -2, 2.99F, 10, 22, -1, -2, 2.99F, 14, 22),
+				new BoxSide(Direction.SOUTH, -5, -4, 3.01F, 34, 20, -1, -4, 3.01F, 30, 20,
+						-1, -2, 3.01F, 30, 22, -5, -2, 3.01F, 34, 22));
+	}
+
+	private static void verifyOtherBoxesKeepEverySide() {
+		float[] lying = { -5, -2, 3, -1, -2, 9 };
+		verifyBox("flat box with one side listed", "[1, 2, 3]", "[5, 2, 9]", 0, """
+				"up": {"uv": [10, 20, 14, 26]}""", lying,
+				new BoxSide(Direction.DOWN, -1, -2, 9, 10, 26, -5, -2, 9, 14, 26, -5, -2, 3, 14, 20, -1, -2, 3, 10, 20));
+		verifyBox("flat box with two empty sides", "[1, 2, 3]", "[5, 2, 9]", 0, """
+				"up": {"uv": [7, 7, 7, 7]}, "down": {"uv": [0, 0, 0, 6]}""", lying,
+				new BoxSide(Direction.DOWN, -1, -2, 9, 7, 7, -5, -2, 9, 7, 7, -5, -2, 3, 7, 7, -1, -2, 3, 7, 7),
+				new BoxSide(Direction.UP, -1, -2, 3, 0, 6, -5, -2, 3, 0, 6, -5, -2, 9, 0, 0, -1, -2, 9, 0, 0));
+		verifyBox("flat box with inflate", "[1, 2, 3]", "[5, 2, 9]", 0.5F, """
+				"up": {"uv": [10, 20, 14, 26]}, "down": {"uv": [0, 0, 0, 0]}""", lying,
+				new BoxSide(Direction.DOWN, -0.5F, -2.5F, 9.5F, 10, 26, -5.5F, -2.5F, 9.5F, 14, 26,
+						-5.5F, -2.5F, 2.5F, 14, 20, -0.5F, -2.5F, 2.5F, 10, 20),
+				new BoxSide(Direction.UP, -0.5F, -1.5F, 2.5F, 0, 0, -5.5F, -1.5F, 2.5F, 0, 0,
+						-5.5F, -1.5F, 9.5F, 0, 0, -0.5F, -1.5F, 9.5F, 0, 0));
+		verifyBox("full box with an empty side", "[1, 2, 3]", "[5, 4, 9]", 0, """
+				"north": {"uv": [10, 20, 14, 22]}, "east": {"uv": [20, 0, 26, 2]}, "south": {"uv": [0, 0, 0, 0]},
+				"west": {"uv": [30, 0, 36, 2]}, "up": {"uv": [40, 0, 44, 6]}, "down": {"uv": [50, 0, 54, 6]}""",
+				new float[] { -5, -4, 3, -1, -2, 9 },
+				new BoxSide(Direction.DOWN, -1, -4, 9, 40, 6, -5, -4, 9, 44, 6, -5, -4, 3, 44, 0, -1, -4, 3, 40, 0),
+				new BoxSide(Direction.UP, -1, -2, 3, 50, 6, -5, -2, 3, 54, 6, -5, -2, 9, 54, 0, -1, -2, 9, 50, 0),
+				new BoxSide(Direction.NORTH, -1, -4, 3, 14, 20, -5, -4, 3, 10, 20, -5, -2, 3, 10, 22, -1, -2, 3, 14, 22),
+				new BoxSide(Direction.SOUTH, -5, -4, 9, 0, 0, -1, -4, 9, 0, 0, -1, -2, 9, 0, 0, -5, -2, 9, 0, 0),
+				new BoxSide(Direction.WEST, -5, -4, 3, 26, 0, -5, -4, 9, 20, 0, -5, -2, 9, 20, 2, -5, -2, 3, 26, 2),
+				new BoxSide(Direction.EAST, -1, -4, 9, 36, 0, -1, -4, 3, 30, 0, -1, -2, 3, 30, 2, -1, -2, 9, 36, 2));
+	}
+
+	/**
+	 * @param bounds the cube's own bounds without inflate: minX, minY, minZ, maxX, maxY, maxZ
+	 * @param sides every baked face in its order, each corner as x, y, z in model pixels and u, v in texture pixels
+	 */
+	private static void verifyBox(String what, String from, String to, float inflate, String faces, float[] bounds,
+			BoxSide... sides) {
+		int texturePx = 256;
+		ModelPart.Cube cube = bakeModel(JsonParser.parseString("""
+				{"resolution": {"width": %1$d, "height": %1$d},
+				"elements": [{"type": "cube", "uuid": "00000000-0000-0000-0000-000000000001",
+				"from": %2$s, "to": %3$s, "inflate": %4$s, "faces": {%5$s}}],
+				"outliner": [{"name": "root", "origin": [0, 0, 0], "children": ["00000000-0000-0000-0000-000000000001"]}]}
+				""".formatted(texturePx, from, to, Float.toString(inflate), faces)).getAsJsonObject());
+		float[] cubeBounds = { cube.minX, cube.minY, cube.minZ, cube.maxX, cube.maxY, cube.maxZ };
+		for (int i = 0; i < bounds.length; i++) {
+			check(Math.abs(cubeBounds[i] - bounds[i]) < 0.00001F, what + ": the cube's own bounds moved");
+		}
+		check(cube.polygons.length == sides.length, what + ": baked " + cube.polygons.length + " faces, not " + sides.length);
+		for (int i = 0; i < sides.length; i++) {
+			ModelPart.Polygon polygon = cube.polygons[i];
+			Direction looks = sides[i].looks();
+			check(polygon.normal.equals(looks.step()), what + ": face " + i + " does not look " + looks);
+			for (int corner = 0; corner < 4; corner++) {
+				ModelPart.Vertex vertex = polygon.vertices[corner];
+				float[] baked = { vertex.pos.x(), vertex.pos.y(), vertex.pos.z(), vertex.u * texturePx, vertex.v * texturePx };
+				for (int value = 0; value < baked.length; value++) {
+					float expected = sides[i].xyzuv()[corner * baked.length + value];
+					check(Math.abs(baked[value] - expected) < 0.00001F, what + ": " + looks + " corner " + corner + " has "
+							+ baked[value] + " for " + "xyzuv".charAt(value) + ", not " + expected);
+				}
+			}
 		}
 	}
 

@@ -33,14 +33,20 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
 
 public abstract class HGStringAbstractRenderer<T extends OwnerBoundProjectileEntity> extends EntityRenderer<T> {
-	private static final ResourceLocation BASE_TEXTURE = JojoMod.resLoc("textures/entity/projectiles/hg_string.png");
-	private static final ResourceLocation GLOW_TEXTURE = JojoMod.resLoc("textures/entity/projectiles/hg_string_glow.png");
-	private static final float REPEATING_PART_LENGTH = 8F / 16F;
+	static final ResourceLocation BASE_TEXTURE = JojoMod.resLoc("textures/entity/projectiles/hg_string.png");
+	static final ResourceLocation GLOW_TEXTURE = JojoMod.resLoc("textures/entity/projectiles/hg_string_glow.png");
+	/** In blocks. */
+	static final float REPEATING_PART_LENGTH = 8F / 16F;
 	private final ModelPart stringSegment;
 
 	protected HGStringAbstractRenderer(EntityRendererProvider.Context context) {
 		super(context);
-		this.stringSegment = createStringLayer().bakeRoot().getChild("barrier");
+		this.stringSegment = createStringSegment();
+	}
+
+	/** One piece of the string, {@link #REPEATING_PART_LENGTH} long. */
+	static ModelPart createStringSegment() {
+		return createStringLayer().bakeRoot().getChild("barrier");
 	}
 
 	private static LayerDefinition createStringLayer() {
@@ -112,14 +118,22 @@ public abstract class HGStringAbstractRenderer<T extends OwnerBoundProjectileEnt
 		}
 
 		poseStack.pushPose();
+		layAlong(poseStack, extentVec);
+		float size = entity.getSizeScale();
+		poseStack.scale(size, size, 1.0F);
+		RenderType renderType = outlineOnly ? RenderType.outline(texture)
+				: ModRenderTypes.asStandCrowd(ModRenderTypes.standTranslucent(texture));
+		renderRepeatingString(length, stringSegment, poseStack, buffer.getBuffer(renderType), packedLight, alpha);
+		poseStack.popPose();
+	}
+
+	/** From here on the string's model runs back against this vector, from its end to where it begins. */
+	static void layAlong(PoseStack poseStack, Vec3 extentVec) {
 		// Original ExtendingEntityRenderer anchors the repeating model at the projectile endpoint.
 		// The Z flip below makes the cuboids extend back toward the owner/origin.
 		poseStack.scale(1.0F, -1.0F, -1.0F);
 		poseStack.mulPose(Axis.YP.rotationDegrees(MathUtil.yRotDegFromVec(extentVec)));
 		poseStack.mulPose(Axis.XP.rotationDegrees(MathUtil.xRotDegFromVec(extentVec)));
-		RenderType renderType = outlineOnly ? RenderType.outline(texture) : ModRenderTypes.standTranslucent(texture);
-		renderRepeatingString(length, stringSegment, poseStack, buffer.getBuffer(renderType), packedLight, alpha);
-		poseStack.popPose();
 	}
 
 	private static void renderRepeatingString(float length, ModelPart stringSegment, PoseStack poseStack, VertexConsumer vertexBuilder, int packedLight, float alpha) {
@@ -132,7 +146,7 @@ public abstract class HGStringAbstractRenderer<T extends OwnerBoundProjectileEnt
 		renderStringSegment(stringSegment, poseStack, vertexBuilder, packedLight, alpha);
 	}
 
-	private static void renderStringSegment(ModelPart stringSegment, PoseStack poseStack, VertexConsumer vertexBuilder, int packedLight, float alpha) {
+	static void renderStringSegment(ModelPart stringSegment, PoseStack poseStack, VertexConsumer vertexBuilder, int packedLight, float alpha) {
 		int alphaChannel = Mth.clamp((int) (alpha * 255.0F), 0, 255);
 		stringSegment.render(poseStack, vertexBuilder, packedLight, OverlayTexture.NO_OVERLAY, (alphaChannel << 24) | 0x00FFFFFF);
 	}

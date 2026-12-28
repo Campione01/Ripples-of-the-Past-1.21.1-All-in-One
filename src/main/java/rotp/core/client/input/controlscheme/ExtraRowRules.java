@@ -1,5 +1,7 @@
 package rotp.core.client.input.controlscheme;
 
+import java.util.List;
+
 /**
  * How the skill bar selects and uses an add-on's row ({@link rotp.core.api.skillbar.SkillBarExtraRows}) beside the
  * player's own row on the same keys. The two read as one bar: the number keys count the player's row's selectable slots
@@ -68,5 +70,35 @@ public final class ExtraRowRules {
 	/** The selected slot of the add-on's row kept on the row as it shrinks. */
 	public static int keepSlot(int slot, int extraSlots) {
 		return slot >= 0 && slot < extraSlots ? slot : 0;
+	}
+
+	/**
+	 * The selected slot of the add-on's row once the row's slots have changed, so that the use key does not act on another slot
+	 * that has moved to its place: the slot itself wherever it is now; else the nearest one that is new, which has come for it;
+	 * else the one before it. A row's last slot comes only for its last one: a stroke of a sword never hands the selection on to
+	 * the slot that gives the sword away.
+	 *
+	 * @param before what the row's slots were called
+	 * @param now    what they are called now
+	 */
+	public static <T> int followSlot(List<T> before, int slot, List<T> now) {
+		if (slot < 0 || slot >= before.size() || slot < now.size() && now.get(slot).equals(before.get(slot))) {
+			return keepSlot(slot, now.size());
+		}
+		int itself = now.indexOf(before.get(slot));
+		if (itself >= 0) {
+			return itself;
+		}
+		int last = now.size() - 1;
+		if (slot > 0 && slot == before.size() - 1 && last >= 0 && !before.contains(now.get(last))) {
+			return last;
+		}
+		int nearest = -1;
+		for (int i = 0; i < last; i++) {
+			if (!before.contains(now.get(i)) && (nearest < 0 || Math.abs(i - slot) < Math.abs(nearest - slot))) {
+				nearest = i;
+			}
+		}
+		return nearest >= 0 ? nearest : Math.max(0, Math.min(slot, now.size()) - 1);
 	}
 }

@@ -5,11 +5,9 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -22,6 +20,7 @@ import rotp.core.config.editor.ConfigEditResult;
 import rotp.core.config.editor.ConfigEditResult.Change;
 import rotp.core.config.editor.ConfigEditResult.Status;
 import rotp.core.config.editor.ConfigEditorPackets.Operation;
+import rotp.core.api.stand.StandWorldRecords;
 import rotp.core.config.editor.ConfigEntry;
 
 /**
@@ -116,7 +115,9 @@ public final class ConfigEditSession implements ConfigStore {
 			return false;
 		}
 		pending.put(key, value);
-		enqueue(new Job(Operation.SET, key, value, false, null, List.of(key)));
+		JsonElement request = StandWorldRecords.isRecordList(key)
+				? StandWorldRecords.removals(entries.get(key), value.getAsJsonArray()) : value;
+		enqueue(new Job(Operation.SET, key, request, false, null, List.of(key)));
 		return true;
 	}
 
@@ -150,18 +151,27 @@ public final class ConfigEditSession implements ConfigStore {
 		if (access != Access.EDITABLE) {
 			return false;
 		}
-		Set<String> groups = new LinkedHashSet<>();
+		Map<String, List<String>> groups = new LinkedHashMap<>();
 		entries.values().stream().filter(entry -> onPage.test(entry) && ConfigWidgetRules.isShown(entry) && ConfigWidgetRules.isModified(entry))
-				.forEach(entry -> groups.add(entry.group()));
-		List<String> ordered = new ArrayList<>(groups);
-		for (int i = 0; i < ordered.size(); i++) {
-			String group = ordered.get(i);
-			List<String> keys = entries.values().stream().filter(entry -> entry.group().equals(group))
-					.map(ConfigEntry::key).toList();
-			keys.forEach(key -> pending.put(key, entries.get(key).defaultValue()));
-			enqueue(new Job(Operation.RESET_GROUP, group, null, true, i == ordered.size() - 1 ? done : null, keys));
+				.forEach(entry -> groups.computeIfAbsent(entry.group(), group -> new ArrayList<>()).add(entry.key()));
+		// a group whose rows two pages share (the core's top level, the interplay file) is reset row by row, as the other
+		// page's rows are not this page's to reset
+		List<Job> jobs = new ArrayList<>();
+		groups.forEach((group, modified) -> {
+			List<ConfigEntry> members = entries.values().stream().filter(entry -> entry.group().equals(group)).toList();
+			if (members.stream().allMatch(onPage)) {
+				jobs.add(new Job(Operation.RESET_GROUP, group, null, true, null, members.stream().map(ConfigEntry::key).toList()));
+			}
+			else {
+				modified.forEach(key -> jobs.add(new Job(Operation.RESET, key, null, true, null, List.of(key))));
+			}
+		});
+		for (int i = 0; i < jobs.size(); i++) {
+			Job job = jobs.get(i);
+			job.pendingKeys().forEach(key -> pending.put(key, entries.get(key).defaultValue()));
+			enqueue(i == jobs.size() - 1 ? new Job(job.operation(), job.key(), null, true, done, job.pendingKeys()) : job);
 		}
-		return !ordered.isEmpty();
+		return !jobs.isEmpty();
 	}
 
 	/** Only asks: the reply goes to {@code done} and no setting changes. */
@@ -259,7 +269,7 @@ public final class ConfigEditSession implements ConfigStore {
 				job.pendingKeys().forEach(refusals::remove);
 			}
 			if (!job.silent()) {
-				notice = new Notice(Severity.OK, TEXT + "status.saved", List.of(), job.key());
+				notice = new Notice(Severity.OK, null, List.of(), job.key());
 			}
 		}
 		else {
@@ -341,6 +351,9 @@ public final class ConfigEditSession implements ConfigStore {
 	}
 
 	private static ConfigEntry withValue(ConfigEntry entry, JsonElement value) {
+		if (StandWorldRecords.isRecordList(entry.key())) {
+			return StandWorldRecords.entry(entry.key(), value.getAsJsonArray());
+		}
 		return new ConfigEntry(entry.key(), entry.group(), entry.side(), entry.kind(), entry.elementKind(),
 				entry.defaultValue(), value, entry.bounds(), entry.listSize(), entry.choices(), entry.restart(),
 				entry.synced(), entry.translationKey(), entry.listChoices(), entry.listMarks());

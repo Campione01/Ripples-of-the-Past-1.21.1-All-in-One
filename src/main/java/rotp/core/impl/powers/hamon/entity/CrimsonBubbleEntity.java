@@ -3,6 +3,7 @@ package rotp.core.impl.powers.hamon.entity;
 import java.util.List;
 import java.util.Optional;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModCriteriaTriggers;
 import rotp.core.init.ModEntityTypes;
 import rotp.core.init.ModSoundEvents;
@@ -13,26 +14,44 @@ import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.hamon.HamonUtil;
 import rotp.core.impl.powers.hamon.ModHamonSkills;
 import rotp.core.impl.powers.hamon.abilities.HamonAbilityHelpers;
+import rotp.core.subsystems.scale.BodyScaleMath;
 
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MoverType;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
 public class CrimsonBubbleEntity extends Entity {
+	private static final EntityDataAccessor<Float> SIZE_SCALE = SynchedEntityData.defineId(
+			CrimsonBubbleEntity.class, EntityDataSerializers.FLOAT);
+	private float damageScale = 1.0F;
+	private float fxScale = 1.0F;
 	private int hamonStrengthPoints;
 	private int hamonControlPoints;
 	private Vec3 initialPoint;
+
+	// The donor is gone by the time the bubble hits. Keep the inherited points independent of its size.
+	public CrimsonBubbleEntity(LivingEntity donor) {
+		this(donor.level());
+		StandUserSize.Snapshot size = StandUserSize.power(donor);
+		entityData.set(SIZE_SCALE, size.projectileScale());
+		damageScale = size.statScale();
+		fxScale = size.fxScale();
+	}
 
 	public CrimsonBubbleEntity(Level level) {
 		this(ModEntityTypes.CRIMSON_BUBBLE.get(), level);
@@ -44,6 +63,27 @@ public class CrimsonBubbleEntity extends Entity {
 
 	public CrimsonBubbleEntity(EntityType<? extends CrimsonBubbleEntity> type, Level level) {
 		super(type, level);
+	}
+
+	public float getSizeScale() {
+		return entityData.get(SIZE_SCALE);
+	}
+
+	public float getFxScale() {
+		return fxScale;
+	}
+
+	@Override
+	public EntityDimensions getDimensions(Pose pose) {
+		return super.getDimensions(pose).scale(getSizeScale());
+	}
+
+	@Override
+	public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
+		super.onSyncedDataUpdated(key);
+		if (SIZE_SCALE.equals(key)) {
+			refreshDimensions();
+		}
 	}
 
 	public void setHamonPoints(int hamonStrengthPoints, int hamonControlPoints) {
@@ -142,7 +182,8 @@ public class CrimsonBubbleEntity extends Entity {
 			hamon.setHamonStatPoints(HamonData.HamonStat.CONTROL,
 					hamon.getHamonControlPoints() + control, true, false);
 			hamon.syncOnUpdate(entity);
-			HamonUtil.emitHamonSparkParticles(level(), entity instanceof Player player ? player : null, entity.position(), 2.0F);
+			HamonUtil.emitHamonSparkParticles(level(), entity instanceof Player player ? player : null, entity.position(), 2.0F,
+					ModSoundEvents.HAMON_SPARK.get(), fxScale);
 			if (hamon.characterIs(ModHamonSkills.CHARACTER_JOSEPH.get())) {
 				JojoModUtil.sayVoiceLine(entity, ModSoundEvents.JOSEPH_CRIMSON_BUBBLE_REACTION);
 			}
@@ -185,14 +226,19 @@ public class CrimsonBubbleEntity extends Entity {
 	}
 
 	private float getDamage() {
-		return (float) (hamonStrengthPoints + hamonControlPoints) * 20F / (float) HamonData.MAX_HAMON_POINTS;
+		return (float) (hamonStrengthPoints + hamonControlPoints) * 20F / (float) HamonData.MAX_HAMON_POINTS * damageScale;
 	}
 
 	@Override
-	protected void defineSynchedData(SynchedEntityData.Builder builder) {}
+	protected void defineSynchedData(SynchedEntityData.Builder builder) {
+		builder.define(SIZE_SCALE, 1.0F);
+	}
 
 	@Override
 	protected void readAdditionalSaveData(CompoundTag compound) {
+		entityData.set(SIZE_SCALE, BodyScaleMath.readScale(compound.getFloat("SizeScale")));
+		damageScale = BodyScaleMath.readScale(compound.getFloat("DamageScale"));
+		fxScale = BodyScaleMath.readScale(compound.getFloat("FxScale"));
 		setHamonPoints(compound.getInt("StrengthPoints"), compound.getInt("ControlPoints"));
 		if (compound.get("InitialPoint") instanceof ListTag list && list.getElementType() == Tag.TAG_DOUBLE && list.size() >= 3) {
 			initialPoint = new Vec3(list.getDouble(0), list.getDouble(1), list.getDouble(2));
@@ -201,6 +247,9 @@ public class CrimsonBubbleEntity extends Entity {
 
 	@Override
 	protected void addAdditionalSaveData(CompoundTag compound) {
+		compound.putFloat("SizeScale", getSizeScale());
+		compound.putFloat("DamageScale", damageScale);
+		compound.putFloat("FxScale", fxScale);
 		compound.putInt("StrengthPoints", hamonStrengthPoints);
 		compound.putInt("ControlPoints", hamonControlPoints);
 		if (initialPoint != null) {

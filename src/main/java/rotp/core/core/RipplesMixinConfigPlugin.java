@@ -2,6 +2,7 @@ package rotp.core.core;
 
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 
 import org.objectweb.asm.tree.ClassNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
@@ -11,7 +12,18 @@ public class RipplesMixinConfigPlugin implements IMixinConfigPlugin {
 	public static final boolean ENABLE_DEBUG_MIXINS = true;
 
 	private static final int PACKAGE_NAME_LENGTH = "rotp.core.mixin.".length();
-	private final IrisRenderMixinGuard irisRender = new IrisRenderMixinGuard();
+	private final IrisRenderMixinGuard irisRender;
+	private final BossMixinGuard bosses;
+	private final SodiumVertexWriterGuard sodiumWriter = new SodiumVertexWriterGuard();
+
+	public RipplesMixinConfigPlugin() {
+		this(HookTarget::installed, HookTarget.GAME);
+	}
+
+	RipplesMixinConfigPlugin(Predicate<String> installed, HookTarget.ClassBytes classes) {
+		irisRender = new IrisRenderMixinGuard(() -> installed.test("iris"), classes);
+		bosses = new BossMixinGuard(installed, classes);
+	}
 
 	@Override
 	public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
@@ -19,10 +31,11 @@ public class RipplesMixinConfigPlugin implements IMixinConfigPlugin {
 		if (!ENABLE_DEBUG_MIXINS && mixinName.startsWith("debughelper.")) {
 			return false;
 		}
-		if (mixinName.startsWith("client.gui.Config") && (mixinName.endsWith("ResetConfirmMixin") || mixinName.equals("client.gui.ConfigSectionScreenAccessor"))) {
+		if (mixinName.startsWith("client.gui.Config") && (mixinName.endsWith("ResetConfirmMixin") || mixinName.equals("client.gui.ConfigSectionScreenAccessor")
+				|| mixinName.equals("client.gui.ConfigSectionCommentMixin"))) {
 			return ConfigResetHooks.present();
 		}
-		return irisRender.shouldApply(mixinName);
+		return irisRender.shouldApply(mixinName) && bosses.shouldApply(targetClassName, mixinName);
 	}
 
 
@@ -46,6 +59,10 @@ public class RipplesMixinConfigPlugin implements IMixinConfigPlugin {
 	public void preApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {}
 
 	@Override
-	public void postApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {}
+	public void postApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {
+		if (mixinClassName.equals("rotp.core.mixin.client.render.SodiumVertexWriterMixin")) {
+			sodiumWriter.postApply(targetClass);
+		}
+	}
 
 }

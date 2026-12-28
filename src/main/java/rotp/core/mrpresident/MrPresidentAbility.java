@@ -2,6 +2,7 @@ package rotp.core.mrpresident;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.init.ModStatusEffects;
@@ -10,9 +11,10 @@ import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
-import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.subsystems.target.ActionTarget;
+import rotp.core.subsystems.target.StandPrecisionRay;
+import rotp.core.util.functions.DamageUtil;
 
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.FriendlyByteBuf;
@@ -123,7 +125,7 @@ public abstract class MrPresidentAbility extends Ability {
 	}
 
 
-	/** Kidnap: the living thing aimed at within 4 blocks, for 20 seconds in the room. */
+	/** Kidnap: the living thing aimed at within 4 blocks (by the user's size), for 20 seconds in the room. */
 	public static class Kidnap extends MrPresidentAbility {
 		public static final float STAMINA = 20;
 
@@ -147,12 +149,13 @@ public abstract class MrPresidentAbility extends Ability {
 			}
 			// 1.16 checkRangeAndTarget: 4 blocks, half that without a line of sight
 			double range = user.hasLineOfSight(target) ? MrPresidentPlayerRooms.KIDNAP_RANGE : MrPresidentPlayerRooms.KIDNAP_RANGE / 2.0;
+			range *= StandUserSize.stand(user).reachScale();
 			return user.distanceToSqr(target) > range * range ? ConditionCheck.createNegative("target_too_far") : ConditionCheck.POSITIVE;
 		}
 
 		@Nullable
 		static Entity aimed(Player user) {
-			ActionTarget target = LivingComponentAction.getAimTarget(user);
+			ActionTarget target = StandPrecisionRay.pickBySize(user);
 			if (target == null || target.getType() != ActionTarget.TargetType.ENTITY) {
 				return null;
 			}
@@ -184,7 +187,10 @@ public abstract class MrPresidentAbility extends Ability {
 	}
 
 
-	/** Shake Key: everyone in the room takes 6 damage (the owner keeps 1 health) and is stunned for 3 seconds. */
+	/**
+	 * Shake Key: everyone in the room takes 6 damage from an owner of natural size (the owner keeps 1 health) and is
+	 * stunned for 3 seconds.
+	 */
 	public static class ShakeKey extends MrPresidentAbility {
 		public static final float STAMINA = 40;
 		public static final float DAMAGE = 6.0F;
@@ -203,8 +209,9 @@ public abstract class MrPresidentAbility extends Ability {
 
 		public static void shake(ServerPlayer user) {
 			DamageSource source = user.damageSources().playerAttack(user);
+			float shake = DAMAGE * StandUserSize.stand(user).statScale();
 			for (LivingEntity living : MrPresidentPlayerRooms.occupants(user.server, user.getUUID())) {
-				float damage = living == user ? Math.min(DAMAGE, Math.max(0.0F, living.getHealth() - 1.0F)) : DAMAGE;
+				float damage = living == user ? DamageUtil.amountLeavingHealth(living, source, shake, 1.0F) : shake;
 				if (damage > 0.0F) {
 					living.hurt(source, damage);
 				}

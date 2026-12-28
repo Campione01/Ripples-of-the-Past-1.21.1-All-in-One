@@ -1,6 +1,8 @@
 package rotp.core.powersystem.standpower.slots;
 
 import java.util.Arrays;
+import java.util.List;
+import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
@@ -38,6 +40,7 @@ public class StandSlotHolder implements INBTSerializable<CompoundTag>, TickingEn
 	public static final float DEFAULT_GAP = 0.5F;
 	public static final float MIN_GAP = 0.25F;
 	public static final float MAX_GAP = 2.0F;
+	private static final String SLOTS_TAG = "Slots";
 
 	private final LivingEntity host;
 	@Nullable private ResourceLocation owner;
@@ -220,7 +223,7 @@ public class StandSlotHolder implements INBTSerializable<CompoundTag>, TickingEn
 				list.add(slotNbt);
 			}
 		}
-		nbt.put("Slots", list);
+		nbt.put(SLOTS_TAG, list);
 		return nbt;
 	}
 
@@ -234,7 +237,7 @@ public class StandSlotHolder implements INBTSerializable<CompoundTag>, TickingEn
 		}
 		enable(savedOwner, nbt.getInt("Capacity"));
 		gap = nbt.contains("Gap", Tag.TAG_FLOAT) ? Mth.clamp(nbt.getFloat("Gap"), MIN_GAP, MAX_GAP) : DEFAULT_GAP;
-		ListTag list = nbt.getList("Slots", Tag.TAG_COMPOUND);
+		ListTag list = nbt.getList(SLOTS_TAG, Tag.TAG_COMPOUND);
 		for (int i = 0; i < list.size(); i++) {
 			CompoundTag slotNbt = list.getCompound(i);
 			int k = slotNbt.getInt("Slot");
@@ -242,5 +245,21 @@ public class StandSlotHolder implements INBTSerializable<CompoundTag>, TickingEn
 				slots[k - 1].deserializeNBT(provider, slotNbt);
 			}
 		}
+	}
+
+	/** The saved {@link StandPower} of each slot with a Stand in it. */
+	public static List<CompoundTag> savedPowers(CompoundTag savedSlots) {
+		return savedSlots.getList(SLOTS_TAG, Tag.TAG_COMPOUND).stream().map(slot -> (CompoundTag) slot).toList();
+	}
+
+	/**
+	 * Takes Stands out of saved slots. A slot is saved only while there is a Stand in it, so it goes whole.
+	 *
+	 * @param savedSlots what {@link #serializeNBT} made, which is changed
+	 * @param which      asked with the saved {@link StandPower} of each slot
+	 * @return whether a Stand was taken out
+	 */
+	public static boolean takeStandsOut(CompoundTag savedSlots, Predicate<CompoundTag> which) {
+		return savedSlots.getList(SLOTS_TAG, Tag.TAG_COMPOUND).removeIf(slot -> which.test((CompoundTag) slot));
 	}
 }

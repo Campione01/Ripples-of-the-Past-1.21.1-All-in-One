@@ -1,6 +1,8 @@
 package rotp.core.client.layer;
 
+import rotp.core.api.client.render.WornPose;
 import rotp.core.client.firstperson.FirstPersonModelLayer;
+import rotp.core.client.rendertype.ModRenderTypes;
 import rotp.core.item.GlovesItem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -45,12 +47,11 @@ public class GlovesLayer<T extends LivingEntity, M extends HumanoidModel<T>>
 			return;
 		}
 
-		glovesModel.prepareMobModel(entity, limbSwing, limbSwingAmount, partialTick);
-		getParentModel().copyPropertiesTo(glovesModel);
-		glovesModel.setupAnim(entity, limbSwing, limbSwingAmount, ageInTicks, netHeadYaw, headPitch);
+		WornPose.copy(getParentModel(), glovesModel);
 		syncArmVisibility();
 
-		VertexConsumer vertexBuilder = foilBuffer(bufferSource, glovesItemStack);
+		VertexConsumer vertexBuilder = ItemRenderer.getArmorFoilBuffer(bufferSource,
+				RenderType.armorCutoutNoCull(getTexture(glovesItemStack)), glovesItemStack.hasFoil());
 		glovesModel.renderToBuffer(poseStack, vertexBuilder, packedLight, OverlayTexture.NO_OVERLAY);
 	}
 
@@ -69,16 +70,18 @@ public class GlovesLayer<T extends LivingEntity, M extends HumanoidModel<T>>
 			return;
 		}
 
+		// The body's own render hides the glove of an arm that is drawn away from it.
+		glovesModel.setAllVisible(true);
 		FirstPersonModelLayer.setupForFirstPersonRender(glovesModel, entity, partialTick);
-		FirstPersonModelLayer.renderArmAndOuter(glovesModel, side, poseStack,
-				foilBuffer(buffer, glovesItemStack), light, OverlayTexture.NO_OVERLAY, 0xFFFFFFFF,
-				FirstPersonModelLayer.isRipplesAnimPlaying(glovesModel));
+		renderGlove(side, poseStack, buffer.getBuffer(RenderType.armorCutoutNoCull(getTexture(glovesItemStack))), light, 0xFFFFFFFF);
+		if (glovesItemStack.hasFoil()) {
+			renderGlove(side, poseStack, buffer.getBuffer(ModRenderTypes.layerGlint()), light, ModRenderTypes.layerGlintColor(buffer));
+		}
 	}
 
-	private VertexConsumer foilBuffer(MultiBufferSource buffer, ItemStack glovesItemStack) {
-		ResourceLocation texture = getTexture(glovesItemStack);
-		return ItemRenderer.getFoilBuffer(buffer, RenderType.armorCutoutNoCull(texture),
-				false, glovesItemStack.hasFoil());
+	private void renderGlove(HumanoidArm side, PoseStack poseStack, VertexConsumer vertices, int light, int color) {
+		FirstPersonModelLayer.renderArmAndOuter(glovesModel, side, poseStack, vertices, light, OverlayTexture.NO_OVERLAY, color,
+				FirstPersonModelLayer.isRipplesAnimPlaying(glovesModel));
 	}
 
 	private ResourceLocation getTexture(ItemStack glovesItemStack) {

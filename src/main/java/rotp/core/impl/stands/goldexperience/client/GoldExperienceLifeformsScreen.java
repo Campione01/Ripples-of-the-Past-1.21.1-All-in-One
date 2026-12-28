@@ -14,6 +14,12 @@ import org.lwjgl.glfw.GLFW;
 import rotp.core.api.creature.LifeformBudget;
 import rotp.core.client.input.InputHandler;
 import rotp.core.client.input.controlscheme.ClientKey;
+import rotp.core.client.ui.hamonkit.HamonLayout;
+import rotp.core.client.ui.hamonkit.HamonLayout.Box;
+import rotp.core.client.ui.hamonkit.HamonSearchField;
+import rotp.core.client.ui.hamonkit.HamonTheme;
+import rotp.core.client.ui.hamonkit.HamonThemes;
+import rotp.core.client.ui.hamonkit.HamonWindow;
 import rotp.core.client.ui.screen.follower.RowHoverClock;
 import rotp.core.client.ui.screen_jojomenu.IJojoMenuScreen;
 import rotp.core.client.ui.screen_jojomenu.JojoMenuTabs;
@@ -21,7 +27,6 @@ import rotp.core.client.ui.screen_jojomenu.Tab;
 import rotp.core.client.textsymbols.IconSymbols;
 import rotp.core.client.ui.utils.SearchQuery;
 import rotp.core.client.ui.screen_jojomenu.TabCategory;
-import rotp.core.client.ui.utils.tooltip.TooltipParams;
 import rotp.core.config.client.screen.PaperKit;
 import rotp.core.impl.stands.goldexperience.GECreatedLifeformEffect;
 import rotp.core.impl.stands.goldexperience.GETransformationEntity;
@@ -44,7 +49,8 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.tooltip.BelowOrAboveWidgetTooltipPositioner;
-import net.minecraft.network.chat.CommonComponents;
+import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipPositioner;
+import net.minecraft.client.gui.screens.inventory.tooltip.DefaultTooltipPositioner;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
@@ -55,23 +61,21 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
- * The menu of a Gold Experience user's lifeforms, a page of the JoJo menu: every one he made, nearest first, and a
- * click reverts it. Revert opens it when it is pressed aimed at none of them. The server sends the rows and decides
- * every revert; this only asks.
+ * The menu of a Gold Experience user's lifeforms, a page of the JoJo menu in the Hamon window as Choose Lifeform's:
+ * the life points over the long bar, every lifeform he made, nearest first, each in its slot with its own Revert (or
+ * Remove) button, and the search under them. Revert opens it when it is pressed aimed at none of them. The server sends
+ * the rows and decides every revert; this only asks.
  */
 public class GoldExperienceLifeformsScreen extends Screen implements IJojoMenuScreen {
     private static final String TEXT = GoldExperienceLifeformText.TEXT;
-    private static final int MAX_WIDTH = 320;
-    private static final int MAX_HEIGHT = 300;
-    private static final int MIN_WIDTH = 180;
-    private static final int SIDE_TABS = 60;
-    private static final int TITLE_Y = 7;
-    private static final int SEARCH_Y = 19;
-    private static final int HEADER = SEARCH_Y + PaperKit.CONTROL_HEIGHT + 6;
-    private static final int MARGIN = 9;
-    // the modifier keys of both sides: one of them may be the variation key's other side (left or right Ctrl)
+    // from the inside's top, as Choose Lifeform: the points line, the long bar, the first slot
+    private static final int TEXT_Y = 5;
+    private static final int BAR_Y = 16;
+    private static final int LIST_Y = 28;
+    // the search's row, this far above the inside's bottom; the slots end GAP above it
+    private static final int BOTTOM = 26;
+    private static final int GAP = 4;
     private static String savedSearch = "";
-    private static final int FOOTER = 26;
     private static final int REFRESH_TICKS = 10;
     private static final long NOTICE_MILLIS = 4000;
     private static final long TOOLTIP_DELAY_MILLIS = 350;
@@ -81,23 +85,28 @@ public class GoldExperienceLifeformsScreen extends Screen implements IJojoMenuSc
     // the key that opened it from Revert: once let go, pressing it again closes the menu
     @Nullable private final ClientKey openedBy;
     private boolean openKeyReleased;
-    private int windowWidth = DEFAULT_WIDTH;
-    private int windowHeight = DEFAULT_HEIGHT;
+    // a key GLFW knows only by its scancode cannot be asked whether it is down: it is while the input handler holds its
+    // press (the menu opens inside that press; a release before the menu ends it there, one after comes here)
+    private boolean scancodeLetGo;
+    private HamonTheme theme = HamonThemes.neutral();
+    private Box window = new Box(0, 0, HamonLayout.WIDTH, HamonLayout.HEIGHT);
+    // the long bar's units, and its ends, which the list and the search line up with
+    private int barUnits;
+    private int left;
+    private int right;
     @Nullable private GoldExperienceLifeformList list;
     @Nullable private List<Row> rows;
     private final Set<UUID> pending = new HashSet<>();
     private int ticks;
     private int ticksSinceRows;
     @Nullable private Component notice;
-    private int noticeColor;
     private long noticeUntil;
     private final RowHoverClock rowHover = new RowHoverClock();
     private long lastRevertAsked = Long.MIN_VALUE / 2;
     // the user's life points as the last rows came with them, and the records holding them (NONE until rows come)
     private LifeformBudgetView budget = LifeformBudgetView.NONE;
     private SearchQuery query = SearchQuery.parse(savedSearch);
-    @Nullable private PaperKit.Field searchBox;
-    @Nullable private LifeformClearButton clearSearchButton;
+    @Nullable private HamonSearchField searchBox;
     @Nullable private ScreenRectangle meterBox;
 
     public GoldExperienceLifeformsScreen(Tab tab, @Nullable ClientKey openedBy) {
@@ -129,24 +138,28 @@ public class GoldExperienceLifeformsScreen extends Screen implements IJojoMenuSc
         return font;
     }
 
+    HamonTheme theme() {
+        return theme;
+    }
+
     @Override
     public int getWindowX(Screen screen) {
-        return (screen.width - windowWidth) / 2;
+        return (screen.width - window.width()) / 2;
     }
 
     @Override
     public int getWindowY(Screen screen) {
-        return (screen.height - windowHeight) / 2;
+        return (screen.height - window.height()) / 2;
     }
 
     @Override
     public int getWindowWidth() {
-        return windowWidth;
+        return window.width();
     }
 
     @Override
     public int getWindowHeight() {
-        return windowHeight;
+        return window.height();
     }
 
     @Override
@@ -159,53 +172,53 @@ public class GoldExperienceLifeformsScreen extends Screen implements IJojoMenuSc
         return tab;
     }
 
-    private int headerHeight() {
-        return HEADER;
+    private int textY() {
+        return window.inside().y() + TEXT_Y;
+    }
+
+    private int barY() {
+        return window.inside().y() + BAR_Y;
+    }
+
+    private int listTop() {
+        return window.inside().y() + LIST_Y;
+    }
+
+    private int bottomY() {
+        return window.inside().bottom() - BOTTOM;
     }
 
     @Override
     protected void init() {
-        windowWidth = Math.max(Math.min(MIN_WIDTH, width - 8), Math.min(MAX_WIDTH, width - SIDE_TABS));
-        windowHeight = Math.min(MAX_HEIGHT, height - 8);
-        int x = getWindowX(this);
-        int y = getWindowY(this);
+        theme = HamonThemes.current();
+        window = HamonLayout.window(width, height);
+        Box inside = window.inside();
+        barUnits = HamonLayout.barUnitsFor(inside.width() - 16);
+        left = inside.x() + (inside.width() - HamonLayout.barLength(barUnits)) / 2;
+        right = left + HamonLayout.barLength(barUnits);
         // the search first, as Tab goes: the permanent lifeforms only add up
-        int clearX = x + windowWidth - MARGIN - PaperKit.CONTROL_HEIGHT;
-        searchBox = new PaperKit.Field(font, Component.translatable("jojo.ge_lifeform.search_field"));
-        searchBox.setMaxLength(80);
-        searchBox.setHint(Component.translatable("jojo_ripples.config.screen.search.hint").withColor(PaperKit.INK_FAINT & 0xFFFFFF));
-        searchBox.place(x + MARGIN, y + SEARCH_Y, clearX - 4 - x - MARGIN, PaperKit.CONTROL_HEIGHT);
+        searchBox = new HamonSearchField(font, Component.translatable("jojo.ge_lifeform.search_field"));
+        searchBox.setHint(Component.translatable("jojo_ripples.config.screen.search.hint"));
+        searchBox.place(left, bottomY(), right - left, HamonSearchField.HEIGHT);
         searchBox.setValue(savedSearch);
         searchBox.setResponder(value -> {
             savedSearch = value;
             query = SearchQuery.parse(value);
-            if (clearSearchButton != null) {
-                clearSearchButton.active = !value.isEmpty();
-            }
             if (list != null && rows != null) {
                 list.show(shownRows(), false);
             }
         });
         addRenderableWidget(searchBox);
-        clearSearchButton = addRenderableWidget(new LifeformClearButton(clearX, y + SEARCH_Y,
-                Component.translatable("jojo_ripples.choose_lifeform.clear_search"), () -> {
-                    if (searchBox != null) {
-                        searchBox.setValue("");
-                    }
-                }));
-        clearSearchButton.active = !savedSearch.isEmpty();
         double scroll = list != null ? list.getScrollAmount() : 0;
-        int listY = y + headerHeight();
-        int listHeight = Math.max(GoldExperienceLifeformList.ROW_HEIGHT, y + windowHeight - FOOTER - listY);
-        list = addRenderableWidget(new GoldExperienceLifeformList(minecraft, this, x + 2, listY, windowWidth - 4, listHeight));
+        // the list reaches 6 left of the slots, where its rows start, and ends with its bar at the long bar's end
+        int listY = listTop() - GoldExperienceLifeformList.SLOT_TOP;
+        int listBottom = bottomY() - GAP + GoldExperienceLifeformList.SLOT_TOP;
+        list = addRenderableWidget(new GoldExperienceLifeformList(minecraft, this, left - 6, listY, right - left + 6,
+                Math.max(GoldExperienceLifeformList.ROW_HEIGHT, listBottom - listY)));
         if (rows != null) {
             list.show(shownRows(), false);
         }
         list.setScrollAmount(scroll);
-
-        int doneWidth = Math.max(50, font.width(CommonComponents.GUI_DONE) + 16);
-        addRenderableWidget(new PaperKit.Action(x + windowWidth - 9 - doneWidth, y + windowHeight - FOOTER + 5, doneWidth,
-                PaperKit.CONTROL_HEIGHT, CommonComponents.GUI_DONE, this::onClose));
         if (rows == null) {
             askForRows();
         }
@@ -243,7 +256,7 @@ public class GoldExperienceLifeformsScreen extends Screen implements IJojoMenuSc
         budget = budgetView(packet.budget(), rows, minecraft != null && minecraft.level != null ? minecraft.level.getGameTime() : 0L);
         if (packet.answer() != Answer.NONE) {
             pending.clear();
-            showAnswer(packet.answer(), packet.subject());
+            showAnswer(packet.answer());
         }
         else {
             pending.removeIf(id -> rows.stream().noneMatch(row -> row.id().equals(id)));
@@ -340,8 +353,9 @@ public class GoldExperienceLifeformsScreen extends Screen implements IJojoMenuSc
 
     /**
      * A row tooltip's line on life points: what it holds and until when (a gene copy until it turns back into its item,
-     * any other until it turns permanent), or that it holds none any more.
+     * any other until it turns permanent); null when it holds none.
      */
+    @Nullable
     public static Component holdsLine(long copyLeft, boolean counts, long countedLeft, int points) {
         if (points > 0 && copyLeft >= 0) {
             return Component.translatable(TEXT + "tooltip.holds_copy", LifeformPointsMeter.points(points),
@@ -351,7 +365,7 @@ public class GoldExperienceLifeformsScreen extends Screen implements IJojoMenuSc
             return Component.translatable(TEXT + "tooltip.holds", LifeformPointsMeter.points(points),
                     GoldExperienceLifeformText.age(countedLeft));
         }
-        return Component.translatable(TEXT + "tooltip.holds_none");
+        return null;
     }
 
     public static MutableComponent holdsText(String key, String time, int points, boolean roomy) {
@@ -373,18 +387,15 @@ public class GoldExperienceLifeformsScreen extends Screen implements IJojoMenuSc
         return list.isMouseOver(mouseX, mouseY) || list.getFocused() != null && minecraft.getLastInputType().isKeyboard();
     }
 
-    private void showAnswer(Answer answer, @Nullable Component subject) {
-        Component name = subject != null ? subject : Component.empty();
+    // what was done shows in the rows
+    private void showAnswer(Answer answer) {
         notice = switch (answer) {
-            case REVERTED -> Component.translatable(TEXT + "answer.reverted", name);
             case GONE -> Component.translatable(TEXT + "answer.gone");
             case NOT_HERE -> Component.translatable(TEXT + "answer.not_here");
             case REFUSED -> Component.translatable(TEXT + "answer.refused");
             case PERMANENT -> Component.translatable(TEXT + "answer.permanent");
-            case FORGOTTEN -> Component.translatable(TEXT + "answer.forgotten", name);
-            case NONE -> null;
+            case REVERTED, FORGOTTEN, NONE -> null;
         };
-        noticeColor = answer == Answer.REVERTED || answer == Answer.FORGOTTEN ? PaperKit.ON : PaperKit.ERROR;
         noticeUntil = Util.getMillis() + NOTICE_MILLIS;
     }
 
@@ -440,8 +451,22 @@ public class GoldExperienceLifeformsScreen extends Screen implements IJojoMenuSc
         return switch (vanillaKey.getType()) {
             case MOUSE -> GLFW.glfwGetMouseButton(window, vanillaKey.getValue()) == GLFW.GLFW_PRESS;
             case KEYSYM -> GLFW.glfwGetKey(window, vanillaKey.getValue()) == GLFW.GLFW_PRESS;
-            case SCANCODE -> false;
+            case SCANCODE -> !scancodeLetGo && minecraft.isWindowActive() && InputHandler.getInstance().isHeld(key, null);
         };
+    }
+
+    @Override
+    public boolean keyReleased(int keyCode, int scanCode, int modifiers) {
+        if (releasesOpeningScancode(openedBy, keyCode, scanCode)) {
+            scancodeLetGo = true;
+        }
+        return super.keyReleased(keyCode, scanCode, modifiers);
+    }
+
+    /** Whether a release the menu hears is that of the scancode key that opened it. */
+    public static boolean releasesOpeningScancode(@Nullable ClientKey openedBy, int keyCode, int scanCode) {
+        return keyCode == GLFW.GLFW_KEY_UNKNOWN && openedBy != null
+                && openedBy.equals(ClientKey.make(InputConstants.Type.SCANCODE, scanCode));
     }
 
     private boolean isOpeningKey(ClientKey pressed) {
@@ -489,108 +514,93 @@ public class GoldExperienceLifeformsScreen extends Screen implements IJojoMenuSc
         return false;
     }
 
+    // as Choose Lifeform: the inside, the points line, the frame, the tabs and the title on it
     @Override
     public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         super.renderBackground(graphics, mouseX, mouseY, partialTick);
-        graphics.blitSprite(PaperKit.WINDOW, getWindowX(this), getWindowY(this), windowWidth, windowHeight);
+        HamonWindow.inside(graphics, theme, window.inside());
+        renderTopLine(graphics);
+        HamonWindow.frame(graphics, theme, window);
+        renderTabs(graphics, this, theme);
+        HamonWindow.title(graphics, font, title, window);
     }
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         super.render(graphics, mouseX, mouseY, partialTick);
-        renderHeader(graphics);
         renderEmptyMessage(graphics);
-        renderFooter(graphics);
-        renderTabs(graphics, this);
         renderRowTooltip(mouseX, mouseY);
-        renderMeterTooltip(graphics, mouseX, mouseY);
-        renderTabTooltip(graphics, this, mouseX, mouseY);
+        renderTips(graphics, mouseX, mouseY);
+        renderTabTooltip(graphics, this, mouseX, mouseY, false);
     }
 
-    // the title at the left, the life points meter at the right (with its label when there is room)
-    private void renderHeader(GuiGraphics graphics) {
-        int x = getWindowX(this);
-        int y = getWindowY(this);
-        int right = x + windowWidth - MARGIN;
-        int textY = y + TITLE_Y;
-        int titleRoom = windowWidth - 2 * MARGIN;
+    // the life points at the left, a refusal at the right for a while, the long bar under them
+    private void renderTopLine(GuiGraphics graphics) {
+        int y = textY();
+        Component shownNotice = notice != null && Util.getMillis() < noticeUntil ? notice : null;
+        int leftEnd = left;
         meterBox = null;
         if (budget.known()) {
-            int amount = font.width(LifeformPointsMeter.amount(budget));
-            int bare = LifeformPointsMeter.LENGTH + LifeformPointsMeter.GAP + amount;
-            int withLabel = font.width(LifeformPointsMeter.label()) + LifeformPointsMeter.GAP + bare;
-            boolean label = meterLabel(windowWidth - 2 * MARGIN, font.width(title), withLabel);
-            int barY = textY - (LifeformPointsMeter.HEIGHT - 7) / 2;
-            LifeformPointsMeter.Layout meter = LifeformPointsMeter.render(graphics, font, right, barY, budget, 0,
-                    LifeformBudgetView.Fit.FITS, LifeformPointsMeter.standRgb(), label);
-            meterBox = new ScreenRectangle(meter.left(), textY - 1, right - meter.left(), 9);
-            titleRoom = meter.left() - 8 - x - MARGIN;
+            Component label = LifeformPointsMeter.label();
+            Component amount = LifeformPointsMeter.amount(budget);
+            int withLabel = font.width(label) + GAP + font.width(amount);
+            if (meterLabel(right - left, shownNotice != null ? font.width(shownNotice) : 0, withLabel)) {
+                leftEnd = HamonWindow.text(graphics, font, theme, label, leftEnd, y, theme.text) + GAP;
+            }
+            leftEnd = HamonWindow.text(graphics, font, theme, amount, leftEnd, y, budget.over() ? theme.bad : theme.text);
+            meterBox = new ScreenRectangle(left, y - 1, right - left, barY() + HamonLayout.BAR_HEIGHT - y + 1);
         }
-        String name = PaperKit.oneLine(font, title.getString(), titleRoom);
-        PaperKit.text(graphics, font, Component.literal(name).withStyle(ChatFormatting.BOLD), x + MARGIN, textY, PaperKit.INK);
-        int lineY = y + headerHeight() - 2;
-        graphics.fill(x + 8, lineY, x + windowWidth - 8, lineY + 1, PaperKit.LINE_SOFT);
-        int footerY = y + windowHeight - FOOTER;
-        graphics.fill(x + 8, footerY, x + windowWidth - 8, footerY + 1, PaperKit.LINE_SOFT);
+        if (shownNotice != null) {
+            int room = right - leftEnd - 8;
+            if (room >= 16) {
+                String shown = PaperKit.oneLine(font, shownNotice.getString(), room);
+                HamonWindow.text(graphics, font, theme, Component.literal(shown), right - font.width(shown), y, theme.bad);
+            }
+        }
+        float full = budget.known() && budget.cap() > 0 ? Math.min(1F, (float) budget.used() / budget.cap()) : 0F;
+        HamonWindow.longBar(graphics, theme, left, barY(), barUnits, full, 0F);
     }
 
-    // over the meter at once: the points held and by whom, each with its time counted on
-    private void renderMeterTooltip(GuiGraphics graphics, int mouseX, int mouseY) {
-        if (meterBox == null || !meterBox.containsPoint(mouseX, mouseY)) {
-            return;
-        }
-        long now = minecraft.level != null ? minecraft.level.getGameTime() : 0L;
-        List<Component> meter = LifeformPointsMeter.tooltip(budget, now);
-        List<Component> lines = new ArrayList<>();
-        for (int i = 0; i < meter.size(); i++) {
-            lines.add(meter.get(i).getStyle().getColor() != null ? meter.get(i)
-                    : LifeformTooltip.line(meter.get(i), i == 0 ? PaperKit.INK : i == meter.size() - 1 ? PaperKit.INK_FAINT
-                            : PaperKit.INK_SOFT));
-        }
-        LifeformTooltip.render(graphics, font, lines, Math.min(230, Math.max(120, width - 40)),
-                new BelowOrAboveWidgetTooltipPositioner(meterBox), mouseX, mouseY);
-    }
-
-    /** Whether the meter keeps its label: only beside the whole title and a gap of 8. */
+    /** Whether the points keep their label: only beside the whole answer and a gap of 8. */
     public static boolean meterLabel(int inner, int titleWidth, int meterWithLabel) {
         return inner - titleWidth - 8 >= meterWithLabel;
     }
 
+    // only while the list is asked for: an empty list or search says nothing
     private void renderEmptyMessage(GuiGraphics graphics) {
-        if (rows != null && !rows.isEmpty() && (list == null || !list.children().isEmpty())) {
+        if (rows != null) {
             return;
         }
-        Component text = rows != null && !rows.isEmpty() ? Component.translatable("jojo_ripples.choose_lifeform.no_match")
-                : Component.translatable(TEXT + (rows == null ? "loading" : "empty"));
-        List<FormattedCharSequence> lines = PaperKit.fit(font, text.getString(), windowWidth - 40, 3);
-        int y = getWindowY(this) + headerHeight() + (windowHeight - headerHeight() - FOOTER) / 2 - lines.size() * 5;
+        Component text = Component.translatable(TEXT + "loading");
+        List<FormattedCharSequence> lines = PaperKit.fit(font, text.getString(), right - left - 24, 3);
+        int bottom = bottomY() - GAP;
+        int y = listTop() + (bottom - listTop()) / 2 - lines.size() * 5;
         for (FormattedCharSequence line : lines) {
-            PaperKit.text(graphics, font, line, getWindowX(this) + (windowWidth - font.width(line)) / 2, y, PaperKit.INK_SOFT);
+            HamonWindow.text(graphics, font, theme, line, left + (right - left - font.width(line)) / 2, y, theme.soft);
             y += 10;
         }
     }
 
-    private void renderFooter(GuiGraphics graphics) {
-        int x = getWindowX(this);
-        int doneWidth = Math.max(50, font.width(CommonComponents.GUI_DONE) + 16);
-        int left = x + 9;
-        int right = x + windowWidth - 9 - doneWidth - 6;
-        int y = getWindowY(this) + windowHeight - FOOTER + 10;
-        Component text;
-        int color;
-        if (notice != null && Util.getMillis() < noticeUntil) {
-            text = notice;
-            color = noticeColor;
+    // over the points at once: the points held and by whom, each with its time counted on
+    private void renderTips(GuiGraphics graphics, int mouseX, int mouseY) {
+        List<Component> lines = null;
+        ClientTooltipPositioner positioner = DefaultTooltipPositioner.INSTANCE;
+        if (meterBox != null && meterBox.containsPoint(mouseX, mouseY)) {
+            long now = minecraft.level != null ? minecraft.level.getGameTime() : 0L;
+            List<Component> meter = LifeformPointsMeter.tooltip(budget, now);
+            lines = new ArrayList<>();
+            for (int i = 0; i < meter.size(); i++) {
+                Component line = meter.get(i);
+                lines.add(line.getStyle().getColor() != null ? line
+                        : line.copy().withStyle(i == 0 ? ChatFormatting.WHITE : i == meter.size() - 1 ? ChatFormatting.DARK_GRAY
+                                : ChatFormatting.GRAY));
+            }
+            positioner = new BelowOrAboveWidgetTooltipPositioner(meterBox);
         }
-        else if (rows != null && !rows.isEmpty()) {
-            text = Component.translatable(TEXT + "hint");
-            color = PaperKit.INK_FAINT;
+        if (lines != null) {
+            LifeformTooltip.renderVanilla(graphics, font, lines, Math.min(230, Math.max(120, width - 40)), positioner,
+                    mouseX, mouseY);
         }
-        else {
-            return;
-        }
-        String shown = PaperKit.oneLine(font, text.getString(), right - left);
-        PaperKit.text(graphics, font, Component.literal(shown), left, y, color);
     }
 
     @Nullable
@@ -612,7 +622,7 @@ public class GoldExperienceLifeformsScreen extends Screen implements IJojoMenuSc
         }
         else if (hovered == null && minecraft.getLastInputType().isKeyboard() && list.getFocused() != null) {
             shown = list.getFocused();
-            anchorX = getWindowX(this) + windowWidth / 2;
+            anchorX = left + (right - left) / 2;
         }
         if (shown == null) {
             return;
@@ -625,12 +635,11 @@ public class GoldExperienceLifeformsScreen extends Screen implements IJojoMenuSc
         List<FormattedCharSequence> lines = new ArrayList<>();
         List<Component> text = shown.tooltip();
         for (int i = 0; i < text.size(); i++) {
-            int color = i == 0 ? PaperKit.INK : PaperKit.INK_SOFT;
-            lines.addAll(CjkText.split(font, text.get(i).copy().withColor(color & 0xFFFFFF), wrap));
+            lines.addAll(CjkText.split(font, text.get(i).copy().withStyle(i == 0 ? ChatFormatting.WHITE : ChatFormatting.GRAY),
+                    wrap));
         }
         int clampedTop = Mth.clamp(top - 2, list.getY(), list.getBottom());
         setTooltipForNextRenderPass(lines, new BelowOrAboveWidgetTooltipPositioner(
                 new ScreenRectangle(anchorX, clampedTop, 1, GoldExperienceLifeformList.ROW_HEIGHT - 2)), true);
-        TooltipParams.set(TooltipParams.paperStyle(1));
     }
 }

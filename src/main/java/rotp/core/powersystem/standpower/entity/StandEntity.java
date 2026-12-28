@@ -1,6 +1,7 @@
 package rotp.core.powersystem.standpower.entity;
 
 import java.lang.ref.WeakReference;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -16,17 +17,30 @@ import javax.annotation.Nullable;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import com.mojang.datafixers.util.Pair;
+
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.JojoModLivingVariables;
 import rotp.core.JojoModConfig;
 import rotp.core.api.creature.MobStandAI;
 import rotp.core.api.damage.DefencePiercing;
+import rotp.core.api.damage.LimitBreakingHits;
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.interplay.Element;
+import rotp.core.api.interplay.Interplay;
+import rotp.core.api.interplay.InterplayConfig;
+import rotp.core.api.interplay.InterplayCue;
+import rotp.core.api.interplay.InterplayRules;
 import rotp.core.api.simulation.EntitySimulations;
+import rotp.core.api.stand.MeleeReachProfile;
+import rotp.core.api.stand.StandBlow;
 import rotp.core.api.stand.StandDefaultRotationRules;
 import rotp.core.api.stand.StandSlots;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.api.stand.StandManualMovementObservers;
 import rotp.core.api.stand.StandManualMovementObservers.LogicalSide;
 import rotp.core.api.stand.StandManualMovementObservers.MovePath;
+import rotp.core.api.stand.StandWeaponProfiles;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.ClientProxy;
 import rotp.core.config.client.PlayerClientBroadcastedSettings;
@@ -57,6 +71,7 @@ import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.mechanics.resolve.ResolveCounter;
 import rotp.core.mechanics.resolve.ResolveModeEffect;
 import rotp.core.network.s2c.StandEntitySoundPacket;
+import rotp.core.network.s2c.TrDirectEntityPosPacket;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.netcode.SyncType;
@@ -66,6 +81,7 @@ import rotp.core.powersystem.standpower.StandStats;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.slots.ClientStandSlots;
 import rotp.core.powersystem.standpower.slots.StandFormation;
+import rotp.core.powersystem.standpower.slots.StandSlotHolder;
 import rotp.core.powersystem.standpower.slots.StandSlotScope;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.powersystem.standpower.type.SummonedStand;
@@ -107,6 +123,7 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
+import net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
@@ -120,6 +137,7 @@ import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.stats.Stats;
 import net.minecraft.tags.DamageTypeTags;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
@@ -175,6 +193,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	private static final ResourceLocation SILVER_CHARIOT_ID = JojoMod.resLoc("silver_chariot");
 	private static final ResourceLocation THE_WORLD_ID = JojoMod.resLoc("the_world");
 	private static final ResourceLocation MAGICIANS_RED_ID = JojoMod.resLoc("magicians_red");
+	private static final ResourceLocation BODY_SCALE_MODIFIER = JojoMod.resLoc("stand_body_scale");
 	private static final int MAGICIANS_RED_STAND_ATTACK_FIRE_TICKS = 10 * 20;
 	private static final double SILVER_CHARIOT_ARMOR = 20.0D;
 	private static final double SILVER_CHARIOT_ARMOR_TOUGHNESS = 12.0D;
@@ -200,6 +219,12 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	private static final AttributeModifier SC_NO_RAPIER_ENTITY_RANGE_DECREASE = new AttributeModifier(
 			JojoMod.resLoc("silver_chariot_no_rapier_entity_range"), -SILVER_CHARIOT_RAPIER_RANGE, AttributeModifier.Operation.ADD_VALUE);
 	private static final int SILVER_CHARIOT_RAPIER_FIRE_TICKS = 300;
+	private static final ResourceLocation RAPIER_DEFLECT = JojoMod.resLoc("rapier_deflect");
+	private static final ResourceLocation RAPIER_HIT = JojoMod.resLoc("rapier_hit");
+	private static final ResourceLocation RAPIER_PROJECTILE = JojoMod.resLoc("rapier_projectile");
+	private static final ResourceLocation RAPIER_BLOCK = JojoMod.resLoc("rapier_block");
+	private static final ResourceLocation FLAME_RAPIER = JojoMod.resLoc("flame_rapier");
+	private static final ResourceLocation RAPIER_EXTINGUISH = JojoMod.resLoc("rapier_extinguish");
 	private static final AttributeModifier ATTACK_DAMAGE_ARMS_ONLY = new AttributeModifier(
 			JojoMod.resLoc("stand_arms_only_attack_damage"), -0.25, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
 	private static final AttributeModifier DURABILITY_ARMS_ONLY = new AttributeModifier(
@@ -239,12 +264,17 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	// a Stand of a Stand-only mob (MobStandAI) aims on its own at the mob's Stand AI target, which clients need to place it
 	private static final EntityDataAccessor<Boolean> AIMED_BY_MOB_AI = SynchedEntityData.defineId(StandEntity.class, EntityDataSerializers.BOOLEAN);
 	private static final EntityDataAccessor<Integer> MOB_AI_TARGET_ID = SynchedEntityData.defineId(StandEntity.class, EntityDataSerializers.INT);
+	private static final EntityDataAccessor<Boolean> DATA_BABY_ID = SynchedEntityData.defineId(StandEntity.class, EntityDataSerializers.BOOLEAN);
+	private static final EntityDataAccessor<Float> DATA_VISUAL_SCALE = SynchedEntityData.defineId(StandEntity.class, EntityDataSerializers.FLOAT);
+	private static final EntityDataAccessor<Float> DATA_STAT_SCALE = SynchedEntityData.defineId(StandEntity.class, EntityDataSerializers.FLOAT);
 	
 	public double Y_OFFSET = 0.2;
 	public StandOffsetFromUser offsetFromUser;
     public double rangeEfficiency = 1;
     public double staminaCondition = 1;
 	private boolean distanceStrengthDecayEnabled = true;
+	@Nullable
+	private StandControlType standTypeControl;
     public Lerp.FloatValue modelAlpha = new Lerp.FloatValue(1);
 	public int summonLockTicks;
 	public int gradualSummonWeaknessTicks;
@@ -307,6 +337,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 
 	private void initStandTypeState(StandType standType) {
 		this.standId = standType.getId();
+		this.standTypeControl = standType.getStandControlType();
 		initStandStatsValues(standType.getStandStats());
 		if (standType instanceof EntityStandType entityStandType) {
 			standDimensions = entityStandType.standDimensions;
@@ -321,9 +352,44 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		return standDimensions;
 	}
 
+	/** Whether this Stand weakens with its distance from its user under remote control (its type's setting). */
+	public boolean usesDistanceStrengthDecay() {
+		return distanceStrengthDecayEnabled;
+	}
+
+	/** The control type of the Stand type this entity was made for, also one the registries do not hold. */
+	@Nullable
+	public StandControlType getStandTypeControl() {
+		return standTypeControl;
+	}
+
+	/**
+	 * This Stand's own melee rule now (StandMeleeReach), or null for the core's: its type's row, else its control type's.
+	 * Asked often and on both logical sides, so answer from synced state.
+	 */
+	@Nullable
+	public MeleeReachProfile getMeleeReachProfile() {
+		return null;
+	}
+
 	@Override
 	public EntityDimensions getDefaultDimensions(Pose pose) {
-		return standDimensions != null ? standDimensions.scale(this.getAgeScale()) : super.getDefaultDimensions(pose);
+		return standDimensions != null ? standDimensions : super.getDefaultDimensions(pose);
+	}
+
+	@Override
+	public boolean isBaby() {
+		return entityData.get(DATA_BABY_ID);
+	}
+
+	// The user's age is already part of SCALE, including the intermediate growth stages.
+	@Override
+	public float getAgeScale() {
+		return 1.0F;
+	}
+
+	float userVisualScale() {
+		return entityData.get(DATA_VISUAL_SCALE);
 	}
 
 	private void initSilverChariotArmorAttributes() {
@@ -378,6 +444,9 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		builder.define(OWNER_MOTION_RATE, 1.0F);
 		builder.define(AIMED_BY_MOB_AI, false);
 		builder.define(MOB_AI_TARGET_ID, -1);
+		builder.define(DATA_BABY_ID, false);
+		builder.define(DATA_VISUAL_SCALE, 1.0F);
+		builder.define(DATA_STAT_SCALE, 1.0F);
 	}
 	
 	// it joined its level once: a Stand not in it now (hidden in a section nothing loads) is still in its storage
@@ -430,6 +499,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	private void tickStandEntity() {
 		try (var scope = PowerAbilityScope.open(getUser(), PowerClass.STAND, getStandType(), this)) {
 			tickPowerStand();
+			if (!level().isClientSide() && !isRemoved()) syncHandItems();
 		}
 	}
 
@@ -455,11 +525,15 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 			syncMobAIAim(user);
 		}
 		
+		// A fresh summon uses its type's base stats until this first tick. Only size is synced before placement.
 		if (standSlot > 0) {
 			updateSlotStandStatAttributes();
 		}
 		else {
 			updateStandStatAttributes(this, user);
+		}
+		if (!level.isClientSide()) {
+			syncUserSize();
 		}
 
 		super.tick();
@@ -481,6 +555,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 			if (!level.isClientSide()) {
 				tickHealth(user);
 				syncSilverChariotState(user);
+				holdWithinMeleeMovementRange(user);
 			}
 			updateUserOffset(user);
 		}
@@ -681,7 +756,8 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	
 	@Override
 	public void remove(Entity.RemovalReason reason) {
-		if (reason.shouldDestroy() && level() instanceof ServerLevel) {
+		// whatever the reason: a Stand is saved nowhere, and neither is what it holds
+		if (level() instanceof ServerLevel) {
 			dropEquipment(/*level*/);
 		}
 		super.remove(reason);
@@ -716,6 +792,8 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		this.userPower = power;
 		if (!level().isClientSide()) {
 			syncOwnerTimeRates();
+			// The formation and the first placement both need the Stand's actual width before it joins the level.
+			syncUserSize();
 		}
 	}
 
@@ -788,6 +866,22 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		}
 		else if (MANUAL_MOVEMENT_LOCK.equals(dataParameter)) {
 			manualMovementLocks.onEntityDataUpdated(this);
+		}
+		else if (DATA_VISUAL_SCALE.equals(dataParameter)) {
+			// Pairing sends entity data before the attributes. Set the eye and hitbox for that first frame too.
+			setBodyScaleModifier(Attributes.SCALE, userVisualScale());
+			appliedScale = getScale();
+			refreshDimensions();
+			LivingEntity user = !level().isClientSide() ? getUser() : null;
+			if (user != null && (isAddedToLevel() || summonPlace != null)) {
+				StandSlotHolder.onSummonedStandChanged(user);
+			}
+		}
+		else if (DATA_STAT_SCALE.equals(dataParameter)) {
+			// Vanilla does not sync either of these attributes to observers.
+			float scale = entityData.get(DATA_STAT_SCALE);
+			setBodyScaleModifier(Attributes.ATTACK_DAMAGE, scale);
+			setBodyScaleModifier(Attributes.ATTACK_KNOCKBACK, scale);
 		}
 	}
 	
@@ -1337,7 +1431,10 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		}
 	}
 
-	// owner 2026-10-30: a close-range Stand goes past its base reach by the remote control margin (StandMeleeReach)
+	/*
+	 * owner 2026-10-30: a close-range Stand goes past its base reach by the remote control margin (StandMeleeReach); 2026-12-17:
+	 * its strict melee distance and melee reach limit hold here too, and not for a Stand whose profile is not melee
+	 */
 	public double getMaxRangeForMovement(LivingEntity user) {
 		boolean closeRange = StandMeleeReach.isCloseRange(this);
 		if (PlayerClientBroadcastedSettings.isStandToggleOn(StandToggle.BEYOND_EFFECTIVE_RANGE, user)) {
@@ -1345,6 +1442,30 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		}
 		// where it stops weakening (updateStrengthMultipliers): a close-range Stand's effective range of 1 would pin it to its user
 		return closeRange ? StandMeleeReach.baseReach(this, user) : getEffectiveRange();
+	}
+
+	/*
+	 * Server, 2026-12-17 (coordinator's reading of the owner's settings): a melee range that shrinks while the Stand is
+	 * under remote control (the strict melee distance or the melee reach limit turned on, its profile or its user's reach
+	 * changed) brings it back within it at once. Its own move holds it there only when it moves, and the client that moves
+	 * it does so only on input. Not while an action moves it by itself; a Stand left where it was (not following its user)
+	 * stays there, as in 1.16, and only its strikes are held (StandMeleeReach.withinMeleeLimits).
+	 */
+	private void holdWithinMeleeMovementRange(LivingEntity user) {
+		if (!isManuallyControlled() || curActionDisablesUserOffset() || user.level() != level()
+				|| !StandMeleeReach.isCloseRange(this)) {
+			return;
+		}
+		double distance = distanceTo(user);
+		double range = getMaxRangeForMovement(user);
+		if (distance <= range + 1.0E-6D) {
+			return;
+		}
+		moveWithoutCollision(user.position().subtract(position()).scale(1 - range / distance));
+		updateUserOffset(user);
+		if (user instanceof ServerPlayer player) {
+			PacketDistributor.sendToPlayer(player, new TrDirectEntityPosPacket(getId(), position()));
+		}
 	}
 
 	// 1.16 StandEntity.move: one-time warning when manual control goes past the server view distance
@@ -1614,6 +1735,22 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		return hand;
 	}
 
+	/**
+	 * Takes the hand for a new blow of this kind by the rule of the weapon this Stand holds ({@link StandWeaponProfiles}).
+	 * Without a weapon it is {@link #alternateHands()}, on either side. With one whose hands take turns the server
+	 * alternates as there, and a client keeps the hand the server took, which it knows from this Stand's synced data.
+	 */
+	public InteractionHand alternateHands(StandBlow blow) {
+		InteractionHand only = StandWeaponHands.onlyHand(this, blow);
+		if (only == null) {
+			return level().isClientSide() && StandWeaponProfiles.held(this) != null ? getCurrentPunchingHand() : alternateHands();
+		}
+		setCurrentPunchingHand(only);
+		lastStandSwingTick = tickCount;
+		alternateAdditionalSwing = false;
+		return only;
+	}
+
 	public void fullSummonFromArms() {
 		if (isArmsOnlyMode()) {
 			entityData.set(ARMS_ONLY_MODE, (byte) 2);
@@ -1678,6 +1815,11 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		return manualMovementLocks;
 	}
 	
+	/** Remote control can move a tool or camera while its user still speaks in person. */
+	public boolean speaksForUserWhenManuallyControlled() {
+		return true;
+	}
+
 	public boolean isManuallyControlled() {
 		// makes it smoother if you move as soon as you enter manual control, otherwise there is a little stumble
 		if (level().isClientSide() && getUser() == ClientProxy.getClientPlayer()) {
@@ -1805,7 +1947,29 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	
 	public boolean isCloseToUser() {
 		LivingEntity user = getUser();
-		return user != null ? distanceToSqr(user) < 4 : false;
+		if (user == null) {
+			return false;
+		}
+		if (distanceToSqr(user) < 4) {
+			return true;
+		}
+		// A giant's idle place can lie outside the usual two blocks. Finish on the last step back to it.
+		if (userVisualScale() > 1.0F) {
+			double step = getAttributeValue(Attributes.MOVEMENT_SPEED);
+			Vec3 idle = offsetFromUser.idlePosition(user);
+			if (distanceToSqr(idle) <= step * step) {
+				return true;
+			}
+			// On the way back, move() can hold the Stand short of its idle place.
+			if (isBeingRetracted()) {
+				double range = getMaxRangeForMovement(user);
+				Vec3 toIdle = idle.subtract(user.position());
+				if (toIdle.lengthSqr() > range * range) {
+					return distanceToSqr(user.position().add(toIdle.normalize().scale(range))) <= step * step;
+				}
+			}
+		}
+		return false;
 	}
 	
 	public void onUnsummonUserInput() {
@@ -1879,6 +2043,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 			double y = pos.y + getEyeHeight() + (double) (((float) ((i >> 1) % 2) - 0.5F) * 0.1F);
 			double z = pos.z + (double) (((float) ((i >> 2) % 2) - 0.5F) * getBbWidth() * 0.8F);
 			blockPos.set(x, y, z);
+			if (!level().isClientSide() && level().getChunkSource().getChunkNow(blockPos.getX() >> 4, blockPos.getZ() >> 4) == null) continue;
 			BlockState blockState = level().getBlockState(blockPos);
 			if (blockState.getRenderShape() != RenderShape.INVISIBLE && blockState.isSuffocating(level(), blockPos)) {
 				return true;
@@ -2137,6 +2302,44 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		}
 	}
 
+	/** Server. Keep the user's Stand attributes and the extra slot's own development values unmodified. */
+	void syncUserSize() {
+		StandUserSize.Snapshot size = StandUserSize.of(this);
+		entityData.set(DATA_BABY_ID, size.juvenile());
+		entityData.set(DATA_VISUAL_SCALE, size.visualScale());
+		entityData.set(DATA_STAT_SCALE, size.statScale());
+		setBodyScaleModifier(ModEntityAttributes.STAND_DURABILITY, size.statScale());
+		setBodyScaleModifier(Attributes.MOVEMENT_SPEED, size.movementSpeedScale());
+		setBodyScaleModifier(Attributes.BLOCK_INTERACTION_RANGE, size.reachScale());
+		setBodyScaleModifier(Attributes.ENTITY_INTERACTION_RANGE, size.reachScale());
+		setBodyScaleModifier(ModEntityAttributes.STAND_EFFECTIVE_RANGE, size.rangeScale());
+		setBodyScaleModifier(ModEntityAttributes.STAND_MAX_RANGE, size.rangeScale());
+	}
+
+	private void setBodyScaleModifier(Holder<Attribute> attribute, float scale) {
+		AttributeInstance instance = getAttribute(attribute);
+		if (instance == null) {
+			return;
+		}
+		if (scale == 1.0F) {
+			instance.removeModifier(BODY_SCALE_MODIFIER);
+			return;
+		}
+		AttributeModifier previous = instance.getModifier(BODY_SCALE_MODIFIER);
+		double amount = scale - 1.0D;
+		if (previous == null || previous.amount() != amount) {
+			instance.addOrUpdateTransientModifier(new AttributeModifier(BODY_SCALE_MODIFIER, amount,
+					AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
+		}
+	}
+
+	/** Power for effects whose size is scaled separately. Keep the attack's other modifiers and efficiency. */
+	public double getUnscaledAttackDamage() {
+		AttributeInstance attack = getAttribute(Attributes.ATTACK_DAMAGE);
+		return attack.hasModifier(BODY_SCALE_MODIFIER)
+				? AttributeUtil.calcValueWithoutModifiers(attack, BODY_SCALE_MODIFIER) * getStandEfficiency() : getAttackDamage();
+	}
+
 	public double getAttackDamage() {
 		double damage = getAttributeValue(Attributes.ATTACK_DAMAGE);
 		return damage * getStandEfficiency();
@@ -2184,6 +2387,13 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	
 	public double getMaxRange() {
 		return getAttributeValue(ModEntityAttributes.STAND_MAX_RANGE);
+	}
+
+	/** A change in body size must not change which Stands use the close-range rules. */
+	public double getUnscaledMaxRange() {
+		AttributeInstance range = getAttribute(ModEntityAttributes.STAND_MAX_RANGE);
+		return range.hasModifier(BODY_SCALE_MODIFIER)
+				? AttributeUtil.calcValueWithoutModifiers(range, BODY_SCALE_MODIFIER) : getMaxRange();
 	}
 	
 	public double getStandEfficiency() {
@@ -2242,8 +2452,14 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 					clearSilverChariotRapierFire();
 					recoverSilverChariotRapier();
 				}
-				else if (silverChariotRapierFireTicks > 0 && --silverChariotRapierFireTicks == 0) {
-					setSilverChariotRapierOnFire(false);
+				else if (silverChariotRapierFireTicks > 0) {
+					if (silverChariotRapierWet()) {
+						clearSilverChariotRapierFire();
+						InterplayCue.send(RAPIER_EXTINGUISH, this, user);
+					}
+					else if (--silverChariotRapierFireTicks == 0) {
+						setSilverChariotRapierOnFire(false);
+					}
 				}
 			}
 		}
@@ -2437,6 +2653,16 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		return getStandFlag(StandFlag.SILVER_CHARIOT_RAPIER_VISIBLE);
 	}
 
+	/**
+	 * The hand Silver Chariot's rapier is in, the bare guard too once the blade is shot away: the main hand, and the off
+	 * hand while a weapon of its own is in {@link StandWeaponProfiles#SILVER_CHARIOT_SECOND_SWORD_HAND}. Both sides.
+	 */
+	public InteractionHand getSilverChariotRapierHand() {
+		InteractionHand swordHand = StandWeaponProfiles.SILVER_CHARIOT_SECOND_SWORD_HAND;
+		return isSilverChariotStand() && StandWeaponProfiles.held(this, swordHand) != null
+				? StandWeaponHands.otherHand(swordHand) : InteractionHand.MAIN_HAND;
+	}
+
 	public boolean isSilverChariotRapierOnFire() {
 		return getStandFlag(StandFlag.SILVER_CHARIOT_RAPIER_ON_FIRE);
 	}
@@ -2454,8 +2680,64 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		clearSilverChariotRapierFire();
 	}
 
+	private boolean silverChariotRapierWet() {
+		return isInWaterOrRain() || level().getFluidState(blockPosition()).is(FluidTags.WATER)
+				|| Interplay.fieldAt(level(), blockPosition(), Element.WATER);
+	}
+
+	public boolean canCatchSilverChariotFire() {
+		return !level().isClientSide() && isSilverChariotRapierOut() && !isSilverChariotRapierOnFire()
+				&& (userPower != null ? userPower.getResolveLevel() : 0) >= InterplayConfig.rapierResolve();
+	}
+
+	/** A projectile can touch the blade without being deflected, including a teammate's flame. */
+	public boolean catchSilverChariotProjectileFire(Projectile projectile) {
+		if (!canCatchSilverChariotFire() || !projectile.isAlive() || projectile.getOwner() == this
+				|| projectile.getOwner() != null && projectile.getOwner() == getUser()
+				|| !Interplay.elementsOf(projectile).contains(Element.FIRE)) {
+			return false;
+		}
+		return igniteSilverChariotRapier(RAPIER_PROJECTILE, projectile, projectile.blockPosition());
+	}
+
+	/** Called for an exposed fire source inside the sweep's arc. */
+	public boolean catchSilverChariotBlockFire(BlockPos pos) {
+		return canCatchSilverChariotFire() && igniteSilverChariotRapier(RAPIER_BLOCK, null, pos.immutable());
+	}
+
+	private void catchSilverChariotTargetFire(Entity target) {
+		if (canCatchSilverChariotFire() && (target.isOnFire()
+				|| target instanceof StandEntity red && red.isMagiciansRedStand())) {
+			igniteSilverChariotRapier(RAPIER_HIT, target, target.blockPosition());
+		}
+	}
+
+	private boolean igniteSilverChariotRapier(ResourceLocation rule, @Nullable Entity source, BlockPos pos) {
+		if (level().isClientSide() || silverChariotRapierWet()) {
+			return false;
+		}
+		return InterplayRules.trigger(rule, Element.FIRE, this, source, pos, () -> {
+			// A second fiery deflection still refreshes the donor's timer, without a second ignition cue.
+			silverChariotRapierFireTicks = SILVER_CHARIOT_RAPIER_FIRE_TICKS;
+			if (!isSilverChariotRapierOnFire()) {
+				setSilverChariotRapierOnFire(true);
+				Entity participant = source instanceof Projectile shot ? shot.getOwner() : source;
+				LivingEntity user = getUser();
+				if (participant != null && user != null) {
+					InterplayCue.send(FLAME_RAPIER, this, user, participant);
+				}
+				else if (user != null) {
+					InterplayCue.send(FLAME_RAPIER, this, user);
+				}
+				else {
+					InterplayCue.send(FLAME_RAPIER, this);
+				}
+			}
+		});
+	}
+
 	public boolean deflectSilverChariotTargetProjectile(@Nullable Entity target) {
-		if (!canDeflectSilverChariotProjectiles() || !(target instanceof Projectile projectile)) {
+		if (!isSilverChariotRapierOut() || !(target instanceof Projectile projectile)) {
 			return false;
 		}
 		LivingEntity user = getUser();
@@ -2463,7 +2745,11 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		if (owner != null && user != null && owner.is(user)) {
 			return false;
 		}
-		return deflectSilverChariotProjectile(projectile);
+		if (canDeflectSilverChariotProjectiles() && deflectSilverChariotProjectile(projectile)) {
+			return true;
+		}
+		catchSilverChariotProjectileFire(projectile);
+		return false;
 	}
 
 	public void deflectSilverChariotNearbyProjectiles() {
@@ -2502,14 +2788,19 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		if (projectile instanceof ModdedProjectileEntity moddedProjectile) {
 			moddedProjectile.setIsDeflected(projectile.getDeltaMovement(), deflectedPos);
 		}
-		if (projectile instanceof DamagingEntity damagingProjectile && damagingProjectile.isFiery()) {
-			setSilverChariotRapierOnFire(true);
-			silverChariotRapierFireTicks = SILVER_CHARIOT_RAPIER_FIRE_TICKS;
+		if (!level().isClientSide() && Interplay.elementsOf(projectile).contains(Element.FIRE)) {
+			igniteSilverChariotRapier(RAPIER_DEFLECT, projectile, BlockPos.containing(deflectedPos));
 		}
 		return true;
 	}
 
-	public boolean hurtWithStandAttack(Entity target, DamageSource dmgSource, float dmgAmount) {
+	/** The source for this Stand's normal and charged heavy punches when they blast a block. */
+	public DamageSource blockBlastSource(DamageSource original) {
+		return original;
+	}
+
+	public boolean hurtWithStandAttack(Entity contact, DamageSource dmgSource, float dmgAmount) {
+		Entity target = TargetContacts.owner(contact);
 		float damageMultiplier = dmgSource instanceof DamageSourceModified fixed && fixed.jojo_ripples$isFixedDamage()
 				? 1.0F : JojoModConfig.getCommonConfigInstance(false).standDamageMultiplier.get().floatValue();
 		if (target instanceof LivingEntity targetLiving) {
@@ -2524,33 +2815,38 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 			}
 			float scaledDamage = finalDamage * damageMultiplier;
 			if (dmgSource instanceof DamageSourceModified modified && modified.jojo_ripples$isNonLethal()) {
-				scaledDamage = Math.min(scaledDamage, Math.max(targetLiving.getHealth() - 0.0001F, 0.0F));
+				scaledDamage = DamageUtil.amountLeavingHealth(targetLiving, dmgSource, scaledDamage, 0.0001F);
 			}
 			// Keep raw Stand invulnerability bookkeeping separate from the actual hurt amount.
 			final float actualDamage = scaledDamage;
 			boolean hurt;
 			if (isMagiciansRedStand()) {
-				hurt = DamageUtil.dealDamageAndSetOnFire(target, entity -> DamageUtil.hurtThroughInvulTicks(entity, dmgSource, actualDamage), MAGICIANS_RED_STAND_ATTACK_FIRE_TICKS, true);
+				hurt = DamageUtil.dealDamageAndSetOnFire(target, ignored -> DamageUtil.hurtThroughInvulTicks(contact, dmgSource, actualDamage), MAGICIANS_RED_STAND_ATTACK_FIRE_TICKS, true);
 			}
 			else if (isSilverChariotStand() && isSilverChariotRapierVisible() && isSilverChariotRapierOnFire()) {
-				hurt = DamageUtil.dealDamageAndSetOnFire(target, entity -> DamageUtil.hurtThroughInvulTicks(entity, dmgSource, actualDamage), 80, true);
+				hurt = DamageUtil.dealDamageAndSetOnFire(target, ignored -> DamageUtil.hurtThroughInvulTicks(contact, dmgSource, actualDamage), 80, true);
 			}
 			else {
-				hurt = DamageUtil.hurtThroughInvulTicks(target, dmgSource, actualDamage);
+				hurt = DamageUtil.hurtThroughInvulTicks(contact, dmgSource, actualDamage);
 			}
 			if (hurt) {
 				setStandInvulAfterHit(targetLiving, dmgSource, finalDamage);
+				catchSilverChariotTargetFire(targetLiving);
 			}
 			return hurt;
 		}
 		float actualDamage = dmgAmount * damageMultiplier;
 		if (isMagiciansRedStand()) {
-			return DamageUtil.dealDamageAndSetOnFire(target, entity -> DamageUtil.hurtThroughInvulTicks(entity, dmgSource, actualDamage), MAGICIANS_RED_STAND_ATTACK_FIRE_TICKS, true);
+			return DamageUtil.dealDamageAndSetOnFire(target, ignored -> DamageUtil.hurtThroughInvulTicks(contact, dmgSource, actualDamage), MAGICIANS_RED_STAND_ATTACK_FIRE_TICKS, true);
 		}
 		if (isSilverChariotStand() && isSilverChariotRapierVisible() && isSilverChariotRapierOnFire()) {
-			return DamageUtil.dealDamageAndSetOnFire(target, entity -> DamageUtil.hurtThroughInvulTicks(entity, dmgSource, actualDamage), 80, true);
+			return DamageUtil.dealDamageAndSetOnFire(target, ignored -> DamageUtil.hurtThroughInvulTicks(contact, dmgSource, actualDamage), 80, true);
 		}
-		return DamageUtil.hurtThroughInvulTicks(target, dmgSource, actualDamage);
+		boolean hurt = DamageUtil.hurtThroughInvulTicks(contact, dmgSource, actualDamage);
+		if (hurt && !(target instanceof Projectile)) {
+			catchSilverChariotTargetFire(target);
+		}
+		return hurt;
 	}
 
 	public float getBlockHardnessForStandBreak(BlockState blockState, Level level, BlockPos blockPos) {
@@ -2609,12 +2905,17 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		}
 	}
 
-	private boolean isSilverChariotStand() {
+	boolean isSilverChariotStand() {
 		return standId != null && SILVER_CHARIOT_ID.equals(standId);
 	}
 
-	private boolean usesSilverChariotRapierHand() {
+	private boolean isSilverChariotRapierOut() {
 		return isSilverChariotStand() && isSilverChariotRapierVisible();
+	}
+
+	// the rapier's hand strikes every blow, unless a second blade takes its turn
+	private boolean usesSilverChariotRapierHand() {
+		return isSilverChariotRapierOut() && StandWeaponProfiles.held(this) == null;
 	}
 
 	private boolean isTheWorldStand() {
@@ -2762,7 +3063,15 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	
 	@Override
 	public boolean canBeSeenByAnyone() {
+		Boolean seen = LimitBreakingHits.attackVisibility(this, false);
+		if (seen != null) return seen;
 		return isVisibleForAll() && super.canBeSeenByAnyone();
+	}
+
+	@Override
+	public boolean canBeSeenAsEnemy() {
+		Boolean enemy = LimitBreakingHits.attackVisibility(this, true);
+		return enemy != null ? enemy : super.canBeSeenAsEnemy();
 	}
 	
 	
@@ -3245,7 +3554,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 			LivingEntity user = getUser();
 			if (user != null) {
 				SilverChariotState state = SilverChariotState.get(user);
-				if (state != null && state.hasRapier()) {
+				if (state != null && (state.hasRapier() || StandWeaponProfiles.held(this) != null)) {
 					return ModSoundEvents.SILVER_CHARIOT_BLOCK.get();
 				}
 			}
@@ -3359,7 +3668,62 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	}
 	
 	
+	/**
+	 * Whether this Stand has hands to hold things with. Without them it takes nothing over from its user, picks nothing up,
+	 * uses no item and shows no hand slots in their inventory, like a Stand that is no entity. An entity class overrides
+	 * this when nothing is drawn that could hold a thing: a mask, a tool in its user's own hand, a Stand too small to see.
+	 * Asked on both sides; the answer must not change while the Stand is out.
+	 */
+	public boolean canHoldItems() {
+		return true;
+	}
+
 	protected NonNullList<ItemStack> handItems = NonNullList.withSize(2, ItemStack.EMPTY);
+	private ItemStack sentMainHand = ItemStack.EMPTY;
+	private ItemStack sentOffHand = ItemStack.EMPTY;
+
+	// Count changes in place need not mark equipment dirty. Keep the viewer state separate from vanilla attributes.
+	@ApiStatus.Internal
+	public void syncHandItems() {
+		if (!(level() instanceof ServerLevel server)) return;
+		ItemStack main = getMainHandItem();
+		ItemStack off = getOffhandItem();
+		boolean mainChanged = !ItemStack.matches(main, sentMainHand);
+		boolean offChanged = !ItemStack.matches(off, sentOffHand);
+		if (!mainChanged && !offChanged) return;
+
+		List<Pair<EquipmentSlot, ItemStack>> changes = new ArrayList<>(2);
+		if (mainChanged) {
+			sentMainHand = main.copy();
+			changes.add(Pair.of(EquipmentSlot.MAINHAND, sentMainHand));
+		}
+		if (offChanged) {
+			sentOffHand = off.copy();
+			changes.add(Pair.of(EquipmentSlot.OFFHAND, sentOffHand));
+		}
+		server.getChunkSource().broadcast(this, new ClientboundSetEquipmentPacket(getId(), changes));
+	}
+
+	@Override
+	public void swing(InteractionHand hand, boolean updateSelf) {
+		super.swing(hand, updateSelf);
+		if (level().isClientSide() && clientStuff != null) {
+			clientStuff.itemSwingTick = tickCount;
+			clientStuff.itemSwingHand = hand;
+		}
+	}
+
+	/** Sets what {@link #getUsedItemHand} answers, for an item used at once: vanilla sets it only for a use over time. Server side, synced. */
+	@ApiStatus.Internal
+	public void setUsedItemHand(InteractionHand hand) {
+		setLivingEntityFlag(2, hand == InteractionHand.OFF_HAND);
+	}
+
+	@ApiStatus.Internal
+	public ItemStack handItemForUse(InteractionHand hand) {
+		return isHeldItemLocked(hand) ? ItemStack.EMPTY : getItemInHand(hand);
+	}
+
 	private final transient EnumMap<InteractionHand, ResourceLocation> heldItemLockOwners = new EnumMap<>(InteractionHand.class);
 	private int heldItemLockBypass;
 	public EntityHandItemsAsInventory<StandEntity> handsPseudoInventory = new EntityHandItemsAsInventory<>(this, handItems) {
@@ -3431,7 +3795,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	}
 	
 	protected void openStandHandsContainer() {
-		if (!level().isClientSide()) {
+		if (!level().isClientSide() && canHoldItems()) {
 			LivingEntity user = getUser();
 			if (user instanceof ServerPlayer pl) {
 				PlayerExternalContainers containers = PlayerExternalContainers.get(pl);
@@ -3506,9 +3870,38 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	
 	@Override
 	protected void dropEquipment(/*ServerLevel level*/) {
+		emptyHands(heldItemsGoToUser() ? StandPower.get(getUser()) : null);
+	}
+
+	// A player who does not come by here to pick them up: in another level, out of every level while the End's credits
+	// roll, or dead with an inventory that stays theirs.
+	private boolean heldItemsGoToUser() {
+		if (!(getUser() instanceof ServerPlayer player)) {
+			return false;
+		}
+		if (player.isDeadOrDying()) {
+			return StandPower.keepsInventoryInDeath(player);
+		}
+		Entity.RemovalReason gone = player.getRemovalReason();
+		return gone != null ? !gone.shouldDestroy() : player.level() != level();
+	}
+
+	/**
+	 * Server: empties the hands. A locked one held a copy for show, which is gone.
+	 *
+	 * @param keeper the user's power, which gives them the things ({@link StandPower#keepForUser}); null lets the things
+	 *               fall where the Stand is
+	 */
+	@ApiStatus.Internal
+	public void emptyHands(@Nullable StandPower keeper) {
 		for (EquipmentSlot slot : EquipmentSlot.values()) {
 			if (isHeldItemLocked(slot)) {
 				setItemSlotBypassingLock(slot, ItemStack.EMPTY);
+			}
+			else if (keeper != null) {
+				ItemStack held = getItemBySlot(slot);
+				setItemSlot(slot, ItemStack.EMPTY);
+				keeper.keepForUser(held);
 			}
 			else {
 				dropItem(slot);
@@ -3614,14 +4007,18 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		} else {
 			ProjectileWeaponItem weaponItem = (ProjectileWeaponItem) shootable.getItem();
 			Predicate<ItemStack> projectileCondition = weaponItem.getSupportedHeldProjectiles(shootable);
-			ItemStack projectile = ProjectileWeaponItem.getHeldProjectile(this, projectileCondition);
+			ItemStack projectile = handItemForUse(InteractionHand.OFF_HAND);
+			if (!projectileCondition.test(projectile)) {
+				projectile = handItemForUse(InteractionHand.MAIN_HAND);
+				if (!projectileCondition.test(projectile)) projectile = ItemStack.EMPTY;
+			}
 			if (!projectile.isEmpty()) {
 				return CommonHooks.getProjectile(this, shootable, projectile);
 			} else {
 				projectileCondition = weaponItem.getAllSupportedProjectiles(shootable);
 
 				for (InteractionHand hand : InteractionHand.values()) {
-					ItemStack item = this.getItemInHand(hand);
+					ItemStack item = handItemForUse(hand);
 					if (projectileCondition.test(item)) {
 						return CommonHooks.getProjectile(this, shootable, item);
 					}
@@ -3634,7 +4031,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	
 	protected void pickUpItemEntities() {
 		Level level = this.level();
-		if (!level.isClientSide() && this.isManuallyControlled() && getCurStandAction() == null && this.getHealth() > 0
+		if (!level.isClientSide() && canHoldItems() && this.isManuallyControlled() && getCurStandAction() == null && this.getHealth() > 0
 				&& PlayerClientBroadcastedSettings.isStandToggleOn(StandToggle.PICK_UP_ITEMS, getUser())) {
 			AABB aabb;
 			if (this.isPassenger() && !this.getVehicle().isRemoved()) {
@@ -3908,13 +4305,16 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		super.addAdditionalSaveData(compound);
 
 		ListTag listtag = new ListTag();
-		for (ItemStack item : this.handItems) {
-			if (!item.isEmpty()) {
+		for (InteractionHand hand : InteractionHand.values()) {
+			ItemStack item = this.handItems.get(hand.ordinal());
+			// A lock is transient. Its display copy must not reload as a second, unlocked stack.
+			if (!item.isEmpty() && !isHeldItemLocked(hand)) {
 				listtag.add(item.save(this.registryAccess()));
 			} else {
 				listtag.add(new CompoundTag());
 			}
 		}
+		compound.put("HandItems", listtag);
 	}
 
 	@Override

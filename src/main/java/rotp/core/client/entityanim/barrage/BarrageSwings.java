@@ -21,6 +21,8 @@ import rotp.core.client.entityrender.stand.HumanoidPart;
 import rotp.core.client.entityrender.stand.StandEntityModel;
 import rotp.core.client.entityrender.stand.StandEntityRenderState;
 import rotp.core.client.rendertype.BarrageVertexConsumer;
+import rotp.core.impl.stands._entitybase.StandEntityBarrageAbility.StandEntityBarrage;
+import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandStatFormulas;
 import rotp.core.compat.v1_21_4.missingmethods.Model_1_21_2plus;
@@ -50,6 +52,10 @@ public class BarrageSwings {
 	// maxSwingOffset 0.625 = 1 - 15 / 40, swingsToAdd 3 a tick)
 	public float barragePrecision = 15;
 	public float barrageSwingsPerSecond = 60;
+	// what a Stand's weapon makes of a melee barrage: its new swings are of this arm alone, or of both also where the clip
+	// names a swing of one
+	@Nullable HumanoidArm onlyArm;
+	boolean bothArms;
 	
 	protected float lastTicks = -1;
 
@@ -67,6 +73,10 @@ public class BarrageSwings {
 			barrageSwingsPerSecond = AfterimageRule.visualSwingsPerSecond(StandStatFormulas.getBarrageHitsPerSecond(stand.getAttackSpeed()));
 			barragePrecision = (float) stand.getPrecision();
 		}
+		StandEntityBarrage barrage = meleeBarrage && LivingComponentAction.getCurEntityAction(entity) instanceof StandEntityBarrage current
+				? current : null;
+		onlyArm = barrage != null ? barrage.getStrikingArm() : null;
+		bothArms = barrage != null && barrage.strikesInTurn();
 		frameUpdateSwings(mc);
 		String clipValue = barrageAnim.instructionTimelines.getStringTimelineVal(TimelineKeys.BARRAGE, curAnimTimeSecs);
 		boolean clipNamesSwing = !meleeBarrage || barrageAnim.instructionTimelines.hasStringTimeline(TimelineKeys.BARRAGE);
